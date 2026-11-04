@@ -1,0 +1,16 @@
+{
+  "name": "@e5x/babel-plugin",
+  "version": "0.1.0",
+  "description": "Babel plugin for E5X — transforms E4X XML literals and query expressions (Babel 7 and 8)",
+  "private": false,
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "test": "echo 'No tests yet' && exit 0",
+    "lint": "echo 'No lint yet' && exit 0"
+  },
+  "peerDependencies": {
+    "@babel/core": "^7.0.0 || ^8.0.0"
+  },
+  "license": "MIT"
+}

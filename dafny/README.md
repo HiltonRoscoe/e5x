@@ -1,0 +1,186 @@
+# E4X / Dafny High-Assurance Prototype
+
+Working project name: **E5X** — E4X with modern DX and XQuery annex.
+
+This directory contains a formal, machine-verified implementation of a
+**read-only subset of ECMA-357 (ECMAScript for XML)** written in
+[Dafny](https://dafny.org/), with JavaScript as the compilation target.
+
+---
+
+## Rationale: why Dafny?
+
+E4X's core data model is deceptively subtle.  The spec defines:
+
+- Five node kinds with different structural rules
+- A wildcard `[[Get]]("*")` that returns *all* children (including text/comment/PI nodes)
+  — subtly different from `elements("*")` which returns *only element* children
+- A numeric-index blur: every single XML object "is" a length-1 XMLList
+
+These invariants are easy to violate in a dynamically-typed JavaScript runtime.
+Dafny lets us **prove** them hold for every input, and then compile to idiomatic
+JavaScript that carries zero proof overhead at runtime.
+
+---
+
+## Spec subset implemented
+
+| Spec section | Content | Status |
+|---|---|---|
+| §9.1   | XML Type — internal properties, well-formedness | ✅ `Types.dfy` |
+| §9.2   | XMLList Type | ✅ `Types.dfy` |
+| §9.1.1.1 | `[[Get]](P)` — read path | ✅ `Core.dfy` |
+| §9.1.1.6 | `[[HasProperty]](P)` | ✅ `Core.dfy` |
+| §13.2  | Namespace objects | ✅ `Types.dfy` |
+| §13.3  | QName objects | ✅ `Types.dfy` |
+| §13.4.4.5  | `XML.prototype.attributes()` | ✅ `Prototype.dfy` |
+| §13.4.4.8  | `XML.prototype.children()` | ✅ `Prototype.dfy` |
+| §13.4.4.9  | `XML.prototype.comments()` | ✅ `Prototype.dfy` |
+| §13.4.4.13 | `XML.prototype.elements([name])` | ✅ `Prototype.dfy` |
+| §13.4.4.15 | `XML.prototype.hasComplexContent()` | ✅ `Prototype.dfy` |
+| §13.4.4.16 | `XML.prototype.hasSimpleContent()` | ✅ `Prototype.dfy` |
+| §13.4.4.20 | `XML.prototype.length()` | ✅ `Prototype.dfy` |
+| §13.4.4.21 | `XML.prototype.localName()` | ✅ `Prototype.dfy` |
+| §13.4.4.22 | `XML.prototype.name()` | ✅ `Prototype.dfy` |
+| §13.4.4.25 | `XML.prototype.nodeKind()` | ✅ `Prototype.dfy` |
+| §13.4.4.28 | `XML.prototype.processingInstructions([name])` | ✅ `Prototype.dfy` |
+| §13.4.4.37 | `XML.prototype.text()` | ✅ `Prototype.dfy` |
+
+**Out of scope for this prototype** (left for Phase 2):
+- `[[Put]]` / `[[Delete]]` — mutation operators (§9.1.1.2–5)
+- `[[DeepCopy]]`, `[[Resolve]]`, `[[Append]]` (§9.1.1.7–8)
+- `toString()` / `toXMLString()` serialisation (§10.1–10.2)
+- `for-each-in` statement (§12.3) — intentionally removed in E5X
+- `XMLList.[[Get]]` / `XMLList.[[Put]]` (§9.2.1)
+- XML constructor / parser (§13.4.1–2)
+
+---
+
+## Key verified properties (Lemmas.dfy)
+
+| ID | Statement |
+|---|---|
+| L1  | `length(x) == 1` for any node |
+| L2  | `nodeKind(x) ∈ {"element","attribute","text","comment","processing-instruction"}` |
+| L3  | `Get(x, NumericKey(0)) == [x]` (XML-as-length-1-list blur) |
+| L4  | `Get(x, NumericKey(i)) == []` for `i ≠ 0` |
+| L5  | `HasProperty(x, k) ⟺ |Get(x, k)| > 0` |
+| L6  | `Get(x, AttrQuery(...))` contains only Attribute nodes |
+| L7  | `Get(x, ChildQuery("foo",_))` contains only Element nodes |
+| L8  | `|text(x)| ≤ |x.children|` |
+| L9  | `|comments(x)| ≤ |x.children|` |
+| L10 | `|elements(x,n)| ≤ |x.children|` |
+| L11 | No node in `children(x)` is an Attribute |
+| L12 | Every node in `attributes(x)` is an Attribute |
+| L13 | For element `x`: `hasSimpleContent ⟺ ¬hasComplexContent` |
+| L14 | `|elements("*")| + |text()| + |comments()| + |PIs("*")| = |children()|` |
+| L15 | `Get(x, ChildQuery("*", None)) == x.children` |
+
+---
+
+## Critical spec insight: `children()` vs `elements("*")`
+
+This prototype correctly captures a non-obvious distinction in ECMA-357 §9.1.1.1 step 5:
+
+```
+// [[Get]] step 5 condition for child x[k]:
+(n.localName == "*"  OR  (x[k].class=="element" AND x[k].name.localName == n.localName))
+AND
+(n.uri == null  OR  (x[k].class=="element" AND n.uri == x[k].name.uri))
+```
+
+When `localName == "*"` and `uri == null`:
+- **ALL children** are included regardless of kind (element, text, comment, PI)
+- This is what `children()` returns
+
+`elements("*")` uses a **different algorithm** that explicitly filters for `[[Class]] == "element"`,
+so it returns *only element children*, even if text/comment/PI nodes are present.
+
+Formally (L14/L15): `Get(x,"*") == x.children`, but `elements(x,"*") ⊆ x.children`.
+
+---
+
+## File structure
+
+```
+dafny/
+  Types.dfy     — §9.1, §9.2, §13.2, §13.3: types + WellFormed invariant
+  Core.dfy      — §9.1.1.1, §9.1.1.6: [[Get]] and [[HasProperty]]
+  Prototype.dfy — §13.4.4: XML.prototype methods (pure functions)
+  Lemmas.dfy    — 15 machine-checked verification lemmas
+  README.md     — this file
+```
+
+---
+
+## How to verify
+
+Install Dafny 4.x (https://github.com/dafny-lang/dafny/releases):
+
+```sh
+# Verify all files
+dafny verify dafny/Types.dfy dafny/Core.dfy dafny/Prototype.dfy dafny/Lemmas.dfy
+
+# Or verify one file at a time (dependencies resolved via module imports)
+dafny verify dafny/Lemmas.dfy
+```
+
+---
+
+## How to compile to JavaScript
+
+```sh
+# Compile all modules to a single JavaScript file
+dafny build --target js \
+  dafny/Types.dfy dafny/Core.dfy dafny/Prototype.dfy \
+  --output dist/e4x-core.js
+
+# Alternatively, target Node.js
+dafny build --target js --compile-suffix:mjs \
+  dafny/Types.dfy dafny/Core.dfy dafny/Prototype.dfy \
+  --output dist/e4x-core.mjs
+```
+
+The generated JavaScript is self-contained.  Dafny lemmas are erased from
+the compiled output — they exist only for verification.
+
+---
+
+## Design decisions
+
+### Immutable value-type tree
+`XMLNode` is a Dafny `datatype` (algebraic, immutable).  This eliminates a
+large class of aliasing bugs and makes the proofs straightforward.  The
+compiled JS output uses plain JavaScript objects.
+
+### `[[Parent]]` omitted
+The spec's `[[Parent]]` pointer creates a circularity that cannot be
+represented in a value-type datatype.  Since the entire read-only subset
+(`[[Get]]`, `[[HasProperty]]`, all `XML.prototype` read methods) does not
+require `[[Parent]]`, it is omitted.  Phase 2 (`[[Put]]`, serialisation)
+will need to introduce a separate mutable layer.
+
+### `WellFormed` as a `requires` precondition
+Rather than encoding well-formedness in the type system (which would require
+dependent types or refinement types), we express it as a `requires WellFormed(x)`
+precondition on every operation.  Constructor helpers (`MakeElement`,
+`MakeText`, etc.) have `ensures WellFormed(...)` postconditions so that
+only well-formed trees can be built.
+
+### Property key pre-parsing
+`[[Get]]` and `[[HasProperty]]` accept a `XMLPropertyKey` (a discriminated
+union) rather than a raw string.  This separates the parsing step
+(`ParsePropertyKey`, which covers §10.6 ToXMLName) from the core logic,
+making the Dafny proofs simpler and the generated JS more efficient.
+
+---
+
+## Phase 2 roadmap
+
+1. **XMLList.`[[Get]]` / `[[Put]]`** — the list-level internal operators
+2. **`[[Put]]` / `[[Delete]]`** — mutation (requires mutable wrapper layer)
+3. **`toXMLString()`** — serialisation (§10.2)
+4. **`copy()`** / `[[DeepCopy]]`** — structural cloning (§9.1.1.8)
+5. **`descendants()`** — deep traversal (§13.4.4.12)
+6. **E5X query expressions** — `query from … where … return` sugar (E5X proposal §4.2)
+7. **FontoXPath backend integration** — for full XQuery 3.1 power (E5X proposal §8)

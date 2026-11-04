@@ -1,0 +1,25 @@
+{
+  "name": "e5x",
+  "private": true,
+  "description": "E5X — ECMAScript for XML with modern DX and XQuery annex",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "toolchain:check": "node ./scripts/toolchain-check.mjs",
+    "dafny:verify": "node ./scripts/dafny-verify.mjs",
+    "dafny:build:js": "node ./scripts/dafny-build-js.mjs",
+    "dafny:smoke": "node ./scripts/dafny-smoke.mjs",
+    "build:dafny": "npm run toolchain:check && npm run dafny:verify && npm run dafny:build:js && npm run dafny:smoke",
+    "extract:ecma357": "node ./scripts/extract-ecma357-to-xml.mjs",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "bignumber.js": "^11.1.5"
+  }
+}
