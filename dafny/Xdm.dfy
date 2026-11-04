@@ -314,31 +314,266 @@ module Xdm {
     }
   }
 
+  // ---- DepthBound supporting machinery ----
+
+  // The ancestor chain starting at `id`, walking parent pointers for `fuel` steps.
+  //
+  // Length invariant: |AncestorSeq(id, fuel)| == AncestorCount(id, fuel) + 1.
+  //
+  // For the fuel=0 sentinel case (NodeParent=Some(p), fuel=0):
+  //   AncestorCount=1, so |seq| must be 2.  We include p as seq[1] so the
+  //   parent relation seq[k]->seq[k+1] holds for k < AncestorCount.
+  ghost function AncestorSeq(store: NodeStore, id: NodeId, fuel: nat): seq<NodeId>
+    requires WellFormed_NoDepth(store)
+    requires id in store
+    decreases fuel
+  {
+    match NodeParent(store[id])
+    case None    => [id]
+    case Some(p) =>
+      if fuel == 0 then [id, p]   // sentinel: include p so |seq|=2=AncestorCount+1
+      else [id] + AncestorSeq(store, p, fuel - 1)
+  }
+
+  // ---- Supporting lemmas for DepthBound ----
+
+  // |AncestorSeq(id, fuel)| == AncestorCount(id, fuel) + 1
+  lemma AncestorSeqLen(store: NodeStore, id: NodeId, fuel: nat)
+    requires WellFormed_NoDepth(store)
+    requires id in store
+    ensures |AncestorSeq(store, id, fuel)| == AncestorCount(store, id, fuel) + 1
+    decreases fuel
+  {
+    match NodeParent(store[id])
+    case None => {}  // |[id]| = 1 = 0+1
+    case Some(p) =>
+      if fuel == 0 {}  // |[id,p]| = 2 = 1+1
+      else { AncestorSeqLen(store, p, fuel - 1); }
+  }
+
+  // All nodes in AncestorSeq are in the store.
+  lemma AncestorSeqInStore(store: NodeStore, id: NodeId, fuel: nat)
+    requires WellFormed_NoDepth(store)
+    requires id in store
+    ensures forall k | 0 <= k < |AncestorSeq(store, id, fuel)| ::
+              AncestorSeq(store, id, fuel)[k] in store
+    decreases fuel
+  {
+    match NodeParent(store[id])
+    case None => {}
+    case Some(p) =>
+      if fuel == 0 {
+        // seq = [id, p].  p in store from RefsExist.
+        assert RefsExist(store);
+        assert p in store;
+      } else {
+        AncestorSeqInStore(store, p, fuel - 1);
+      }
+  }
+
+  // For k < AncestorCount: seq[k] and seq[k+1] are in store,
+  // and NodeParent(store[seq[k]]) == Some(seq[k+1]).
+  lemma AncestorSeqParent(store: NodeStore, id: NodeId, fuel: nat, k: nat)
+    requires WellFormed_NoDepth(store)
+    requires id in store
+    requires k < AncestorCount(store, id, fuel)
+    ensures k + 1 < |AncestorSeq(store, id, fuel)|
+    ensures AncestorSeq(store, id, fuel)[k]     in store
+    ensures AncestorSeq(store, id, fuel)[k + 1] in store
+    ensures NodeParent(store[AncestorSeq(store, id, fuel)[k]]) ==
+              Some(AncestorSeq(store, id, fuel)[k + 1])
+    decreases fuel
+  {
+    AncestorSeqLen(store, id, fuel);
+    match NodeParent(store[id])
+    case None =>
+      assert AncestorCount(store, id, fuel) == 0;
+      assert false;   // k < 0 is impossible
+    case Some(p) =>
+      if fuel == 0 {
+        // AncestorCount(id,0)=1; seq=[id,p]; only k=0 possible.
+        assert k == 0;
+        assert AncestorSeq(store, id, 0) == [id, p];
+        assert RefsExist(store);
+        assert p in store;
+      } else {
+        // AncestorSeq(id,fuel) = [id] + AncestorSeq(p, fuel-1)
+        if k == 0 {
+          AncestorSeqInStore(store, p, fuel - 1);
+        } else {
+          // chain[k] = AncestorSeq(p,fuel-1)[k-1]
+          // k-1 < AncestorCount(p, fuel-1)  [since k < 1 + AncestorCount(p, fuel-1)]
+          AncestorSeqParent(store, p, fuel - 1, k - 1);
+        }
+      }
+  }
+
+  // Pigeonhole: a sequence of length > |S| with all elements in a finite set S has a duplicate.
+  lemma SeqHasDuplicate(s: seq<NodeId>, S: set<NodeId>)
+    requires |s| > |S|
+    requires forall k | 0 <= k < |s| :: s[k] in S
+    ensures exists i, j :: 0 <= i < j < |s| && s[i] == s[j]
+    decreases |S|
+  {
+    if |S| == 0 {
+      // |s| > 0 but s[0] in S = {} — impossible.
+      assert s[0] in S; assert false;
+    }
+    // Does s[0] appear later in s?
+    if exists j :: 1 <= j < |s| && s[j] == s[0] {
+      var j :| 1 <= j < |s| && s[j] == s[0];
+      assert 0 < j < |s| && s[0] == s[j];
+    } else {
+      // s[0] does not appear in s[1..]. Elements of s[1..] are in S \ {s[0]}.
+      var S' := S - {s[0]};
+      assert s[0] in S;
+      assert |S'| == |S| - 1;
+      assert |s[1..]| == |s| - 1 > |S| - 1 == |S'|;
+      assert forall k | 0 <= k < |s[1..]| :: s[1..][k] in S' by {
+        forall k | 0 <= k < |s[1..]| ensures s[1..][k] in S' {
+          assert s[1..][k] == s[k + 1];
+          assert s[k + 1] in S;
+          assert s[k + 1] != s[0];  // s[0] doesn't appear in s[1..]
+        }
+      }
+      SeqHasDuplicate(s[1..], S');
+      var i', j' :| 0 <= i' < j' < |s[1..]| && s[1..][i'] == s[1..][j'];
+      assert s[i' + 1] == s[j' + 1];
+      assert 0 <= i' + 1 < j' + 1 < |s|;
+    }
+  }
+
+  // For any node at position `pos` in a cycle (chain[cs]..chain[ce], chain[cs]=chain[ce]),
+  // AncestorCount of that node equals fuel+1 for every fuel.
+  //
+  // Proof: the node always has a parent (the next node in the cycle), so
+  // AncestorCount never terminates naturally; by induction on fuel it always hits
+  // the sentinel at every fuel level.
+  lemma CyclePosGivesBigCount(
+    store: NodeStore,
+    chain: seq<NodeId>,
+    cs: nat, ce: nat,  // cycle start (inclusive) and end positions
+    pos: nat,
+    fuel: nat
+  )
+    requires WellFormed_NoDepth(store)
+    requires cs < ce < |chain|
+    requires chain[cs] == chain[ce]          // the cycle: same node at both ends
+    requires chain[cs]      in store
+    requires chain[ce - 1]  in store
+    requires NodeParent(store[chain[ce - 1]]) == Some(chain[cs])  // closing link
+    requires forall k | cs <= k < ce - 1 ::
+               chain[k] in store && NodeParent(store[chain[k]]) == Some(chain[k + 1])
+    requires cs <= pos < ce
+    requires chain[pos] in store
+    ensures AncestorCount(store, chain[pos], fuel) == fuel + 1
+    decreases fuel
+  {
+    // The next node in the cycle (wrapping around):
+    var nextPos := if pos + 1 < ce then pos + 1 else cs;
+    var nextNode := chain[nextPos];
+    // Establish chain[pos] has parent nextNode:
+    if pos < ce - 1 {
+      assert NodeParent(store[chain[pos]]) == Some(chain[pos + 1]);
+      assert nextNode == chain[pos + 1];
+    } else {
+      // pos == ce - 1: closing link
+      assert NodeParent(store[chain[pos]]) == Some(chain[cs]);
+      assert nextNode == chain[cs];
+    }
+    // Establish nextNode in store:
+    if nextPos < ce - 1 { assert nextNode in store; }  // from forall
+    else if nextPos == ce - 1 { assert nextNode in store; }  // chain[ce-1]
+    else { assert nextNode == chain[cs]; assert nextNode in store; }  // chain[cs]
+    if fuel == 0 {
+      // NodeParent(chain[pos]) = Some(nextNode) ≠ None → AncestorCount = 1. ✓
+    } else {
+      CyclePosGivesBigCount(store, chain, cs, ce, nextPos, fuel - 1);
+    }
+  }
+
   // The depth of any node is strictly less than the store size.
-  // Proof sketch: the ancestor chain has depth+1 distinct nodes, all in store.
-  // Since |store| >= depth+1, we get depth < |store|.
-  // Distinctness: any repeated node in the chain implies a cycle, contradicting Acyclic.
-  // TODO: formal proof via ancestor-set distinctness and pigeonhole.
+  //
+  // Proof (by contradiction):
+  //   Assume AncestorCount(id, n) = n.  Then AncestorSeq(id, n) has n+1 nodes,
+  //   all in a store of size n.  By pigeonhole two positions share the same node,
+  //   forming a cycle.  Any node in a cycle has AncestorCount = fuel+1 for every
+  //   fuel (CyclePosGivesBigCount).  Setting fuel = n gives AncestorCount = n+1 > n,
+  //   contradicting Acyclic.
   lemma DepthBound(store: NodeStore, id: NodeId)
     requires WellFormed(store)
     requires id in store
     ensures AncestorCount(store, id, |store|) < |store|
   {
-    assume {:axiom} false;  // TODO: prove via AncestorSet distinctness and pigeonhole argument
+    var n := |store|;
+    if AncestorCount(store, id, n) == n {
+      // Build the ancestor chain of length n+1.
+      AncestorSeqLen(store, id, n);
+      var chain := AncestorSeq(store, id, n);
+      assert |chain| == n + 1;
+      // All chain nodes are in store (size n).
+      AncestorSeqInStore(store, id, n);
+      assert forall k | 0 <= k < |chain| :: chain[k] in store.Keys;
+      // Pigeonhole: two positions must share the same node.
+      SeqHasDuplicate(chain, store.Keys);
+      var ci, cj :| 0 <= ci < cj < |chain| && chain[ci] == chain[cj];
+      // ci < cj ≤ n.  Establish the cycle boundaries:
+      var cs := ci;
+      var ce := cj;  // ce ≤ n, so ce - 1 ≤ n - 1 < n = AncestorCount
+      // Parent links for positions cs .. ce-2:
+      forall k | cs <= k < ce - 1
+        ensures chain[k] in store && NodeParent(store[chain[k]]) == Some(chain[k + 1])
+      {
+        // k ≤ ce - 2 ≤ n - 2 < n = AncestorCount(id, n)
+        AncestorSeqParent(store, id, n, k);
+      }
+      // Closing link: chain[ce-1] → chain[ce] = chain[cs].
+      // ce - 1 ≤ n - 1 < n = AncestorCount, so AncestorSeqParent applies.
+      AncestorSeqParent(store, id, n, ce - 1);
+      assert NodeParent(store[chain[ce - 1]]) == Some(chain[ce]);
+      assert chain[ce] == chain[cs];
+      // chain[cs] and chain[ce-1] are in store (from AncestorSeqInStore).
+      assert chain[cs]     in store;
+      assert chain[ce - 1] in store;
+      // Apply cycle-count lemma at position cs:
+      CyclePosGivesBigCount(store, chain, cs, ce, cs, n);
+      // Gives AncestorCount(chain[cs], n) = n + 1.
+      assert AncestorCount(store, chain[cs], n) == n + 1;
+      // Acyclic gives AncestorCount(chain[cs], n) ≤ n.  Contradiction.
+      assert chain[cs] in store;  // chain[cs] is in store for Acyclic to apply
+      assert AncestorCount(store, chain[cs], n) <= n;  // from Acyclic
+      assert false;
+    }
+  }
+
+  // Stub — kept for API compatibility; delegates to CyclePosGivesBigCount.
+  lemma CycleCountForNode(store: NodeStore, id: NodeId, outerFuel: nat,
+                          i: nat, j: nat, innerFuel: nat)
+    requires WellFormed_NoDepth(store)
+    requires id in store
+    requires i < j < |AncestorSeq(store, id, outerFuel)|
+    requires AncestorSeq(store, id, outerFuel)[i] == AncestorSeq(store, id, outerFuel)[j]
+    requires i < AncestorCount(store, id, outerFuel)
+    requires j < AncestorCount(store, id, outerFuel)
+    requires AncestorSeq(store, id, outerFuel)[i] in store
+    ensures AncestorCount(store, AncestorSeq(store, id, outerFuel)[i], innerFuel) == innerFuel + 1
+    decreases innerFuel
+  {
+    var cs := i; var ce := j;
+    var chain := AncestorSeq(store, id, outerFuel);
+    forall k | cs <= k < ce - 1
+      ensures chain[k] in store && NodeParent(store[chain[k]]) == Some(chain[k + 1])
+    { AncestorSeqParent(store, id, outerFuel, k); }
+    AncestorSeqParent(store, id, outerFuel, ce - 1);
+    AncestorSeqInStore(store, id, outerFuel);
+    CyclePosGivesBigCount(store, chain, cs, ce, cs, innerFuel);
   }
 
   // ---- Read accessor ghost functions (XDM dm:* semantics) ----
 
   // StringValue — XDM dm:string-value()
-  // Dual behaviour:
-  //   Leaf nodes (text, attr, comment, PI): returns the stored value/content field.
-  //   Element nodes: concatenates StringValue of child subtrees; only XdmTextNode
-  //     descendants contribute (comments and PIs return "" from within the element path).
-  // Uses fuel for termination. Joint decreases tuple with StringValueSeq:
-  //   StringValue uses (fuel, 0); StringValueSeq uses (fuel, |ids|).
-  //   StringValue calls StringValueSeq with fuel-1 (first component decreases).
-  //   StringValueSeq calls StringValue with same fuel but (fuel, |ids|) > (fuel, 0). ✓
-  //   StringValueSeq calls itself with same fuel, smaller |ids|. ✓
+  // Leaf nodes: returns the stored value.  Element nodes: concatenates text descendants.
+  // Uses fuel for termination; (fuel,0) vs (fuel,|ids|) decreases pair with StringValueSeq.
   ghost function StringValue(store: NodeStore, id: NodeId, fuel: nat): string
     requires WellFormed(store)
     requires id in store
