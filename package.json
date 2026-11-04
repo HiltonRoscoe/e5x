@@ -13,6 +13,7 @@
     "build:dafny": "npm run toolchain:check && npm run dafny:verify && npm run dafny:build:js && npm run dafny:smoke",
     "extract:ecma357": "node ./scripts/extract-ecma357-to-xml.mjs",
     "test": "npm run test --workspaces --if-present",
+    "oracle:conformance": "mocha oracle/test/**/*.test.js",
     "lint": "npm run lint --workspaces --if-present"
   },
   "engines": {
@@ -29,6 +30,7 @@
     "@babel/parser": "^8.1.0",
     "@babel/plugin-syntax-jsx": "^8.0.1",
     "chai": "^6.3.0",
+    "linkedom": "^0.18.15",
     "mocha": "^12.0.3"
   }
 }
