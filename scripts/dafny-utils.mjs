@@ -23,16 +23,24 @@ export const dafnyFilesForVerify = [
   path.join(repoRoot, 'dafny', 'E4xMutations.dfy')
 ];
 
-// Build target for the oracle: E4xMutations (which imports Xdm) gives the
-// full mutable model that conformance tests run against.
-export const dafnyFilesForBuild = [
-  path.join(repoRoot, 'dafny', 'E4xMutations.dfy')
-];
+// Build targets for the two oracle files:
+//   prototype  — Types + Core + Prototype (read-only E4X, Lemmas L1-L15)
+//   mutations  — E4xMutations + Xdm (mutable model)
+export const dafnyFilesForBuild = {
+  prototype: [
+    path.join(repoRoot, 'dafny', 'Types.dfy'),
+    path.join(repoRoot, 'dafny', 'Core.dfy'),
+    path.join(repoRoot, 'dafny', 'Prototype.dfy')
+  ],
+  mutations: [
+    path.join(repoRoot, 'dafny', 'E4xMutations.dfy')
+  ]
+};
 
-// Oracle output — the compiled JS used as a conformance test sidecar.
-// Not shipped to npm consumers.
+// Oracle output paths
 export const oracleDir = path.join(repoRoot, 'oracle');
 export const compiledOutputFile = path.join(oracleDir, 'node-model.js');
+export const prototypeOracleFile = path.join(oracleDir, 'e4x-core.js');
 
 // ---------------------------------------------------------------------------
 // Helpers

@@ -229,7 +229,7 @@ A CI script (`scripts/traceability-check.mjs`) performs the following:
    annotated function with its `@ecma357`, `@proof`, and `@proof-status` values.
    This is uploaded as a CI artifact for audit.
 
-### 6.3 `oracle:conformance` — Behavioural gate
+### 6.3 `oracle:conformance` — Behavioral gate
 
 For every operation with `@oracle-test`, the referenced test file runs both:
 - **Oracle**: the compiled `oracle/node-model.js` (Dafny-compiled reference)

@@ -1,32 +1,94 @@
+/**
+ * dafny-build-js.mjs
+ *
+ * Builds two Dafny oracle files, then patches each with a CommonJS
+ * module.exports so they can be require()'d from conformance tests.
+ *
+ * Oracle 1 — oracle/e4x-core.js
+ *   Source: Types.dfy + Core.dfy + Prototype.dfy (read-only E4X prototype)
+ *   Exports: { _dafny, E4XTypes, E4XCore, E4XPrototype }
+ *   Used by: nodeKind, children, elements, text, attributes, Get, HasProperty tests
+ *
+ * Oracle 2 — oracle/node-model.js
+ *   Source: E4xMutations.dfy (which imports Xdm.dfy)
+ *   Exports: { _dafny, Xdm, E4xMutations }
+ *   Used by: AddNamespaceBinding, DeleteChild, InsertChild, ReplaceChild tests
+ */
+
+import { appendFileSync } from 'node:fs';
 import {
-  dafnyFilesForBuild,
+  oracleDir,
   compiledOutputFile,
+  dafnyFilesForBuild,
   runDafny,
   printResult,
   fail,
   withOptionalSolverPath,
   ensureOracleDir
 } from './dafny-utils.mjs';
+import path from 'node:path';
 
 ensureOracleDir();
 
-const args = withOptionalSolverPath([
-  'build',
-  '--target', 'js',
-  ...dafnyFilesForBuild,
+// ── Oracle 1: e4x-core.js (read-only prototype) ────────────────────────────
+
+const prototypeOracleFile = path.join(oracleDir, 'e4x-core.js');
+
+const prototypeArgs = withOptionalSolverPath([
+  'build', '--target', 'js',
+  ...dafnyFilesForBuild.prototype,
+  '--output', prototypeOracleFile
+]);
+
+process.stdout.write(
+  `\n[1/2] Building prototype oracle (Types + Core + Prototype)\n`
+);
+
+{
+  const { invocation, result } = runDafny(prototypeArgs);
+  process.stdout.write(
+    `  ${invocation.executable} ${[...invocation.prefixArgs, ...prototypeArgs].join(' ')}\n`
+  );
+  printResult(result);
+  if (result.status !== 0) fail('Dafny prototype oracle build failed.');
+
+  // Patch with CommonJS exports so oracle/test/*.test.js can require() it
+  appendFileSync(prototypeOracleFile,
+    `\n// E5X CommonJS exports — appended by scripts/dafny-build-js.mjs\n` +
+    `if (typeof module !== 'undefined') {\n` +
+    `  module.exports = { _dafny, E4XTypes, E4XCore, E4XPrototype };\n` +
+    `}\n`
+  );
+  process.stdout.write(`  → ${prototypeOracleFile}\n`);
+}
+
+// ── Oracle 2: node-model.js (mutable XDM + mutations) ─────────────────────
+
+const mutationsArgs = withOptionalSolverPath([
+  'build', '--target', 'js',
+  ...dafnyFilesForBuild.mutations,
   '--output', compiledOutputFile
 ]);
 
-const { invocation, result } = runDafny(args);
-
 process.stdout.write(
-  `Running Dafny build: ${invocation.executable} ${[...invocation.prefixArgs, ...args].join(' ')}\n`
+  `\n[2/2] Building mutations oracle (Xdm + E4xMutations)\n`
 );
 
-printResult(result);
+{
+  const { invocation, result } = runDafny(mutationsArgs);
+  process.stdout.write(
+    `  ${invocation.executable} ${[...invocation.prefixArgs, ...mutationsArgs].join(' ')}\n`
+  );
+  printResult(result);
+  if (result.status !== 0) fail('Dafny mutations oracle build failed.');
 
-if (result.status !== 0) {
-  fail('Dafny build failed.');
+  appendFileSync(compiledOutputFile,
+    `\n// E5X CommonJS exports — appended by scripts/dafny-build-js.mjs\n` +
+    `if (typeof module !== 'undefined') {\n` +
+    `  module.exports = { _dafny, Xdm, E4xMutations };\n` +
+    `}\n`
+  );
+  process.stdout.write(`  → ${compiledOutputFile}\n`);
 }
 
-process.stdout.write(`Dafny JavaScript output written to: ${compiledOutputFile}\n`);
+process.stdout.write('\nDafny oracle build complete.\n');
