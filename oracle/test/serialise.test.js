@@ -1,0 +1,346 @@
+'use strict';
+
+/**
+ * Oracle conformance tests: Serialise module  (dafny/Serialise.dfy)
+ *
+ * Tests verified properties from E4XSerialise:
+ *   EscapeTextLenGE     — |EscapeText(s)| >= |s|
+ *   EscapeAttrLenGE     — |EscapeAttr(s)| >= |s|
+ *   SerialiseNonEmpty   — |ToXMLString(x)| > 0 for non-Text nodes
+ *   SerialiseComment    — Comment output is "<!--" + value + "-->"
+ *   SerialisePI         — PI output is "<?" + target + "?>"
+ *   SerialiseElementHasAngleBrackets — element starts "<" ends ">"
+ *
+ * Also tests valueOf() / toString() from dafny/Prototype.dfy.
+ */
+
+const { assert } = require('chai');
+const { parseHTML } = require('linkedom');
+const h = require('./helpers');
+
+// ── Oracle ───────────────────────────────────────────────────────────────────
+const oracle = require('../e4x-core.js');
+const { E4XTypes, E4XSerialise, E4XPrototype } = oracle;
+const S  = E4XSerialise.__default;
+const ds = oracle._dafny.Seq.UnicodeFromString;
+const Seq = oracle._dafny.Seq;
+
+// ── DOM runtime ──────────────────────────────────────────────────────────────
+const { XML, escapeText, escapeAttr, serialiseNode } = require('../../packages/runtime/src/index');
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+/** Convert oracle Seq<char> → JS string. */
+function oStr(seq) {
+  return h.dafnyStr(seq);
+}
+
+let document;
+before(() => {
+  ({ document } = parseHTML('<!DOCTYPE html><html></html>'));
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// EscapeText
+// ═════════════════════════════════════════════════════════════════════════════
+describe('EscapeText — Serialise.dfy#EscapeText', () => {
+
+  const CASES = [
+    { input: '',         expected: ''           },
+    { input: 'hello',    expected: 'hello'       },
+    { input: 'a & b',   expected: 'a &amp; b'  },
+    { input: 'a < b',   expected: 'a &lt; b'   },
+    { input: '<&>',     expected: '&lt;&amp;>'  }, // > not escaped in text
+    { input: 'a "b" c', expected: 'a "b" c'    }, // " not escaped in text
+  ];
+
+  for (const c of CASES) {
+    it(`Oracle: EscapeText(${JSON.stringify(c.input)}) === ${JSON.stringify(c.expected)}`, () => {
+      const result = oStr(S.EscapeText(ds(c.input)));
+      assert.strictEqual(result, c.expected);
+    });
+
+    it(`DOM runtime: escapeText(${JSON.stringify(c.input)}) === ${JSON.stringify(c.expected)}`, () => {
+      assert.strictEqual(escapeText(c.input), c.expected);
+    });
+
+    it(`Refinement: oracle === DOM runtime for ${JSON.stringify(c.input)}`, () => {
+      assert.strictEqual(oStr(S.EscapeText(ds(c.input))), escapeText(c.input));
+    });
+
+    it(`EscapeTextLenGE: |EscapeText(${JSON.stringify(c.input)})| >= |input|`, () => {
+      assert.isAtLeast(escapeText(c.input).length, c.input.length);
+    });
+  }
+
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// EscapeAttr
+// ═════════════════════════════════════════════════════════════════════════════
+describe('EscapeAttr — Serialise.dfy#EscapeAttr', () => {
+
+  const CASES = [
+    { input: '',           expected: ''            },
+    { input: 'hello',      expected: 'hello'        },
+    { input: 'a & b',     expected: 'a &amp; b'   },
+    { input: 'a < b',     expected: 'a &lt; b'    },
+    { input: 'a "b"',     expected: 'a &quot;b&quot;' }, // " escaped in attr
+    { input: 'x&y<z"w',   expected: 'x&amp;y&lt;z&quot;w' },
+  ];
+
+  for (const c of CASES) {
+    it(`Oracle: EscapeAttr(${JSON.stringify(c.input)}) === ${JSON.stringify(c.expected)}`, () => {
+      const result = oStr(S.EscapeAttr(ds(c.input)));
+      assert.strictEqual(result, c.expected);
+    });
+
+    it(`DOM runtime: escapeAttr(${JSON.stringify(c.input)}) === ${JSON.stringify(c.expected)}`, () => {
+      assert.strictEqual(escapeAttr(c.input), c.expected);
+    });
+
+    it(`Refinement: oracle === DOM runtime for attr ${JSON.stringify(c.input)}`, () => {
+      assert.strictEqual(oStr(S.EscapeAttr(ds(c.input))), escapeAttr(c.input));
+    });
+
+    it(`EscapeAttrLenGE: |EscapeAttr(${JSON.stringify(c.input)})| >= |input|`, () => {
+      assert.isAtLeast(escapeAttr(c.input).length, c.input.length);
+    });
+  }
+
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ToXMLString — per node kind
+// ═════════════════════════════════════════════════════════════════════════════
+describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
+
+  // ── Text ──────────────────────────────────────────────────────────────────
+  describe('Text node', () => {
+    const dafnyText = h.makeText(oracle, 'hello & <world>');
+    let domText;
+    before(() => { domText = document.createTextNode('hello & <world>'); });
+
+    it('Oracle: text serialises to EscapeText(value)', () => {
+      assert.strictEqual(oStr(S.ToXMLString(dafnyText)), 'hello &amp; &lt;world>');
+    });
+
+    it('DOM runtime: toXMLString() === EscapeText(nodeValue)', () => {
+      assert.strictEqual(new XML(domText).toXMLString(), 'hello &amp; &lt;world>');
+    });
+
+    it('Refinement: oracle === DOM runtime', () => {
+      assert.strictEqual(oStr(S.ToXMLString(dafnyText)),
+                         new XML(domText).toXMLString());
+    });
+  });
+
+  // ── Comment ───────────────────────────────────────────────────────────────
+  describe('Comment node — SerialiseComment: output is "<!--" + value + "-->"', () => {
+    const dafnyComment = h.makeComment(oracle, ' a note ');
+    let domComment;
+    before(() => { domComment = document.createComment(' a note '); });
+
+    it('Oracle: comment serialises to <!-- value -->', () => {
+      assert.strictEqual(oStr(S.ToXMLString(dafnyComment)), '<!-- a note -->');
+    });
+
+    it('DOM runtime: toXMLString() === <!-- value -->', () => {
+      assert.strictEqual(new XML(domComment).toXMLString(), '<!-- a note -->');
+    });
+
+    it('Refinement: oracle === DOM runtime', () => {
+      assert.strictEqual(oStr(S.ToXMLString(dafnyComment)),
+                         new XML(domComment).toXMLString());
+    });
+
+    it('SerialiseNonEmpty: |ToXMLString(comment)| >= 7 (<!-- + content + -->)', () => {
+      assert.isAtLeast(new XML(domComment).toXMLString().length, 7);
+    });
+  });
+
+  // ── ProcessingInstruction ─────────────────────────────────────────────────
+  describe('ProcessingInstruction node — SerialisePI', () => {
+    // linkedom HTML docs don't support createProcessingInstruction;
+    // use a mock object (nodeType=7) for the DOM runtime side.
+    const dafnyPI = h.makePI(oracle, 'xml-stylesheet', 'type="text/xsl"');
+    const domPI   = h.mockPI('xml-stylesheet', 'type="text/xsl"');
+
+    it('Oracle: PI serialises starting with <? and ending with ?>', () => {
+      const result = oStr(S.ToXMLString(dafnyPI));
+      assert.isTrue(result.startsWith('<?'), `Expected start with <?, got: ${result}`);
+      assert.isTrue(result.endsWith('?>'),   `Expected end with ?>, got: ${result}`);
+    });
+
+    it('Oracle: PI serialises as <?xml-stylesheet type="text/xsl"?>', () => {
+      assert.strictEqual(oStr(S.ToXMLString(dafnyPI)),
+        '<?xml-stylesheet type="text/xsl"?>');
+    });
+
+    it('DOM runtime: toXMLString() starts with <? ends with ?>', () => {
+      const result = new XML(domPI).toXMLString();
+      assert.isTrue(result.startsWith('<?'));
+      assert.isTrue(result.endsWith('?>'));
+    });
+
+    it('Refinement: oracle === DOM runtime', () => {
+      assert.strictEqual(oStr(S.ToXMLString(dafnyPI)),
+                         new XML(domPI).toXMLString());
+    });
+
+    it('SerialiseNonEmpty: |ToXMLString(PI)| >= 4', () => {
+      assert.isAtLeast(new XML(domPI).toXMLString().length, 4);
+    });
+  });
+
+  // ── Element ───────────────────────────────────────────────────────────────
+  describe('Element node — SerialiseElementHasAngleBrackets', () => {
+    // Build: <div id="x">hello<p></p></div>
+    // Using no-namespace mock element so oracle (no namespace) and DOM agree.
+    const dafnyElem = h.makeElement(oracle, 'div',
+      [h.makeText(oracle, 'hello'), h.makeElement(oracle, 'p', [], [])],
+      [h.makeAttr(oracle, 'id', 'x')]
+    );
+    const domElemNoNs = h.mockElement(
+      [
+        { nodeType: 3, nodeValue: 'hello', data: 'hello' },  // text child
+        h.mockElement([], [], 'p')                            // <p> child
+      ],
+      [{ localName: 'id', value: 'x', nodeType: 2 }],        // attr
+      'div'
+    );
+
+    it('Oracle: element serialises to <div id="x">hello<p></p></div>', () => {
+      assert.strictEqual(oStr(S.ToXMLString(dafnyElem)),
+                         '<div id="x">hello<p></p></div>');
+    });
+
+    it('DOM runtime: toXMLString() matches same string', () => {
+      assert.strictEqual(new XML(domElemNoNs).toXMLString(),
+                         '<div id="x">hello<p></p></div>');
+    });
+
+    it('Refinement: oracle === DOM runtime', () => {
+      assert.strictEqual(oStr(S.ToXMLString(dafnyElem)),
+                         new XML(domElemNoNs).toXMLString());
+    });
+
+    it('SerialiseElementHasAngleBrackets: starts with < ends with >', () => {
+      const result = new XML(domElemNoNs).toXMLString();
+      assert.strictEqual(result[0], '<');
+      assert.strictEqual(result[result.length - 1], '>');
+    });
+
+    it('SerialiseNonEmpty: |ToXMLString(element)| >= 5', () => {
+      assert.isAtLeast(new XML(domElemNoNs).toXMLString().length, 5);
+    });
+
+    it('Empty element: <empty></empty>', () => {
+      const domEmpty = h.mockElement([], [], 'empty');
+      assert.strictEqual(new XML(domEmpty).toXMLString(), '<empty></empty>');
+    });
+  });
+
+  // ── Attribute (standalone, rarely used) ───────────────────────────────────
+  describe('Attribute node', () => {
+    it('DOM runtime: attr.toXMLString() === localName="value"', () => {
+      const attr = document.createAttribute('href');
+      attr.value = 'http://example.com';
+      assert.strictEqual(new XML(attr).toXMLString(), 'href="http://example.com"');
+    });
+
+    it('DOM runtime: attr value is escaped', () => {
+      const attr = document.createAttribute('title');
+      attr.value = 'a & b';
+      assert.strictEqual(new XML(attr).toXMLString(), 'title="a &amp; b"');
+    });
+  });
+
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// valueOf() — Prototype.dfy#valueOf
+// ═════════════════════════════════════════════════════════════════════════════
+describe('valueOf() — Prototype.dfy#valueOf', () => {
+
+  // DOM runtime tests only (oracle valueOf takes BigNumber fuel which is complex
+  // to construct; the DOM mapping is straightforward and testable directly).
+
+  it('Text node valueOf() === nodeValue', () => {
+    const t = document.createTextNode('hello');
+    assert.strictEqual(new XML(t).valueOf(), 'hello');
+  });
+
+  it('Attribute valueOf() === value', () => {
+    const a = document.createAttribute('id');
+    a.value = 'abc';
+    assert.strictEqual(new XML(a).valueOf(), 'abc');
+  });
+
+  it('Comment valueOf() === data', () => {
+    const c = document.createComment('a note');
+    assert.strictEqual(new XML(c).valueOf(), 'a note');
+  });
+
+  it('PI valueOf() === data', () => {
+    const pi = h.mockPI('xml-stylesheet', 'type="text/css"');
+    assert.strictEqual(new XML(pi).valueOf(), 'type="text/css"');
+  });
+
+  it('Element with text children: valueOf() === textContent', () => {
+    const el = document.createElement('div');
+    el.appendChild(document.createTextNode('hello'));
+    el.appendChild(document.createComment('ignored comment'));
+    el.appendChild(document.createTextNode(' world'));
+    // DOM textContent = "hello world" (comments excluded)
+    assert.strictEqual(new XML(el).valueOf(), 'hello world');
+  });
+
+  it('Empty element: valueOf() === ""', () => {
+    const el = document.createElement('div');
+    assert.strictEqual(new XML(el).valueOf(), '');
+  });
+
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// toString() — ECMA-357 §13.4.4.33
+// ═════════════════════════════════════════════════════════════════════════════
+describe('toString() — ECMA-357 §13.4.4.33', () => {
+
+  it('Simple-content (text node): toString() === valueOf()', () => {
+    const t = document.createTextNode('hello & world');
+    const xml = new XML(t);
+    assert.strictEqual(xml.toString(), xml.valueOf());
+    assert.strictEqual(xml.toString(), 'hello & world');  // valueOf: raw, not escaped
+  });
+
+  it('Simple-content (attr): toString() === valueOf()', () => {
+    const a = document.createAttribute('id');
+    a.value = 'x';
+    const xml = new XML(a);
+    assert.strictEqual(xml.toString(), 'x');
+  });
+
+  it('Complex-content (element with child element): toString() === toXMLString()', () => {
+    const el = h.mockElement(
+      [h.mockElement([], [], 'child')],  // has element child → complex
+      [],
+      'parent'
+    );
+    const xml = new XML(el);
+    assert.isTrue(xml.hasComplexContent());
+    assert.strictEqual(xml.toString(), xml.toXMLString());
+    assert.strictEqual(xml.toString(), '<parent><child></child></parent>');
+  });
+
+  it('Comment: neither simple nor complex; toString() === toXMLString()', () => {
+    const c = document.createComment('note');
+    const xml = new XML(c);
+    assert.isFalse(xml.hasSimpleContent());
+    assert.isFalse(xml.hasComplexContent());
+    // For non-simple content, toString() falls back to toXMLString()
+    assert.strictEqual(xml.toString(), '<!--note-->');
+  });
+
+});

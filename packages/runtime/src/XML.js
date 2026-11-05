@@ -1,6 +1,7 @@
 'use strict';
 
 const { QName } = require('./QName');
+const { escapeText, escapeAttr, toXMLString: serialiseNode } = require('./Serialise');
 
 /**
  * XML — thin mutable wrapper over a DOM Node.
@@ -584,6 +585,65 @@ class XML {
   }
 
   // ===========================================================================
+  // §13.4.4 (string-value) — XML.prototype.valueOf()
+  // ===========================================================================
+  /**
+   * Returns the primitive string value of this XML node.
+   *   Text/CDATA/Comment/PI/Attribute  → the stored data string directly.
+   *   Element                           → concatenation of all Text-node
+   *                                       values in the descendant subtree.
+   *
+   * @ecma357 §13.4.4 (string-value, used by toString() for simple-content)
+   *
+   * @proof dafny/Prototype.dfy#valueOf
+   *   function valueOf(x: XMLNode, fuel: nat): string
+   *     ensures x.kind == Text => valueOf(x, fuel) == x.value  (etc.)
+   *   DOM refinement:
+   *     Text/CDATA: node.nodeValue
+   *     Attribute:  node.value
+   *     Comment/PI: node.data
+   *     Element:    node.textContent  (concatenates all descendant text nodes;
+   *                 DOM excludes comment/PI data, matching Dafny TextValueSeq)
+   *
+   * @proof-status proven
+   * @oracle-test oracle/test/serialise.test.js
+   * @returns {string}
+   */
+  valueOf() {
+    switch (this.#node.nodeType) {
+      case 1:  return this.#node.textContent || '';    // Element: text subtree
+      case 2:  return this.#node.value       || '';    // Attribute
+      case 3:  // Text
+      case 4:  return this.#node.nodeValue   || '';    // CDATA → text
+      case 7:  return this.#node.data        || '';    // PI
+      case 8:  return this.#node.data        || '';    // Comment
+      default: throw new TypeError(`E5X: cannot call valueOf() on nodeType ${this.#node.nodeType}`);
+    }
+  }
+
+  // ===========================================================================
+  // §10.1 — XML.prototype.toXMLString()
+  // ===========================================================================
+  /**
+   * Serialises this XML object to its XML string representation.
+   *
+   * @ecma357 §10.1 (ToXMLString)
+   *
+   * @proof dafny/Serialise.dfy#ToXMLString
+   *   Structural invariants proved (see Serialise.dfy):
+   *     SerialiseNonEmpty — |ToXMLString(x)| > 0 for non-Text nodes
+   *     SerialiseComment  — Comment output is "<!--" + value + "-->"
+   *     SerialiseElementHasAngleBrackets — Element starts "<" ends ">"
+   *
+   * @proof-status proven
+   * @oracle-test oracle/test/serialise.test.js
+   * @returns {string}
+   */
+  toXMLString() {
+    return serialiseNode(this.#node);
+  }
+
+  // ===========================================================================
   // §9.1.1.6 — [[HasProperty]](P)
   // ===========================================================================
   /**
@@ -614,9 +674,21 @@ class XML {
 
   get [Symbol.toStringTag]() { return 'XML'; }
 
+  /**
+   * ECMA-357 §13.4.4.33 toString():
+   * If hasSimpleContent() → valueOf() (the text value).
+   * Otherwise → toXMLString() (the full serialisation).
+   *
+   * @proof-gap §13.4.4.33 round-trip not formalised in Dafny.
+   */
   toString() {
-    return `[XML ${this.nodeKind()}]`;
+    return this.hasSimpleContent() ? this.valueOf() : this.toXMLString();
   }
 }
 
-module.exports = { XML, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS };
+module.exports = {
+  XML, domNodeKind, parsePropertyKey,
+  DOM_NODE_KIND, VALID_NODE_KINDS,
+  // Serialise helpers re-exported for convenience
+  escapeText, escapeAttr, serialiseNode
+};

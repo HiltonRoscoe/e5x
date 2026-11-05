@@ -24,11 +24,18 @@
  *   parsePropertyKey(p)              §10.6       Types.dfy#ParsePropertyKey
  *   QName(uri, localName)            §13.3.2     Types.dfy#QName  (axiom)
  */
-const { XML, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS } = require('./XML');
+const { XML, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS,
+        escapeText, escapeAttr, serialiseNode } = require('./XML');
 const { QName } = require('./QName');
+const { XMLList } = require('./XMLList');
 
 // createElement and createList are called by @e5x/babel-plugin.
 // They are not yet implemented — no Dafny proof exists for them yet.
 // When the proof is written, they will be added here with @proof annotations.
 
-module.exports = { XML, QName, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS };
+module.exports = {
+  XML, QName, XMLList,
+  domNodeKind, parsePropertyKey,
+  escapeText, escapeAttr, serialiseNode,
+  DOM_NODE_KIND, VALID_NODE_KINDS
+};

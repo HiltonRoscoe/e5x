@@ -4,10 +4,10 @@
  * Builds two Dafny oracle files, then patches each with a CommonJS
  * module.exports so they can be require()'d from conformance tests.
  *
- * Oracle 1 — oracle/e4x-core.js
- *   Source: Types.dfy + Core.dfy + Prototype.dfy (read-only E4X prototype)
- *   Exports: { _dafny, E4XTypes, E4XCore, E4XPrototype }
- *   Used by: nodeKind, children, elements, text, attributes, Get, HasProperty tests
+* Oracle 1 — oracle/e4x-core.js
+ *   Source: Types + Core + Prototype + E4XListPrototype + Serialise
+ *   Exports: { _dafny, E4XTypes, E4XCore, E4XPrototype, E4XListPrototype, E4XSerialise }
+ *   Used by: nodeKind, children, elements, text, Get, HasProperty, list, serialise tests
  *
  * Oracle 2 — oracle/node-model.js
  *   Source: E4xMutations.dfy (which imports Xdm.dfy)
@@ -56,7 +56,10 @@ process.stdout.write(
   appendFileSync(prototypeOracleFile,
     `\n// E5X CommonJS exports — appended by scripts/dafny-build-js.mjs\n` +
     `if (typeof module !== 'undefined') {\n` +
-    `  module.exports = { _dafny, E4XTypes, E4XCore, E4XPrototype };\n` +
+    `  module.exports = {\n` +
+    `    _dafny, E4XTypes, E4XCore, E4XPrototype,\n` +
+    `    E4XListPrototype, E4XSerialise\n` +
+    `  };\n` +
     `}\n`
   );
   process.stdout.write(`  → ${prototypeOracleFile}\n`);
