@@ -11,26 +11,34 @@ export const repoRoot = path.resolve(__dirname, '..');
 // Dafny file lists
 // ---------------------------------------------------------------------------
 
-// All 8 Dafny files verified in CI.
-// Group 1 — read-only E4X prototype (immutable datatype model, 71 checks)
-// Group 2 — XDM reference model + E4X mutation layer (61 checks)
+// All Dafny files verified in CI.
+// Group 1 — read-only E4X prototype (immutable datatype model)
+// Group 2 — XMLList prototype (flatMap aggregation)
+// Group 3 — Serialisation (ToXMLString)
+// Group 4 — Lemmas (single-node + XMLList proofs)
+// Group 5 — XDM reference model + E4X mutation layer
 export const dafnyFilesForVerify = [
   path.join(repoRoot, 'dafny', 'Types.dfy'),
   path.join(repoRoot, 'dafny', 'Core.dfy'),
   path.join(repoRoot, 'dafny', 'Prototype.dfy'),
+  path.join(repoRoot, 'dafny', 'E4XListPrototype.dfy'),
+  path.join(repoRoot, 'dafny', 'Serialise.dfy'),
   path.join(repoRoot, 'dafny', 'Lemmas.dfy'),
+  path.join(repoRoot, 'dafny', 'ListLemmas.dfy'),
   path.join(repoRoot, 'dafny', 'Xdm.dfy'),
   path.join(repoRoot, 'dafny', 'E4xMutations.dfy')
 ];
 
 // Build targets for the two oracle files:
-//   prototype  — Types + Core + Prototype (read-only E4X, Lemmas L1-L15)
+//   prototype  — Types + Core + Prototype + E4XListPrototype + Serialise
 //   mutations  — E4xMutations + Xdm (mutable model)
 export const dafnyFilesForBuild = {
   prototype: [
     path.join(repoRoot, 'dafny', 'Types.dfy'),
     path.join(repoRoot, 'dafny', 'Core.dfy'),
-    path.join(repoRoot, 'dafny', 'Prototype.dfy')
+    path.join(repoRoot, 'dafny', 'Prototype.dfy'),
+    path.join(repoRoot, 'dafny', 'E4XListPrototype.dfy'),
+    path.join(repoRoot, 'dafny', 'Serialise.dfy')
   ],
   mutations: [
     path.join(repoRoot, 'dafny', 'E4xMutations.dfy')

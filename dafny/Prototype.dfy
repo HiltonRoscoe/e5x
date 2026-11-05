@@ -239,6 +239,69 @@ module E4XPrototype {
   }
 
   // =========================================================================
+  // §13.4.4 (string-value) — XML.prototype.valueOf() / toString() primitive
+  //
+  // Returns the primitive string value of the XML node:
+  //   Text, Comment, PI, Attribute  → the stored .value string directly.
+  //   Element                        → concatenation of all Text-node values
+  //                                     in its descendant subtree (recursively).
+  //                                     (Corresponds to XDM dm:string-value.§
+  //
+  // This is used by toString() when hasSimpleContent() is true.
+  // When hasSimpleContent() is false (complex element), the caller should
+  // use ToXMLString() (see Serialise.dfy) instead.
+  //
+  // Uses fuel for termination over possibly-deep element trees.
+  // Fuel is bounded by the longest path; |store| from Xdm.dfy suffices for
+  // the XDM reference model, but here we simply use the recursive tree.
+  // =========================================================================
+
+  // String value of a single XML node.
+  //
+  // Uses fuel-based termination (same pattern as Xdm.StringValue) to handle
+  // the mutual recursion between valueOf (XMLNode) and TextValueSeq (seq<XMLNode>):
+  //   valueOf decreases (fuel, 0)
+  //   TextValueSeq decreases (fuel, |cs|)
+  //   valueOf → TextValueSeq(fuel-1): (fuel-1, _) < (fuel, 0) ✓
+  //   TextValueSeq → valueOf(fuel): (fuel, 0) < (fuel, |cs|) when |cs|>0 ✓
+  //   TextValueSeq → TextValueSeq(cs[1..]): (fuel, |cs|-1) < (fuel, |cs|) ✓
+  function valueOf(x: XMLNode, fuel: nat): string
+    requires WellFormed(x)
+    // For leaf nodes, valueOf equals the stored string directly.
+    ensures x.kind == Text        ==> valueOf(x, fuel) == x.value
+    ensures x.kind == Attribute   ==> valueOf(x, fuel) == x.value
+    ensures x.kind == Comment     ==> valueOf(x, fuel) == x.value
+    ensures x.kind == ProcessingInstruction ==> valueOf(x, fuel) == x.value
+    decreases fuel, 0
+  {
+    match x.kind
+    case Text | Attribute | Comment | ProcessingInstruction => x.value
+    case Element =>
+      if fuel == 0 then "" else TextValueSeq(x.children, fuel - 1)
+  }
+
+  // Concatenated text-node values across a child sequence.
+  // Rules (ECMA-357 §10.2 / XDM dm:string-value for elements):
+  //   Text children  → contribute their .value
+  //   Element children → recurse via valueOf (which uses fuel-1)
+  //   Comment/PI children → contribute "" (not part of text value)
+  //   Attribute nodes  → never appear in childNodes (WellFormed invariant)
+  function TextValueSeq(cs: seq<XMLNode>, fuel: nat): string
+    requires forall i | 0 <= i < |cs| :: WellFormed(cs[i]) && cs[i].kind != Attribute
+    decreases fuel, |cs|
+  {
+    if cs == [] then ""
+    else
+      var head := cs[0];
+      // valueOf(head, fuel) has measure (fuel, 0) < (fuel, |cs|) since |cs| ≥ 1. ✓
+      (match head.kind
+       case Text    => head.value
+       case Element => valueOf(head, fuel)   // same fuel; second measure decreases ✓
+       case _       => "")  // Comment, PI: excluded from element string-value
+      + TextValueSeq(cs[1..], fuel)   // cs[1..] is shorter ✓
+  }
+
+  // =========================================================================
   // Internal helpers
   // =========================================================================
 
