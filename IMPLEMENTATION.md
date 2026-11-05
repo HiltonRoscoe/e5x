@@ -57,6 +57,8 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §9.2.1.2 `[[Put]]`, §9.2.1.3 `[[Delete]]`, §9.2.1.10 `[[ResolveValue]]` on an empty list | Needs `[[TargetObject]]`, `[[TargetProperty]]`, and `[[Parent]]` | Not started |
 | §10.2 `ToXMLString` | XML and XMLList encoding, ancestor namespaces, indent, `prettyPrinting`, `prettyIndent` | `Serialise.dfy` `ToXMLStringSpec` and `ToXMLStringList`. §10.2.2 passes `AncestorNamespaces` and leaves indent at 0. The subset `ToXMLString` is unchanged. |
 | §10.3 `ToXML`, §10.4 `ToXMLList` | String to XML | `ToXml.dfy` `ToXMLFromString` and `ToXMLListFromString`. `XmlParse.dfy` parses the parent element. `Infoset.dfy` `MapInfoItemToXML`. `GetDefaultNamespace` is the `defaultNamespace` argument. Boolean, Number, Object, XML, and XMLList rows are not in this module. |
+| §10.1.2 `ToString` on XMLList, §13.5.4.21 `toString`, §13.5.4.23 `valueOf` | Simple content concatenates `ToString` of each item that is not a comment or a processing instruction. Other lists concatenate the subset `ToXMLString` of each item. `valueOf` returns the list. | `Internal.dfy` `ToStringList`. `E4XListPrototype.dfy` `valueOf`. Step 2 names `ToXMLString(list)` (§10.2.2). This `ToString` uses the subset serialiser, as `ToString` on XML does. The printed steps write `x` where the parameter is `list`. |
+| §13.5.4.13 `hasComplexContent`, §13.5.4.14 `hasSimpleContent` | A longer list is complex when it contains an element, and simple when it contains none. Length 0 and length 1 follow the XML predicates. | `E4XListPrototype.dfy` |
 | §10.5 `ToAttributeName`, §10.6 `ToXMLName` | Name conversion. §10.6.1 step 1 calls ECMA-262 `ToUint32` | `ToAttributeName` on a string is `Names.dfy`. §9.3.1 gives AttributeName only `[[Name]]`, and the function returns that QName. Its uri is `""`. `attribute` uses that name with `[[Get]]`. `attributes()` still returns every attribute (`AttrQuery("*", None)`), which is the null-uri wildcard rather than `ToAttributeName("*")`. `ToXMLName` is not implemented. `ParsePropertyKey` remains the unqualified string subset. |
 | §12.1.1 `GetDefaultNamespace`, §13.4.4.35 `setName` | Scope chain, and `setName`'s call to `new QName(name)` | Not started |
 | §11 except the equality cases above, §12, §13.4.4 methods that call `[[Put]]` / `[[Insert]]` | Expression and statement algorithms | Not started |
@@ -68,6 +70,7 @@ Printed defects recorded in `Internal.dfy`:
 - §9.1.1.8 step 4.a reads `n.localName`. §9.3.1 gives `AttributeName` only `[[Name]]`. Step 4.a runs for a QName.
 - §9.2.1.6 step 3.f is blank. The 1st edition (`references/ECMA-357.pdf`, June 2004) §9.2.1.6 step 4 stores an XML value. `AppendXml` follows that item update. The 2nd edition remains the normative edition for every step it actually states.
 - §9.2.1.9 step 2.b says `for i = 0 to [[Length]]`. §7.1.3 includes the end index. That property is missing, `[[Get]]` yields `undefined`, and §11.5.1 step 3.d makes `undefined == undefined`. The model compares `0 .. Length-1`.
+- §10.1.2 step 1.b.i writes `x[i]`, and step 2 writes `ToXMLString(x)`. The parameter is `list`. `ToStringList` reads `list`.
 
 Printed defects recorded in `Serialise.dfy` for §10.2.1. Both editions print the indent loops the same way (`references/ECMA-357.pdf`, June 2004, the closing-indent loop).
 

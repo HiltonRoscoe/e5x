@@ -11,7 +11,7 @@ const LIST_ITEMS = Symbol('e5x.listItems');
 const XMLLIST_MEMBERS = new Set([
   'length', 'item', 'children', 'attributes', 'elements', 'text', 'comments',
   'processingInstructions', 'hasComplexContent', 'hasSimpleContent',
-  '_get', '_hasProperty', 'toString', 'toArray', 'constructor'
+  '_get', '_hasProperty', 'toString', 'valueOf', 'toArray', 'constructor'
 ]);
 
 /**
@@ -217,45 +217,57 @@ class XMLList {
   }
 
   // ===========================================================================
-  // §13.5.4.9 — XMLList.prototype.hasComplexContent()
+  // §13.5.4.13 — XMLList.prototype.hasComplexContent()
   // ===========================================================================
   /**
-   * Returns true if this XMLList has complex content:
+   * Returns true when the list is a single complex XML value, or when a
+   * longer list contains an element.
    *   |list| == 0 → false
    *   |list| == 1 → list[0].hasComplexContent()
-   *   |list| >  1 → true  (multiple items = complex)
+   *   |list| >  1 → true iff some item is an element
    *
-   * @ecma357 §13.5.4.9 XMLList.prototype.hasComplexContent()
+   * @ecma357 §13.5.4.13 XMLList.prototype.hasComplexContent()
+   *   1. If length is 0, return false.
+   *   2. If length is 1, return the item's hasComplexContent().
+   *   3. If any item's [[Class]] is "element", return true.
+   *   4. Return false.
    * @proof dafny/E4XListPrototype.dfy#hasComplexContent
    * @proof-status proven
    * @oracle-test oracle/test/list-prototype.test.js
    * @returns {boolean}
    */
   hasComplexContent() {
-    if (this[LIST_ITEMS].length === 0) return false;
-    if (this[LIST_ITEMS].length === 1) return this[LIST_ITEMS][0].hasComplexContent();
-    return true;
+    const items = this[LIST_ITEMS];
+    if (items.length === 0) return false;
+    if (items.length === 1) return items[0].hasComplexContent();
+    return items.some(item => item.nodeKind() === 'element');
   }
 
   // ===========================================================================
-  // §13.5.4.10 — XMLList.prototype.hasSimpleContent()
+  // §13.5.4.14 — XMLList.prototype.hasSimpleContent()
   // ===========================================================================
   /**
-   * Returns true if this XMLList has simple content:
-   *   |list| == 0 → true  (empty = vacuously simple)
+   * Returns true when the list is empty, a single simple XML value, or a
+   * longer list that contains no element.
+   *   |list| == 0 → true
    *   |list| == 1 → list[0].hasSimpleContent()
-   *   |list| >  1 → false
+   *   |list| >  1 → true iff no item is an element
    *
-   * @ecma357 §13.5.4.10 XMLList.prototype.hasSimpleContent()
+   * @ecma357 §13.5.4.14 XMLList.prototype.hasSimpleContent()
+   *   1. If length is not 0:
+   *      a. If length is 1, return the item's hasSimpleContent().
+   *      b. If any item's [[Class]] is "element", return false.
+   *   2. Return true.
    * @proof dafny/E4XListPrototype.dfy#hasSimpleContent
    * @proof-status proven
    * @oracle-test oracle/test/list-prototype.test.js
    * @returns {boolean}
    */
   hasSimpleContent() {
-    if (this[LIST_ITEMS].length === 0) return true;
-    if (this[LIST_ITEMS].length === 1) return this[LIST_ITEMS][0].hasSimpleContent();
-    return false;
+    const items = this[LIST_ITEMS];
+    if (items.length === 0) return true;
+    if (items.length === 1) return items[0].hasSimpleContent();
+    return !items.some(item => item.nodeKind() === 'element');
   }
 
   // ===========================================================================
@@ -327,16 +339,44 @@ class XMLList {
   [Symbol.iterator]() { return this[LIST_ITEMS][Symbol.iterator](); }
 
   /**
-   * @ecma357 §13.5.4.35 XMLList.prototype.toString()
-   * @proof dafny/Serialise.dfy#ToString
-   * @proof-status axiomatized
-   * @proof-gap A one-item list uses that item's `toString` (`ToString`). A
-   *   longer list returns a debug label. The spec concatenates every item.
-   *   That concatenation is not a proved function.
+   * @ecma357 §13.5.4.21 XMLList.prototype.toString()
+   *   Returns ToString(list) (§10.1.2). Simple content concatenates ToString
+   *   of each item whose [[Class]] is not comment or processing-instruction.
+   *   Otherwise each item is serialised with the subset ToXMLString and the
+   *   strings are concatenated. Step 2 names ToXMLString(list) (§10.2.2);
+   *   this method uses the same subset serialiser as XML toString.
+   *   The printed steps write `x` for the parameter `list`.
+   * @proof dafny/Internal.dfy#ToStringList
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @returns {string}
    */
   toString() {
-    if (this[LIST_ITEMS].length === 1) return this[LIST_ITEMS][0].toString();
-    return `[XMLList(${this[LIST_ITEMS].length})]`;
+    const items = this[LIST_ITEMS];
+    if (this.hasSimpleContent()) {
+      let s = '';
+      for (const item of items) {
+        const kind = item.nodeKind();
+        if (kind === 'comment' || kind === 'processing-instruction') continue;
+        s += item.toString();
+      }
+      return s;
+    }
+    let s = '';
+    for (const item of items) s += item.toXMLString();
+    return s;
+  }
+
+  /**
+   * @ecma357 §13.5.4.23 XMLList.prototype.valueOf()
+   *   1. Return list.
+   * @proof dafny/E4XListPrototype.dfy#valueOf
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @returns {XMLList}
+   */
+  valueOf() {
+    return this;
   }
 
   /**

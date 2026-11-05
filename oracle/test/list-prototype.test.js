@@ -16,8 +16,10 @@
  *   §13.5.4.19  text()                   L_XL5
  *   §13.5.4.5   comments()               L_XL6
  *   §13.5.4.17  processingInstructions() L_XL7
- *   §13.5.4.9   hasComplexContent()
- *   §13.5.4.10  hasSimpleContent()
+ *   §13.5.4.13  hasComplexContent()
+ *   §13.5.4.14  hasSimpleContent()
+ *   §10.1.2     ToString(list) / §13.5.4.21 toString()
+ *   §13.5.4.23  valueOf()
  *   §9.2.1.1    [[Get]](P)
  *   §9.2.1.6    [[HasProperty]](P)
  *
@@ -34,8 +36,9 @@ const h = require('./helpers');
 
 // ── Oracle ───────────────────────────────────────────────────────────────────
 const oracle = require('../e4x-core.js');
-const { E4XTypes, E4XListPrototype } = oracle;
+const { E4XTypes, E4XListPrototype, E4XInternal } = oracle;
 const L = E4XListPrototype.__default;
+const I = E4XInternal.__default;
 const ds = oracle._dafny.Seq.UnicodeFromString;
 const Seq = oracle._dafny.Seq;
 
@@ -292,9 +295,9 @@ describe('XMLList.processingInstructions() — L_XL7', () => {
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
-// §13.5.4.9/10 — hasComplexContent() / hasSimpleContent()
+// §13.5.4.13/14 — hasComplexContent() / hasSimpleContent()
 // ═════════════════════════════════════════════════════════════════════════════
-describe('XMLList.hasComplexContent/hasSimpleContent — L_XL8', () => {
+describe('XMLList.hasComplexContent/hasSimpleContent — §13.5.4.13/14', () => {
 
   it('Oracle: multi-item list hasComplexContent === true', () => {
     assert.strictEqual(L.hasComplexContent(dafnyList), true);
@@ -329,6 +332,76 @@ describe('XMLList.hasComplexContent/hasSimpleContent — L_XL8', () => {
     // Refinement
     assert.strictEqual(L.hasComplexContent(single), domSingle.hasComplexContent());
     assert.strictEqual(L.hasSimpleContent(single), domSingle.hasSimpleContent());
+  });
+
+  it('Two text nodes: simple, not complex', () => {
+    const texts = Seq.of(h.makeText(oracle, 'ab'), h.makeText(oracle, 'cd'));
+    assert.strictEqual(L.hasSimpleContent(texts), true);
+    assert.strictEqual(L.hasComplexContent(texts), false);
+    const domTexts = new XMLList([
+      new XML(document.createTextNode('ab')),
+      new XML(document.createTextNode('cd'))
+    ]);
+    assert.strictEqual(domTexts.hasSimpleContent(), true);
+    assert.strictEqual(domTexts.hasComplexContent(), false);
+    assert.strictEqual(L.hasSimpleContent(texts), domTexts.hasSimpleContent());
+    assert.strictEqual(L.hasComplexContent(texts), domTexts.hasComplexContent());
+  });
+
+  it('Text plus a comment: simple, because neither item is an element', () => {
+    const mixed = Seq.of(h.makeText(oracle, 'ab'), h.makeComment(oracle, 'no'));
+    assert.strictEqual(L.hasSimpleContent(mixed), true);
+    assert.strictEqual(L.hasComplexContent(mixed), false);
+    const domMixed = new XMLList([
+      new XML(document.createTextNode('ab')),
+      new XML(document.createComment('no'))
+    ]);
+    assert.strictEqual(domMixed.hasSimpleContent(), true);
+    assert.strictEqual(domMixed.hasComplexContent(), false);
+  });
+
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// §10.1.2 / §13.5.4.21 — ToString(list)    §13.5.4.23 — valueOf()
+// ═════════════════════════════════════════════════════════════════════════════
+describe('XMLList.toString / valueOf — §10.1.2 / §13.5.4.21 / §13.5.4.23', () => {
+
+  it('Two text nodes concatenate their string values', () => {
+    const texts = Seq.of(h.makeText(oracle, 'ab'), h.makeText(oracle, 'cd'));
+    const domTexts = new XMLList([
+      new XML(document.createTextNode('ab')),
+      new XML(document.createTextNode('cd'))
+    ]);
+    assert.strictEqual(h.dafnyStr(I.ToStringList(texts)), 'abcd');
+    assert.strictEqual(domTexts.toString(), 'abcd');
+    assert.strictEqual(h.dafnyStr(I.ToStringList(texts)), domTexts.toString());
+  });
+
+  it('A comment in a simple list is omitted', () => {
+    const mixed = Seq.of(h.makeText(oracle, 'ab'), h.makeComment(oracle, 'no'));
+    const domMixed = new XMLList([
+      new XML(document.createTextNode('ab')),
+      new XML(document.createComment('no'))
+    ]);
+    assert.strictEqual(h.dafnyStr(I.ToStringList(mixed)), 'ab');
+    assert.strictEqual(domMixed.toString(), 'ab');
+  });
+
+  it('Two elements use the subset serialiser of each item', () => {
+    const elems = Seq.of(dafnyEmpty, dafnyEmpty);
+    assert.strictEqual(h.dafnyStr(I.ToStringList(elems)), '<empty></empty><empty></empty>');
+    const domElems = new XMLList([new XML(domEmpty), new XML(domEmpty.cloneNode(true))]);
+    assert.strictEqual(domElems.toString(), '<empty></empty><empty></empty>');
+    assert.strictEqual(h.dafnyStr(I.ToStringList(elems)), domElems.toString());
+  });
+
+  it('valueOf returns the list', () => {
+    const got = L.valueOf(dafnyList);
+    assert.strictEqual(got.length, dafnyList.length);
+    assert.strictEqual(got[0], dafnyList[0]);
+    assert.strictEqual(got[1], dafnyList[1]);
+    assert.strictEqual(domXMLList.valueOf(), domXMLList);
   });
 
 });

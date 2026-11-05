@@ -35,6 +35,7 @@ module E4XInternal {
   import opened E4XCore
   import opened E4XPrototype
   import opened E4XSerialise
+  import E4XListPrototype
 
   // Element nesting depth. ToString / valueOf consume one unit of fuel
   // per element entered, so ElemDepth(x) is enough fuel for ToString(x).
@@ -76,6 +77,59 @@ module E4XInternal {
     requires WellFormed(x)
   {
     ToString(x, ElemDepth(x))
+  }
+
+  // -------------------------------------------------------------------------
+  // §10.1.2 ToString applied to the XMLList type.
+  // §13.5.4.21 XMLList.prototype.toString() returns this value.
+  //
+  // Printed defects: step 1.b.i writes x[i], and step 2 writes ToXMLString(x).
+  // The parameter is list. Both sites read list.
+  //
+  // Step 2 calls ToXMLString(list) (§10.2.2). This function concatenates the
+  // subset ToXMLString of each item, the same serialiser XML ToString uses
+  // when the node is complex. It does not call ToXMLStringList.
+  // -------------------------------------------------------------------------
+  lemma WellFormedListDrop(list: XMLList)
+    requires WellFormedList(list) && |list| > 0
+    ensures WellFormedList(list[1..])
+  {
+    forall i | 0 <= i < |list[1..]| ensures WellFormed(list[1..][i]) {
+      assert list[1..][i] == list[i + 1];
+    }
+  }
+
+  function ToStringListSimple(list: XMLList): string
+    requires WellFormedList(list)
+    decreases |list|
+  {
+    if |list| == 0 then ""
+    else
+      WellFormedListDrop(list);
+      var item := list[0];
+      var piece :=
+        if item.kind == Comment then ""
+        else if item.kind == ProcessingInstruction then ""
+        else ToString(item, ElemDepth(item));
+      piece + ToStringListSimple(list[1..])
+  }
+
+  function ToStringListXml(list: XMLList): string
+    requires WellFormedList(list)
+    decreases |list|
+  {
+    if |list| == 0 then ""
+    else
+      WellFormedListDrop(list);
+      ToXMLString(list[0]) + ToStringListXml(list[1..])
+  }
+
+  function ToStringList(list: XMLList): string
+    requires WellFormedList(list)
+    ensures |list| == 0 ==> ToStringList(list) == ""
+  {
+    if E4XListPrototype.hasSimpleContent(list) then ToStringListSimple(list)
+    else ToStringListXml(list)
   }
 
   // -------------------------------------------------------------------------

@@ -45,6 +45,10 @@ JavaScript that carries zero proof overhead at runtime.
 | §13.4.4.25 | `XML.prototype.nodeKind()` | ✅ `Prototype.dfy` |
 | §13.4.4.28 | `XML.prototype.processingInstructions([name])` | ✅ `Prototype.dfy` |
 | §13.4.4.37 | `XML.prototype.text()` | ✅ `Prototype.dfy` |
+| §13.5.4.13 | `XMLList.prototype.hasComplexContent()` | ✅ `E4XListPrototype.dfy` |
+| §13.5.4.14 | `XMLList.prototype.hasSimpleContent()` | ✅ `E4XListPrototype.dfy` |
+| §13.5.4.23 | `XMLList.prototype.valueOf()` | ✅ `E4XListPrototype.dfy` |
+| §10.1.2 / §13.5.4.21 | `ToString` on XMLList / `toString()` | ✅ `Internal.dfy` `ToStringList` |
 
 **Out of scope for this prototype** (left for Phase 2):
 - `[[Put]]` / `[[Delete]]` — mutation operators (§9.1.1.2–5)
@@ -117,7 +121,7 @@ dafny/
   ListLemmas.dfy       — XMLList lemmas
   Serialise.dfy        — §10.1 subset ToXMLString, §10.2 ToXMLStringSpec / ToXMLStringList, §13.4.4.33 ToString
   Construct.dfy        — CreateElement / CreateList (Babel entry points)
-  Internal.dfy         — §9.1.1.4–.10, §9.2.1.6/.8/.9, §13.4.4.10 contains, §13.5.4.8, and §13.4.4.26 normalize
+  Internal.dfy         — §9.1.1.4–.10, §9.2.1.6/.8/.9, §10.1.2 ToStringList, §13.4.4.10 contains, §13.5.4.8, and §13.4.4.26 normalize
   Lemmas.dfy           — single-node lemmas L1–L15
   Xdm.dfy              — XDM node store, WellFormed, DepthBound, ghost accessors
   E4xMutations.dfy     — LocalNsBindings, AddNamespaceBinding, Delete/Insert/ReplaceChild

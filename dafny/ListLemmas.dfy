@@ -14,7 +14,7 @@
 //   L_XL7  ListPIsAllPIs              all PI in processingInstructions(list, name)
 //   L_XL8  ListSimpleComplexComplement
 //               hasSimpleContent(list) ⟺ !hasComplexContent(list)
-//               for all non-empty lists where every item is an Element node
+//               except a one-item list whose item is a comment or a PI
 //   L_XL9  ListHasPropertyIffGetNonEmpty
 //               HasProperty(list, key) ⟺ |Get(list, key)| > 0
 //   L_XL10 ListChildrenPartition
@@ -108,18 +108,16 @@ module E4XListLemmas {
   // =========================================================================
   // L_XL8 — hasSimpleContent(list) ⟺ !hasComplexContent(list)
   //
-  // Analysis of when the complement holds:
-  //   |list|==0:              simple=true,  complex=false → ✓
-  //   |list|==1, Element:     L13 gives complement         → ✓
-  //   |list|==1, Text/Attr:   simple=true,  complex=false  → ✓
-  //   |list|==1, Comment/PI:  simple=false, complex=false  → FALSE (both false!)
-  //   |list|>1:               simple=false, complex=true   → ✓
+  // Analysis of when the complement holds (§13.5.4.13 / §13.5.4.14):
+  //   |list|==0:              simple=true,  complex=false → holds
+  //   |list|==1, Element:     L13 gives the complement    → holds
+  //   |list|==1, Text/Attr:   simple=true,  complex=false → holds
+  //   |list|==1, Comment/PI:  simple=false, complex=false → both false
+  //   |list|>1, some element: simple=false, complex=true  → holds
+  //   |list|>1, no element:   simple=true,  complex=false → holds
   //
-  // Comment and PI nodes are exceptions: neither simple nor complex.
-  // The complement therefore holds for all lists EXCEPT single-item Comment/PI lists.
-  //
-  // Precondition: either the list is not a singleton, or the single item is
-  // not a Comment or ProcessingInstruction.
+  // A one-item comment or processing instruction is neither simple nor complex.
+  // The complement holds for every other well-formed list.
   // =========================================================================
   lemma ListSimpleComplexComplement(list: XMLList)
     requires WellFormedList(list)
@@ -128,17 +126,16 @@ module E4XListLemmas {
     ensures hasSimpleContent(list) <==> !hasComplexContent(list)
   {
     if |list| == 0 {
-      // simple=true, complex=false. ✓
+      // simple=true, complex=false.
     } else if |list| == 1 {
       var x := list[0];
-      // x is not Comment or ProcessingInstruction (from precondition).
       if x.kind == Element {
-        // Apply L13 (SimpleComplexComplement for XML nodes).
         SimpleComplexComplement(x);
       }
-      // Text and Attribute: simple=true, complex=false. Complement holds trivially.
     } else {
-      // |list| > 1: simple=false, complex=true. ✓
+      // |list| > 1: the two ensures clauses are negations of ListContainsElement.
+      assert hasComplexContent(list) == ListContainsElement(list);
+      assert hasSimpleContent(list) == !ListContainsElement(list);
     }
   }
 

@@ -11,8 +11,8 @@
 //   §13.5.4.19  text()                         → flatMap text
 //   §13.5.4.5   comments()                     → flatMap comments
 //   §13.5.4.17  processingInstructions([name]) → flatMap processingInstructions
-//   §13.5.4.9   hasComplexContent()            → bool
-//   §13.5.4.10  hasSimpleContent()             → bool
+//   §13.5.4.13  hasComplexContent()            → bool
+//   §13.5.4.14  hasSimpleContent()             → bool
 //   §9.2.1.1    [[Get]](P)                     → aggregate XMLList
 //   §9.2.1.6    [[HasProperty]](P)             → bool
 //
@@ -201,37 +201,67 @@ module E4XListPrototype {
   }
 
   // =========================================================================
-  // §13.5.4.9 — XMLList.prototype.hasComplexContent()
+  // §13.5.4.13 — XMLList.prototype.hasComplexContent()
   //
-  // Spec algorithm (§13.5.4.9):
-  //   1. If x.[[Length]] == 0, return false.
-  //   2. If x.[[Length]] == 1, return x[0].hasComplexContent().
-  //   3. Else (multiple items) return true.
+  // 1. If x.[[Length]] == 0, return false.
+  // 2. If x.[[Length]] == 1, return x[0].hasComplexContent().
+  // 3. For each property p in x, if p.[[Class]] == "element", return true.
+  // 4. Return false.
   //
-  // Note: a list of multiple XML objects is considered complex content.
+  // A list of several items is complex when one of them is an element.
+  // Several text nodes are not complex.
   // =========================================================================
+  function ListContainsElement(list: XMLList): bool
+    decreases |list|
+  {
+    if |list| == 0 then false
+    else if list[0].kind == Element then true
+    else ListContainsElement(list[1..])
+  }
+
   function hasComplexContent(list: XMLList): bool
     requires WellFormedList(list)
+    ensures |list| == 0 ==> hasComplexContent(list) == false
+    ensures |list| == 1 ==> hasComplexContent(list) == E4XPrototype.hasComplexContent(list[0])
+    ensures |list| > 1 ==> hasComplexContent(list) == ListContainsElement(list)
   {
     if |list| == 0 then false
     else if |list| == 1 then E4XPrototype.hasComplexContent(list[0])
-    else true  // |list| > 1 → complex
+    else ListContainsElement(list)
   }
 
   // =========================================================================
-  // §13.5.4.10 — XMLList.prototype.hasSimpleContent()
+  // §13.5.4.14 — XMLList.prototype.hasSimpleContent()
   //
-  // Spec algorithm (§13.5.4.10):
-  //   1. If x.[[Length]] == 0, return true.
-  //   2. If x.[[Length]] == 1, return x[0].hasSimpleContent().
-  //   3. Else return false.
+  // 1. If x.[[Length]] is not equal to 0
+  //    a. If x.[[Length]] == 1, return x[0].hasSimpleContent().
+  //    b. For each property p in x, if p.[[Class]] == "element", return false.
+  // 2. Return true.
+  //
+  // The empty list is simple. A longer list is simple when it contains no element.
   // =========================================================================
   function hasSimpleContent(list: XMLList): bool
     requires WellFormedList(list)
+    ensures |list| == 0 ==> hasSimpleContent(list) == true
+    ensures |list| == 1 ==> hasSimpleContent(list) == E4XPrototype.hasSimpleContent(list[0])
+    ensures |list| > 1 ==> hasSimpleContent(list) == !ListContainsElement(list)
   {
-    if |list| == 0 then true  // empty → vacuously simple
+    if |list| == 0 then true
     else if |list| == 1 then E4XPrototype.hasSimpleContent(list[0])
-    else false  // |list| > 1 → not simple
+    else !ListContainsElement(list)
+  }
+
+  // =========================================================================
+  // §13.5.4.23 — XMLList.prototype.valueOf()
+  //
+  // 1. Return list.
+  // =========================================================================
+  function valueOf(list: XMLList): XMLList
+    requires WellFormedList(list)
+    ensures valueOf(list) == list
+    ensures WellFormedList(valueOf(list))
+  {
+    list
   }
 
   // =========================================================================
