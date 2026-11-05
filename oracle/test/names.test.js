@@ -11,7 +11,12 @@
  * @proof dafny/Names.dfy#NamespaceTwo
  * @proof dafny/Names.dfy#ToAttributeName
  * @proof dafny/Names.dfy#QNameConstruct
+ * @proof dafny/Names.dfy#QNamesEqual
  * @proof dafny/Names.dfy#GetNamespace
+ * @proof dafny/Names.dfy#InScopeNamespacesMethod
+ * @proof dafny/Names.dfy#NamespaceQueryOmitted
+ * @proof dafny/Names.dfy#NamespaceQueryPrefix
+ * @proof dafny/Names.dfy#NamespaceDeclarations
  * @proof dafny/Names.dfy#AddInScopeNamespace
  * @proof dafny/Names.dfy#RemoveNamespace
  * @proof dafny/Names.dfy#SetLocalName
@@ -162,7 +167,13 @@ describe('§10.5.1 ToAttributeName and §13.4.4.4 attribute', () => {
   });
 });
 
-describe('§11.5.1 step 3.c Namespace equality', () => {
+describe('§11.5.1 step 3.b QName equality and step 3.c Namespace equality', () => {
+  it('compares QNames by uri and local name', () => {
+    assert.strictEqual(N.QNamesEqual(qname('u', 'a'), qname('u', 'a')), true);
+    assert.strictEqual(N.QNamesEqual(qname('u', 'a'), qname('u', 'b')), false);
+    assert.strictEqual(N.QNamesEqual(qname(null, 'a'), qname('', 'a')), false);
+  });
+
   it('compares uri and ignores prefix', () => {
     assert.strictEqual(N.NamespacesEqual(namespace('u', 'a'), namespace('u', 'b')), true);
     assert.strictEqual(N.NamespacesEqual(namespace('u', 'a'), namespace('v', 'a')), false);
@@ -204,6 +215,58 @@ describe('§13.3.5.4 [[GetNamespace]]', () => {
       _dafny.Seq.of(namespace('u', 'a'), namespace('u', 'b'))
     );
     assert.strictEqual(nsPrefix(found), 'a');
+  });
+});
+
+describe('§13.4.4.17 inScopeNamespaces, §13.4.4.23 namespace, §13.4.4.24 namespaceDeclarations', () => {
+  function textNode(value) {
+    return E4XTypes.XMLNode.create_XMLNode(
+      E4XTypes.NodeKind.create_Text(),
+      none(),
+      ds(value),
+      _dafny.Seq.of(), _dafny.Seq.of(), _dafny.Seq.of()
+    );
+  }
+
+  it('keeps the first prefix, resolves the name uri, and lists every local declaration', () => {
+    const earlier = namespace('http://a', 'p');
+    const later = namespace('http://b', 'p');
+    const other = namespace('http://c', 'q');
+    const el = element('a', 'http://b', [], [], [earlier, later, other]);
+    const visible = N.InScopeNamespacesMethod(el);
+    assert.strictEqual(visible.length, 2);
+    assert.strictEqual(nsUri(visible[0]), 'http://a');
+    assert.strictEqual(nsPrefix(visible[0]), 'p');
+    assert.strictEqual(nsPrefix(visible[1]), 'q');
+
+    const byName = N.NamespaceQueryOmitted(el);
+    assert.strictEqual(byName.is_NqNamespace, true);
+    assert.strictEqual(nsUri(byName.ns), 'http://b');
+    assert.strictEqual(nsPrefix(byName.ns), null);
+
+    const byPrefix = N.NamespaceQueryPrefix(el, ds('p'));
+    assert.strictEqual(byPrefix.is_NqNamespace, true);
+    assert.strictEqual(nsUri(byPrefix.ns), 'http://a');
+    assert.strictEqual(N.NamespaceQueryPrefix(el, ds('missing')).is_NqUndefined, true);
+    assert.strictEqual(N.NamespaceQueryPrefix(el, ds('')).is_NqUndefined, true);
+
+    const declared = N.NamespaceDeclarations(el);
+    assert.strictEqual(declared.length, 3);
+    assert.strictEqual(nsUri(declared[1]), 'http://b');
+  });
+
+  it('returns null for text, TypeError for a null uri, and the uri namespace for an attribute', () => {
+    assert.strictEqual(N.NamespaceQueryOmitted(textNode('hi')).is_NqNull, true);
+    assert.strictEqual(N.NamespaceDeclarations(textNode('hi')).length, 0);
+    const bare = element('a', null);
+    assert.strictEqual(N.NamespaceQueryOmitted(bare).is_NqTypeError, true);
+    const named = N.NamespaceQueryOmitted(attr('id', 'http://e', 'v'));
+    assert.strictEqual(named.is_NqNamespace, true);
+    assert.strictEqual(nsUri(named.ns), 'http://e');
+    assert.strictEqual(nsPrefix(named.ns), null);
+    const emptyUri = N.NamespaceQueryOmitted(attr('id', '', 'v'));
+    assert.strictEqual(emptyUri.is_NqNamespace, true);
+    assert.strictEqual(nsPrefix(emptyUri.ns), '');
   });
 });
 

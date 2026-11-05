@@ -6,8 +6,9 @@
 //
 // [[Parent]] is not a field of XMLNode. Clauses that walk or assign
 // [[Parent]] ( [[Insert]] step 4, [[Replace]] step 5.a, [[Put]],
-// [[ResolveValue]] for an empty XMLList, childIndex, inScopeNamespaces )
-// are not defined here.
+// [[ResolveValue]] for an empty XMLList, and childIndex ) are not defined
+// here. inScopeNamespaces, namespace, and namespaceDeclarations for a
+// null parent are in Names.dfy.
 //
 // Printed defects, followed as specified below:
 //
@@ -346,6 +347,38 @@ module E4XInternal {
       |x| == |v.items| && PairwiseXmlEqual(x, v.items)
     else if |x| == 1 && v.CmpXml? then XmlEqual(x[0], v.node)
     else false
+  }
+
+  // §13.4.4.10 contains(value) is the comparison x == value (§11.5.1).
+  // ArgXml is step 3.a. ArgList is step 2, [[Equals]] of that list.
+  // ArgString is step 4 when this XML has simple content. ToString of a
+  // string is that string. When this XML does not have simple content,
+  // steps 5–13 do not apply to an XML value and a string, so step 13
+  // returns false. Boolean, Number, Null, Undefined, and Object stay out.
+  // §13.5.4.8 list contains returns true when some item compares equal.
+  datatype ContainsArg =
+    | ArgXml(node: XMLNode)
+    | ArgList(items: XMLList)
+    | ArgString(s: string)
+
+  predicate Contains(x: XMLNode, value: ContainsArg)
+    requires WellFormed(x)
+    requires value.ArgXml? ==> WellFormed(value.node)
+    requires value.ArgList? ==> WellFormedList(value.items)
+  {
+    match value
+    case ArgXml(node) => XmlEqual(x, node)
+    case ArgList(items) => ListEquals(items, CmpXml(x))
+    case ArgString(s) => hasSimpleContent(x) && ToString(x, ElemDepth(x)) == s
+  }
+
+  predicate ListContains(list: XMLList, value: ContainsArg)
+    requires WellFormedList(list)
+    requires value.ArgXml? ==> WellFormed(value.node)
+    requires value.ArgList? ==> WellFormedList(value.items)
+    decreases |list|
+  {
+    |list| != 0 && (Contains(list[0], value) || ListContains(list[1..], value))
   }
 
   // §9.1.1.10 [[ResolveValue]]() returns this XML object.

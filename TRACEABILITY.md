@@ -382,11 +382,13 @@ lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
 `ToXMLFromString`, `ToXMLListFromString`, `ParentString`
 
 ### Names.dfy
-`NamespacePrototypeToString`, `NamespacesEqual`, `NamespaceZero`,
+`NamespacePrototypeToString`, `QNamesEqual`, `NamespacesEqual`, `NamespaceZero`,
 `NamespaceCopy`, `NamespaceFromUriString`, `NamespaceTwo`,
 `IsXmlName`, `IsXmlNameQName`, `ToAttributeName`, `AddNamespace`,
 `NamespacePrefixRejected`, `QNameCopy`, `QNameConstruct`, `GetNamespace`,
-`AddInScopeNamespace`, `RemoveNamespace`, `SetLocalName`, `SetNamespace`
+`AddInScopeNamespace`, `InScopeNamespacesMethod`, `NamespaceQueryOmitted`,
+`NamespaceQueryPrefix`, `NamespaceDeclarations`, `RemoveNamespace`,
+`SetLocalName`, `SetNamespace`
 
 ### E4XListPrototype.dfy
 `length`, `children`, `attributes`, `elements`, `text`, `comments`,
@@ -398,7 +400,7 @@ lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
 ### Internal.dfy
 `DeepCopy`, `Copy`, `DeleteByIndex`, `Descendants`, `DescendantsMethod`,
 `ListDescendants`, `AppendXml`, `AppendList`, `ContentEquals`, `XmlEqual`,
-`ListEquals`, `DefaultValue`, `ResolveValue`, `PropertyIsEnumerable`,
+`ListEquals`, `Contains`, `ListContains`, `DefaultValue`, `ResolveValue`, `PropertyIsEnumerable`,
 `HasOwnPropertyInstance`, `Normalize`
 
 `scripts/traceability-check.mjs` rewrites `traceability-matrix.json` (gitignored) from the JSDoc tags on each run. That file is the machine-readable inventory. The names above are the Dafny declarations those tags may cite.

@@ -9,6 +9,8 @@
  * @proof dafny/Internal.dfy#XmlEqual
  * @proof dafny/Internal.dfy#DeleteByIndex
  * @proof dafny/Internal.dfy#ListEquals
+ * @proof dafny/Internal.dfy#Contains
+ * @proof dafny/Internal.dfy#ListContains
  * @proof dafny/Internal.dfy#AppendXml
  */
 
@@ -106,6 +108,27 @@ describe('§9.2.1.9 XMLList [[Equals]]', () => {
       I.ListEquals(_dafny.Seq.of(text), E4XInternal.ListCompare.create_CmpXml(text)),
       true
     );
+  });
+});
+
+describe('§13.4.4.10 contains and §13.5.4.8 XMLList contains', () => {
+  const Arg = E4XInternal.ContainsArg;
+
+  it('compares an XML value, a list, and a string', () => {
+    const text = h.makeText(oracle, 'hi');
+    const leaf = h.makeElement(oracle, 'item', [h.makeText(oracle, 'hi')], []);
+    const complex = h.makeElement(oracle, 'item', [leaf], []);
+    assert.strictEqual(I.Contains(text, Arg.create_ArgXml(leaf)), true);
+    assert.strictEqual(I.Contains(text, Arg.create_ArgString(ds('hi'))), true);
+    assert.strictEqual(I.Contains(text, Arg.create_ArgString(ds('no'))), false);
+    assert.strictEqual(I.Contains(complex, Arg.create_ArgString(ds('hi'))), false);
+    assert.strictEqual(
+      I.Contains(text, Arg.create_ArgList(_dafny.Seq.of(text))),
+      true
+    );
+    assert.strictEqual(I.ListContains(_dafny.Seq.of(text, leaf), Arg.create_ArgString(ds('hi'))), true);
+    assert.strictEqual(I.ListContains(_dafny.Seq.of(), Arg.create_ArgXml(text)), false);
+    assert.strictEqual(I.Contains(h.makeComment(oracle, 'hi'), Arg.create_ArgString(ds('hi'))), false);
   });
 });
 

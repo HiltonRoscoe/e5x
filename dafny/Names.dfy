@@ -45,6 +45,11 @@ module E4XNames {
     n.uri
   }
 
+  // §11.5.1 step 3.b. Two QName objects compare by uri and localName.
+  predicate QNamesEqual(a: QName, b: QName) {
+    a.uri == b.uri && a.localName == b.localName
+  }
+
   // §11.5.1 step 3.c. Two Namespace objects compare by uri. Prefix is not read.
   predicate NamespacesEqual(a: Namespace, b: Namespace) {
     a.uri == b.uri
@@ -203,6 +208,98 @@ module E4XNames {
     var found := FindNamespaceByUri(inScope, q.uri.value);
     if found.Some? then found.value
     else NamespaceFromUriString(q.uri.value)
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.4.4.17 inScopeNamespaces, §13.4.4.23 namespace([prefix]),
+  // §13.4.4.24 namespaceDeclarations
+  //
+  // [[Parent]] is null. Each while loop sets y to this node, reads its
+  // [[InScopeNamespaces]], then sets y to null and stops.
+  // §7.1.3 leaves set order implementation-dependent. The walk follows the
+  // stored sequence. The first namespace with a given prefix is kept.
+  // Prefix equality is Option equality, so two undefined prefixes match
+  // (§11.5.1 step 3.d). A string prefix matches only Some(that string).
+  // namespace() with no prefix returns null for text, comment, and
+  // processing-instruction. Otherwise it calls [[GetNamespace]], which
+  // throws TypeError when the name uri is null. A supplied prefix is
+  // already ToString(prefix). namespaceDeclarations returns the empty
+  // array for text, comment, processing-instruction, and attribute.
+  // The ancestor set is empty, so an element's own namespaces are the
+  // declarations, in stored order.
+  // -------------------------------------------------------------------------
+  datatype NamespaceQuery =
+    | NqNamespace(ns: Namespace)
+    | NqNull
+    | NqUndefined
+    | NqTypeError
+
+  function FirstPrefixIndex(nss: seq<Namespace>, prefix: Option<string>): Option<nat>
+    ensures FirstPrefixIndex(nss, prefix).Some? ==>
+      FirstPrefixIndex(nss, prefix).value < |nss| &&
+      nss[FirstPrefixIndex(nss, prefix).value].prefix == prefix
+    decreases |nss|
+  {
+    if |nss| == 0 then None
+    else if nss[0].prefix == prefix then Some(0)
+    else
+      var tail := FirstPrefixIndex(nss[1..], prefix);
+      if tail.None? then None else Some(tail.value + 1)
+  }
+
+  function VisibleFrom(acc: seq<Namespace>, nss: seq<Namespace>): seq<Namespace>
+    decreases |nss|
+  {
+    if |nss| == 0 then acc
+    else if FirstPrefixIndex(acc, nss[0].prefix).Some? then
+      VisibleFrom(acc, nss[1..])
+    else
+      VisibleFrom(acc + [nss[0]], nss[1..])
+  }
+
+  function InScopeNamespacesMethod(x: XMLNode): seq<Namespace>
+    requires WellFormed(x)
+    ensures InScopeNamespacesMethod(x) == VisibleFrom([], x.inScopeNamespaces)
+  {
+    VisibleFrom([], x.inScopeNamespaces)
+  }
+
+  function NamespaceQueryOmitted(x: XMLNode): NamespaceQuery
+    requires WellFormed(x)
+    ensures x.kind == Text || x.kind == Comment || x.kind == ProcessingInstruction ==>
+      NamespaceQueryOmitted(x) == NqNull
+    ensures (x.kind == Element || x.kind == Attribute) && x.name.Some? && x.name.value.uri.None? ==>
+      NamespaceQueryOmitted(x) == NqTypeError
+    ensures (x.kind == Element || x.kind == Attribute) && x.name.Some? && x.name.value.uri.Some? ==>
+      NamespaceQueryOmitted(x) ==
+        NqNamespace(GetNamespace(x.name.value, VisibleFrom([], x.inScopeNamespaces)))
+  {
+    match x.kind
+    case Text | Comment | ProcessingInstruction => NqNull
+    case Element | Attribute =>
+      if x.name.value.uri.None? then NqTypeError
+      else NqNamespace(GetNamespace(x.name.value, VisibleFrom([], x.inScopeNamespaces)))
+  }
+
+  function NamespaceQueryPrefix(x: XMLNode, prefix: string): NamespaceQuery
+    requires WellFormed(x)
+    ensures NamespaceQueryPrefix(x, prefix).NqNamespace? ==>
+      NamespaceQueryPrefix(x, prefix).ns.prefix == Some(prefix)
+    ensures NamespaceQueryPrefix(x, prefix).NqUndefined? ||
+      NamespaceQueryPrefix(x, prefix).NqNamespace?
+  {
+    var visible := VisibleFrom([], x.inScopeNamespaces);
+    var found := FirstPrefixIndex(visible, Some(prefix));
+    if found.Some? then NqNamespace(visible[found.value])
+    else NqUndefined
+  }
+
+  function NamespaceDeclarations(x: XMLNode): seq<Namespace>
+    requires WellFormed(x)
+    ensures x.kind != Element ==> NamespaceDeclarations(x) == []
+    ensures x.kind == Element ==> NamespaceDeclarations(x) == x.inScopeNamespaces
+  {
+    if x.kind == Element then x.inScopeNamespaces else []
   }
 
   // -------------------------------------------------------------------------

@@ -48,7 +48,9 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §13.2.2 Namespace constructor, §13.2.4.2 `toString`, §13.1.2.1 `isXMLName` | No-arg, copy, uri string, and the two-argument constructor. `isXMLName` on a string or a QName | `Names.dfy`. Step 3.b does not assign `prefix`. Steps 4.e–4.f call `IsXmlName`. A non-empty uri with an empty prefix fails `NCName` and stores an undefined prefix. |
 | §13.3.2 QName constructor, §13.3.4.2 `toString` | Copy, `"*"`, null namespace, Namespace argument, and the `*::` / `uri::` spelling | `Names.dfy` and `QNamePrototypeToString`. An omitted namespace for any other local name needs `GetDefaultNamespace` (§12.1.1). `QNameToString` remains the brace encoding used by the runtime. |
 | §13.3.5.4 `[[GetNamespace]]` | Earliest matching uri, otherwise `new Namespace(uri)` | `Names.dfy` |
-| §11.5.1 step 3.c | Namespace equality is uri equality | `Names.dfy` |
+| §11.5.1 step 3.b, step 3.c | QName equality is uri and localName. Namespace equality is uri equality | `Names.dfy` |
+| §11.5.1 step 4 for a string, §13.4.4.10 `contains`, §13.5.4.8 | `x == value` for an XML value, an XMLList, or a string | `Internal.dfy` `Contains` and `ListContains`. ToString of a string is that string. Boolean, Number, Null, Undefined, and Object stay out. |
+| §13.4.4.17 `inScopeNamespaces`, §13.4.4.23 `namespace`, §13.4.4.24 `namespaceDeclarations` | Namespace lookup when `[[Parent]]` is null | `Names.dfy`. The ancestor loop runs once for this node and keeps the first namespace of each prefix. `namespace` with no prefix calls `[[GetNamespace]]` and returns TypeError when the name uri is null. A prefix argument is already a string. Declarations are the element's own namespaces because the ancestor set is empty. |
 | §13.4.3.2–§13.4.3.9 settings | The five constructor properties | `Settings.dfy`. `prettyIndent` is an `int`. Non-integer ECMA-262 Numbers are outside the record. |
 | §13.4.4.31 `removeNamespace`, §13.4.4.34 `setLocalName`, §13.4.4.36 `setNamespace` | In-scope edit and name update | `Names.dfy`. Step 8.a is printed with `=` in both editions and is read as a comparison. An attribute `setNamespace` stops after the name update because `[[Parent]]` is absent. |
 | §9.1.1.2 `[[Put]]`, §9.1.1.3 `[[Delete]]`, §9.1.1.11 `[[Insert]]`, §9.1.1.12 `[[Replace]]` | Mutation, including the ancestor check | Not this datatype. `E4xMutations.dfy` proves a narrower child-list update. `[[Put]]` is not that algorithm. |
@@ -57,7 +59,7 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §10.3 `ToXML`, §10.4 `ToXMLList` | String to XML | `ToXml.dfy` `ToXMLFromString` and `ToXMLListFromString`. `XmlParse.dfy` parses the parent element. `Infoset.dfy` `MapInfoItemToXML`. `GetDefaultNamespace` is the `defaultNamespace` argument. Boolean, Number, Object, XML, and XMLList rows are not in this module. |
 | §10.5 `ToAttributeName`, §10.6 `ToXMLName` | Name conversion. §10.6.1 step 1 calls ECMA-262 `ToUint32` | `ToAttributeName` on a string is `Names.dfy`. §9.3.1 gives AttributeName only `[[Name]]`, and the function returns that QName. Its uri is `""`. `attribute` uses that name with `[[Get]]`. `attributes()` still returns every attribute (`AttrQuery("*", None)`), which is the null-uri wildcard rather than `ToAttributeName("*")`. `ToXMLName` is not implemented. `ParsePropertyKey` remains the unqualified string subset. |
 | §12.1.1 `GetDefaultNamespace`, §13.4.4.35 `setName` | Scope chain, and `setName`'s call to `new QName(name)` | Not started |
-| §11 except §11.5.1 steps 3.a and 3.c, §12, §13.4.4 methods that call `[[Put]]` / `[[Insert]]` | Expression and statement algorithms | Not started |
+| §11 except the equality cases above, §12, §13.4.4 methods that call `[[Put]]` / `[[Insert]]` | Expression and statement algorithms | Not started |
 | §8 lexical grammar | XML initialiser grammar | Not started |
 
 Printed defects recorded in `Internal.dfy`:
