@@ -35,6 +35,8 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §9.1.1.1 `[[Get]]`, §9.1.1.6 `[[HasProperty]]` | Read path | `Core.dfy` |
 | §9.1.1.4 `[[DeleteByIndex]]` | Drop child `i` and shift | `Internal.dfy` |
 | §9.1.1.5 `[[DefaultValue]]` | `ToString` | `Internal.dfy` |
+| §9.2.1.4 `[[DefaultValue]]` | `ToString` of the list | `Internal.dfy` `DefaultValueList` |
+| §9.2.1.7 `[[DeepCopy]]`, §13.5.4.9 `copy` | Copy each item. Target properties are not stored | `Internal.dfy` `DeepCopyList` and `CopyList` |
 | §9.1.1.7 `[[DeepCopy]]`, §13.4.4.11 `copy` | Rebuild the tree | `Internal.dfy` |
 | §9.1.1.8 `[[Descendants]]`, §9.2.1.8, §13.4.4.12 | Descendant query | `Internal.dfy` |
 | §9.1.1.9 `[[Equals]]`, §11.5.1 step 3.a for two XML values | Content equality, with the simple-content string shortcut | `Internal.dfy` |
@@ -61,7 +63,11 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §13.5.4.13 `hasComplexContent`, §13.5.4.14 `hasSimpleContent` | A longer list is complex when it contains an element, and simple when it contains none. Length 0 and length 1 follow the XML predicates. | `E4XListPrototype.dfy` |
 | §10.5 `ToAttributeName`, §10.6 `ToXMLName` | Name conversion. §10.6.1 step 1 calls ECMA-262 `ToUint32` | `ToAttributeName` on a string is `Names.dfy`. §9.3.1 gives AttributeName only `[[Name]]`, and the function returns that QName. Its uri is `""`. `attribute` uses that name with `[[Get]]`. `attributes()` still returns every attribute (`AttrQuery("*", None)`), which is the null-uri wildcard rather than `ToAttributeName("*")`. `ToXMLName` is not implemented. `ParsePropertyKey` remains the unqualified string subset. |
 | §12.1.1 `GetDefaultNamespace`, §13.4.4.35 `setName` | Scope chain, and `setName`'s call to `new QName(name)` | Not started |
-| §11 except the equality cases above, §12, §13.4.4 methods that call `[[Put]]` / `[[Insert]]` | Expression and statement algorithms | Not started |
+| §11.3.2 `typeof` | XML and XMLList both yield `"xml"` | `Internal.dfy` `TypeofE4X`. The other rows are the ECMA-262 table. |
+| §11.4.1 addition, step 5 | Both operands are XML or XMLList. Append the left operand, then the right | `Internal.dfy` `XmlAddition`. Steps 5.b and 5.c write `x` and `y`. Steps 2 and 4 bind `left` and `right`. Steps 6–9 stay out. |
+| §13.4.3.10 `[[HasInstance]]` | True for an XML value and for an XMLList. False for any other argument | `Internal.dfy` `HasInstance`. Steps 5–6 walk `[[Prototype]]` (ECMA-262 §13.1.2). Those steps are not re-encoded. |
+| §13.5.4.2 `attribute`, §13.5.4.12 `hasOwnProperty`, §13.5.4.19 `propertyIsEnumerable` | `ToAttributeName` then list `[[Get]]`. `hasOwnProperty` is `[[HasProperty]]`. A numeric key is enumerable when its index is in range | `Internal.dfy`. The attribute argument is already a string. Step 2 of `hasOwnProperty` finds no expando property. |
+| §11 except the equality, typeof, and addition cases above, §12, §13.4.4 methods that call `[[Put]]` / `[[Insert]]` | Expression and statement algorithms | Not started |
 | §8 lexical grammar | XML initialiser grammar | Not started |
 
 Printed defects recorded in `Internal.dfy`:
@@ -71,6 +77,7 @@ Printed defects recorded in `Internal.dfy`:
 - §9.2.1.6 step 3.f is blank. The 1st edition (`references/ECMA-357.pdf`, June 2004) §9.2.1.6 step 4 stores an XML value. `AppendXml` follows that item update. The 2nd edition remains the normative edition for every step it actually states.
 - §9.2.1.9 step 2.b says `for i = 0 to [[Length]]`. §7.1.3 includes the end index. That property is missing, `[[Get]]` yields `undefined`, and §11.5.1 step 3.d makes `undefined == undefined`. The model compares `0 .. Length-1`.
 - §10.1.2 step 1.b.i writes `x[i]`, and step 2 writes `ToXMLString(x)`. The parameter is `list`. `ToStringList` reads `list`.
+- §11.4.1 steps 5.b and 5.c write `x` and `y`. Steps 2 and 4 bind `left` and `right`. `XmlAddition` appends `left`, then `right`.
 
 Printed defects recorded in `Serialise.dfy` for §10.2.1. Both editions print the indent loops the same way (`references/ECMA-357.pdf`, June 2004, the closing-indent loop).
 

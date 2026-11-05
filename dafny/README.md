@@ -121,7 +121,7 @@ dafny/
   ListLemmas.dfy       — XMLList lemmas
   Serialise.dfy        — §10.1 subset ToXMLString, §10.2 ToXMLStringSpec / ToXMLStringList, §13.4.4.33 ToString
   Construct.dfy        — CreateElement / CreateList (Babel entry points)
-  Internal.dfy         — §9.1.1.4–.10, §9.2.1.6/.8/.9, §10.1.2 ToStringList, §13.4.4.10 contains, §13.5.4.8, and §13.4.4.26 normalize
+  Internal.dfy         — §9.1.1.4–.10, §9.2.1.4/.6/.7/.8/.9, §10.1.2 ToStringList, §11.3.2, §11.4.1 step 5, §13.4.3.10, §13.4.4.10 contains, §13.5.4.2/.8/.9/.12/.19, and §13.4.4.26 normalize
   Lemmas.dfy           — single-node lemmas L1–L15
   Xdm.dfy              — XDM node store, WellFormed, DepthBound, ghost accessors
   E4xMutations.dfy     — LocalNsBindings, AddNamespaceBinding, Delete/Insert/ReplaceChild

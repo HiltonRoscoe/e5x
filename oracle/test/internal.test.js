@@ -175,3 +175,121 @@ describe('§13.4.4.30 propertyIsEnumerable and §13.4.4.14 hasOwnProperty', () =
     assert.strictEqual(I.HasOwnPropertyInstance(book, T.ParsePropertyKey(ds('missing'))), false);
   });
 });
+
+describe('§9.2.1.4 [[DefaultValue]] and §9.2.1.7 / §13.5.4.9 list copy', () => {
+  it('default value is ToString of the list', () => {
+    const list = _dafny.Seq.of(h.makeText(oracle, 'ab'), h.makeText(oracle, 'cd'));
+    assert.strictEqual(h.dafnyStr(I.DefaultValueList(list)), 'abcd');
+  });
+
+  it('copy is a deep copy of each item', () => {
+    const list = _dafny.Seq.of(h.makeElement(oracle, 'a', [], []), h.makeText(oracle, 'z'));
+    const copied = I.CopyList(list);
+    assert.strictEqual(copied.length, 2);
+    assert.strictEqual(h.dafnyStr(S.ToXMLString(copied[0])), '<a></a>');
+    assert.strictEqual(h.dafnyStr(S.ToXMLString(I.DeepCopyList(list)[1])), 'z');
+  });
+});
+
+describe('§11.4.1 addition of XML and XMLList', () => {
+  const Add = E4XInternal.XmlAddend;
+  const a = () => h.makeElement(oracle, 'a', [], []);
+  const b = () => h.makeElement(oracle, 'b', [], []);
+
+  it('appends an XML value, then another XML value', () => {
+    const sum = I.XmlAddition(Add.create_AddXml(a()), Add.create_AddXml(b()));
+    assert.strictEqual(sum.length, 2);
+    assert.strictEqual(h.dafnyStr(S.ToXMLString(sum[0])), '<a></a>');
+    assert.strictEqual(h.dafnyStr(S.ToXMLString(sum[1])), '<b></b>');
+  });
+
+  it('appends each item of a list, then an XML value', () => {
+    const sum = I.XmlAddition(
+      Add.create_AddList(_dafny.Seq.of(a(), b())),
+      Add.create_AddXml(h.makeText(oracle, 'z'))
+    );
+    assert.strictEqual(sum.length, 3);
+    assert.strictEqual(h.dafnyStr(S.ToXMLString(sum[2])), 'z');
+  });
+
+  it('an empty list contributes no items', () => {
+    const sum = I.XmlAddition(
+      Add.create_AddList(_dafny.Seq.of()),
+      Add.create_AddXml(a())
+    );
+    assert.strictEqual(sum.length, 1);
+    assert.strictEqual(h.dafnyStr(S.ToXMLString(sum[0])), '<a></a>');
+  });
+});
+
+describe('§11.3.2 typeof and §13.4.3.10 [[HasInstance]]', () => {
+  const Ty = E4XInternal.TypeofArg;
+  const Hi = E4XInternal.HasInstanceArg;
+  const node = () => h.makeText(oracle, 'z');
+
+  it('typeof of XML and XMLList is xml', () => {
+    assert.strictEqual(h.dafnyStr(I.TypeofE4X(Ty.create_TypeofXml(node()))), 'xml');
+    assert.strictEqual(
+      h.dafnyStr(I.TypeofE4X(Ty.create_TypeofList(_dafny.Seq.of(node())))),
+      'xml'
+    );
+  });
+
+  it('instanceof XML holds for XML and XMLList and not for another argument', () => {
+    assert.strictEqual(I.HasInstance(Hi.create_HiXml(node())), true);
+    assert.strictEqual(I.HasInstance(Hi.create_HiList(_dafny.Seq.of())), true);
+    assert.strictEqual(I.HasInstance(Hi.create_HiOther()), false);
+  });
+});
+
+describe('§13.5.4.2 attribute, §13.5.4.12 hasOwnProperty, §13.5.4.19 propertyIsEnumerable', () => {
+  const book = () => h.makeElement(
+    oracle,
+    'book',
+    [h.makeElement(oracle, 'title', [], [])],
+    [h.makeAttr(oracle, 'id', 'a')]
+  );
+
+  it('attribute looks up ToAttributeName through list [[Get]]', () => {
+    const plain = E4XTypes.XMLNode.create_XMLNode(
+      E4XTypes.NodeKind.create_Attribute(),
+      E4XTypes.Option.create_Some(E4XTypes.QName.create_QName(
+        E4XTypes.Option.create_Some(ds('')),
+        ds('id')
+      )),
+      ds('a'),
+      _dafny.Seq.of(), _dafny.Seq.of(), _dafny.Seq.of()
+    );
+    const otherNs = E4XTypes.XMLNode.create_XMLNode(
+      E4XTypes.NodeKind.create_Attribute(),
+      E4XTypes.Option.create_Some(E4XTypes.QName.create_QName(
+        E4XTypes.Option.create_Some(ds('http://e')),
+        ds('id')
+      )),
+      ds('w'),
+      _dafny.Seq.of(), _dafny.Seq.of(), _dafny.Seq.of()
+    );
+    const el = T.MakeElement(ds('book'), _dafny.Seq.of(), _dafny.Seq.of(plain, otherNs));
+    const list = _dafny.Seq.of(el, h.makeElement(oracle, 'other', [], []));
+    const found = I.ListAttribute(list, ds('id'));
+    assert.strictEqual(found.length, 1);
+    assert.strictEqual(h.dafnyStr(found[0].value), 'a');
+    assert.strictEqual(I.ListAttribute(list, ds('missing')).length, 0);
+  });
+
+  it('hasOwnProperty is [[HasProperty]]', () => {
+    const list = _dafny.Seq.of(book());
+    assert.strictEqual(I.HasOwnPropertyList(list, T.ParsePropertyKey(ds('title'))), true);
+    assert.strictEqual(I.HasOwnPropertyList(list, T.ParsePropertyKey(ds('missing'))), false);
+    assert.strictEqual(I.HasOwnPropertyList(list, T.ParsePropertyKey(ds('0'))), true);
+  });
+
+  it('an in-range numeric key is enumerable', () => {
+    const list = _dafny.Seq.of(book(), h.makeText(oracle, 'z'));
+    assert.strictEqual(I.PropertyIsEnumerableList(list, T.ParsePropertyKey(ds('0'))), true);
+    assert.strictEqual(I.PropertyIsEnumerableList(list, T.ParsePropertyKey(ds('1'))), true);
+    assert.strictEqual(I.PropertyIsEnumerableList(list, T.ParsePropertyKey(ds('2'))), false);
+    assert.strictEqual(I.PropertyIsEnumerableList(list, T.ParsePropertyKey(ds('title'))), false);
+    assert.strictEqual(I.PropertyIsEnumerableList(list, T.ParsePropertyKey(ds('@id'))), false);
+  });
+});

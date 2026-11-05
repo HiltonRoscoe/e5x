@@ -401,7 +401,9 @@ lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
 `DeepCopy`, `Copy`, `DeleteByIndex`, `Descendants`, `DescendantsMethod`,
 `ListDescendants`, `AppendXml`, `AppendList`, `ContentEquals`, `XmlEqual`,
 `ListEquals`, `Contains`, `ListContains`, `DefaultValue`, `ResolveValue`, `PropertyIsEnumerable`,
-`HasOwnPropertyInstance`, `Normalize`, `ToStringList`, `ToStringListSimple`, `ToStringListXml`
+`HasOwnPropertyInstance`, `Normalize`, `ToStringList`, `ToStringListSimple`, `ToStringListXml`,
+`DefaultValueList`, `DeepCopyList`, `CopyList`, `XmlAddition`, `TypeofE4X`, `HasInstance`,
+`ListAttribute`, `HasOwnPropertyList`, `PropertyIsEnumerableList`
 
 `scripts/traceability-check.mjs` rewrites `traceability-matrix.json` (gitignored) from the JSDoc tags on each run. That file is the machine-readable inventory. The names above are the Dafny declarations those tags may cite.
 

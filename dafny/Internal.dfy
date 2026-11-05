@@ -36,6 +36,7 @@ module E4XInternal {
   import opened E4XPrototype
   import opened E4XSerialise
   import E4XListPrototype
+  import E4XNames
 
   // Element nesting depth. ToString / valueOf consume one unit of fuel
   // per element entered, so ElemDepth(x) is enough fuel for ToString(x).
@@ -133,6 +134,17 @@ module E4XInternal {
   }
 
   // -------------------------------------------------------------------------
+  // §9.2.1.4 [[DefaultValue]](hint)
+  // The hint is ignored. Step 1 returns ToString(list).
+  // -------------------------------------------------------------------------
+  function DefaultValueList(list: XMLList): string
+    requires WellFormedList(list)
+    ensures DefaultValueList(list) == ToStringList(list)
+  {
+    ToStringList(list)
+  }
+
+  // -------------------------------------------------------------------------
   // §9.1.1.7 [[DeepCopy]]()
   // Steps 1–6 rebuild [[Class]], [[Value]], [[Name]], [[InScopeNamespaces]],
   // attributes and children. [[Parent]] of the result is null because the
@@ -170,6 +182,28 @@ module E4XInternal {
     ensures Copy(x) == DeepCopy(x)
   {
     DeepCopy(x)
+  }
+
+  // -------------------------------------------------------------------------
+  // §9.2.1.7 [[DeepCopy]]() and §13.5.4.9 XMLList.prototype.copy()
+  //
+  // Step 2 copies every internal property. [[TargetObject]] and
+  // [[TargetProperty]] are not fields of seq<XMLNode>. Each item is
+  // [[DeepCopy]] of that item. DeepCopy(x) == x, so the list equals its copy.
+  // -------------------------------------------------------------------------
+  function DeepCopyList(list: XMLList): XMLList
+    requires WellFormedList(list)
+    ensures DeepCopyList(list) == DeepCopySeq(list)
+    ensures WellFormedList(DeepCopyList(list))
+  {
+    DeepCopySeq(list)
+  }
+
+  function CopyList(list: XMLList): XMLList
+    requires WellFormedList(list)
+    ensures CopyList(list) == DeepCopyList(list)
+  {
+    DeepCopyList(list)
   }
 
   // -------------------------------------------------------------------------
@@ -321,6 +355,132 @@ module E4XInternal {
     else
       ConcatWellFormed(list, v);
       list + v
+  }
+
+  // -------------------------------------------------------------------------
+  // §11.4.1 The addition operator, step 5.
+  //
+  // Both operands are XML or XMLList. Steps 6–9 are ToPrimitive, ToNumber,
+  // and string concatenation. They are not defined here.
+  //
+  // Steps 5.b and 5.c write [[Append]](x) and [[Append]](y). Steps 2 and 4
+  // bind left and right. The overview appends the left operand, then the
+  // right. This function appends left, then right.
+  // -------------------------------------------------------------------------
+  datatype XmlAddend =
+    | AddXml(node: XMLNode)
+    | AddList(items: XMLList)
+
+  predicate AddendWellFormed(a: XmlAddend) {
+    match a
+    case AddXml(node) => WellFormed(node)
+    case AddList(items) => WellFormedList(items)
+  }
+
+  function AppendAddend(list: XMLList, v: XmlAddend): XMLList
+    requires WellFormedList(list) && AddendWellFormed(v)
+    ensures WellFormedList(AppendAddend(list, v))
+  {
+    match v
+    case AddXml(node) => AppendXml(list, node)
+    case AddList(items) => AppendList(list, items)
+  }
+
+  function XmlAddition(left: XmlAddend, right: XmlAddend): XMLList
+    requires AddendWellFormed(left) && AddendWellFormed(right)
+    ensures WellFormedList(XmlAddition(left, right))
+  {
+    AppendAddend(AppendAddend([], left), right)
+  }
+
+  // -------------------------------------------------------------------------
+  // §11.3.2 typeof
+  //
+  // The XML row and the XMLList row both return "xml". The other rows of
+  // the table are the ECMA-262 typeof table.
+  // -------------------------------------------------------------------------
+  datatype TypeofArg =
+    | TypeofXml(node: XMLNode)
+    | TypeofList(items: XMLList)
+
+  function TypeofE4X(v: TypeofArg): string
+    ensures TypeofE4X(v) == "xml"
+  {
+    match v
+    case TypeofXml(_) => "xml"
+    case TypeofList(_) => "xml"
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.4.3.10 [[HasInstance]](V)
+  //
+  // The overview states that x instanceof XML is true for an XML value and
+  // for an XMLList value. Steps 5–6 walk [[Prototype]] and test joined
+  // objects (ECMA-262 Edition 3 §13.1.2). Those steps are not re-encoded.
+  // An argument that is XML or XMLList returns true. Any other argument
+  // returns false.
+  // -------------------------------------------------------------------------
+  datatype HasInstanceArg =
+    | HiXml(node: XMLNode)
+    | HiList(items: XMLList)
+    | HiOther
+
+  function HasInstance(v: HasInstanceArg): bool
+    ensures (v.HiXml? || v.HiList?) ==> HasInstance(v)
+    ensures v.HiOther? ==> !HasInstance(v)
+  {
+    match v
+    case HiOther => false
+    case HiXml(_) => true
+    case HiList(_) => true
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.5.4.2 XMLList.prototype.attribute(attributeName)
+  //
+  // 1. name = ToAttributeName(attributeName). The argument is already a string.
+  // 2. Return list.[[Get]](name).
+  // -------------------------------------------------------------------------
+  function ListAttribute(list: XMLList, attributeName: string): XMLList
+    requires WellFormedList(list)
+    ensures WellFormedList(ListAttribute(list, attributeName))
+    ensures forall i | 0 <= i < |ListAttribute(list, attributeName)| ::
+              ListAttribute(list, attributeName)[i].kind == Attribute
+  {
+    var name := E4XNames.ToAttributeName(attributeName);
+    E4XListPrototype.Get(list, AttrQuery(name.localName, name.uri))
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.5.4.12 XMLList.prototype.hasOwnProperty(P)
+  //
+  // Step 1 is [[HasProperty]](P). Step 2 is an expando property of the
+  // XMLList object. An XMLList value has none, the same reading as
+  // §13.4.4.14 step 2 on an XML value. P is already an XMLPropertyKey.
+  // -------------------------------------------------------------------------
+  function HasOwnPropertyList(list: XMLList, key: XMLPropertyKey): bool
+    requires WellFormedList(list)
+    ensures HasOwnPropertyList(list, key) == E4XListPrototype.HasProperty(list, key)
+  {
+    E4XListPrototype.HasProperty(list, key)
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.5.4.19 XMLList.prototype.propertyIsEnumerable(P)
+  //
+  // Step 1 is true when ToNumber(P) is greater than or equal to 0 and less
+  // than [[Length]]. A key that is already NumericKey(i) names that index.
+  // A child or attribute key is not that number.
+  // -------------------------------------------------------------------------
+  function PropertyIsEnumerableList(list: XMLList, key: XMLPropertyKey): bool
+    requires WellFormedList(list)
+    ensures key.NumericKey? ==> PropertyIsEnumerableList(list, key) == (key.index < |list|)
+    ensures !key.NumericKey? ==> !PropertyIsEnumerableList(list, key)
+  {
+    match key
+    case NumericKey(i) => i < |list|
+    case ChildQuery(_, _) => false
+    case AttrQuery(_, _) => false
   }
 
   // -------------------------------------------------------------------------
