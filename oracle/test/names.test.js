@@ -7,6 +7,9 @@
  * @proof dafny/Settings.dfy#DefaultSettings
  * @proof dafny/Settings.dfy#SetSettings
  * @proof dafny/Names.dfy#NamespaceFromUriString
+ * @proof dafny/Names.dfy#IsXmlName
+ * @proof dafny/Names.dfy#NamespaceTwo
+ * @proof dafny/Names.dfy#ToAttributeName
  * @proof dafny/Names.dfy#QNameConstruct
  * @proof dafny/Names.dfy#GetNamespace
  * @proof dafny/Names.dfy#AddInScopeNamespace
@@ -21,11 +24,12 @@ const BigNumber = require('bignumber.js');
 const oracle = require('../e4x-core.js');
 const h = require('./helpers');
 
-const { _dafny, E4XTypes, E4XSettings, E4XNames, E4XInternal } = oracle;
+const { _dafny, E4XTypes, E4XSettings, E4XNames, E4XInternal, E4XPrototype } = oracle;
 const T = E4XTypes.__default;
 const St = E4XSettings.__default;
 const N = E4XNames.__default;
 const I = E4XInternal.__default;
+const Proto = E4XPrototype.__default;
 const ds = s => _dafny.Seq.UnicodeFromString(s);
 const none = () => E4XTypes.Option.create_None();
 const some = v => E4XTypes.Option.create_Some(v);
@@ -107,6 +111,55 @@ describe('§13.2.2 Namespace constructor and §13.2.4.2 toString', () => {
     assert.strictEqual(N.NamespacePrefixRejected(some(ds('p')), ds('')), true);
     assert.strictEqual(N.NamespacePrefixRejected(none(), ds('')), false);
   });
+
+  it('keeps an NCName prefix and clears a prefix that is not an NCName', () => {
+    const kept = N.NamespaceTwo(some(ds('p')), ds('http://e'));
+    assert.strictEqual(nsPrefix(kept), 'p');
+    assert.strictEqual(nsUri(kept), 'http://e');
+    const colon = N.NamespaceTwo(some(ds('p:q')), ds('http://e'));
+    assert.strictEqual(nsPrefix(colon), null);
+    assert.strictEqual(nsUri(colon), 'http://e');
+    const blank = N.NamespaceTwo(some(ds('')), ds('http://e'));
+    assert.strictEqual(nsPrefix(blank), null);
+  });
+});
+
+describe('§13.1.2.1 isXMLName', () => {
+  it('accepts an NCName and rejects a colon, a star, an empty string, and a leading digit', () => {
+    assert.strictEqual(N.IsXmlName(ds('a')), true);
+    assert.strictEqual(N.IsXmlName(ds('_a.b')), true);
+    assert.strictEqual(N.IsXmlName(ds('a:b')), false);
+    assert.strictEqual(N.IsXmlName(ds('*')), false);
+    assert.strictEqual(N.IsXmlName(ds('')), false);
+    assert.strictEqual(N.IsXmlName(ds('1a')), false);
+    assert.strictEqual(N.IsXmlNameQName(qname(null, 'a')), true);
+    assert.strictEqual(N.IsXmlNameQName(qname('', '*')), false);
+  });
+});
+
+describe('§10.5.1 ToAttributeName and §13.4.4.4 attribute', () => {
+  it('stores the empty uri, which matches only attributes in no namespace', () => {
+    const name = N.ToAttributeName(ds('id'));
+    assert.strictEqual(qLocal(name), 'id');
+    assert.strictEqual(qUri(name), '');
+    const plain = E4XTypes.XMLNode.create_XMLNode(
+      E4XTypes.NodeKind.create_Attribute(),
+      some(qname('', 'id')),
+      ds('v'),
+      _dafny.Seq.of(), _dafny.Seq.of(), _dafny.Seq.of()
+    );
+    const other = E4XTypes.XMLNode.create_XMLNode(
+      E4XTypes.NodeKind.create_Attribute(),
+      some(qname('http://e', 'id')),
+      ds('w'),
+      _dafny.Seq.of(), _dafny.Seq.of(), _dafny.Seq.of()
+    );
+    const el = T.MakeElement(ds('a'), _dafny.Seq.of(), _dafny.Seq.of(plain, other));
+    const found = Proto.attribute(el, ds('id'));
+    assert.strictEqual(found.length, 1);
+    assert.strictEqual(h.dafnyStr(found[0].value), 'v');
+    assert.strictEqual(Proto.attributes(el).length, 2);
+  });
 });
 
 describe('§11.5.1 step 3.c Namespace equality', () => {
@@ -154,7 +207,15 @@ describe('§13.3.5.4 [[GetNamespace]]', () => {
   });
 });
 
-describe('§9.1.1.13 [[AddInScopeNamespace]]', () => {
+describe('§13.4.4.2 addNamespace and §9.1.1.13 [[AddInScopeNamespace]]', () => {
+  it('addNamespace is [[AddInScopeNamespace]] after Namespace()', () => {
+    const el = element('a', 'u');
+    const out = N.AddNamespace(el, namespace('http://e', 'p'));
+    assert.strictEqual(out.inScopeNamespaces.length, 1);
+    assert.strictEqual(nsUri(out.inScopeNamespaces[0]), 'http://e');
+    assert.strictEqual(nsPrefix(out.inScopeNamespaces[0]), 'p');
+  });
+
   it('does nothing for an undefined prefix, or for the empty prefix on an empty uri', () => {
     const el = element('a', 'u');
     assert.strictEqual(N.AddInScopeNamespace(el, namespace('n', null)).inScopeNamespaces.length, 0);

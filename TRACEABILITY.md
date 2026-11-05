@@ -384,6 +384,7 @@ lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
 ### Names.dfy
 `NamespacePrototypeToString`, `NamespacesEqual`, `NamespaceZero`,
 `NamespaceCopy`, `NamespaceFromUriString`, `NamespaceTwo`,
+`IsXmlName`, `IsXmlNameQName`, `ToAttributeName`, `AddNamespace`,
 `NamespacePrefixRejected`, `QNameCopy`, `QNameConstruct`, `GetNamespace`,
 `AddInScopeNamespace`, `RemoveNamespace`, `SetLocalName`, `SetNamespace`
 

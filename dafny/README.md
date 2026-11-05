@@ -110,7 +110,7 @@ dafny/
   XmlNames.dfy         — XML 1.0 Fifth Edition Char and Name; Namespaces in XML 1.0 NCName
   XmlParse.dfy         — element fragment for §10.3.1 step 3 and §10.4.1 step 3
   ToXml.dfy            — §10.3.1 ToXMLFromString and §10.4.1 ToXMLListFromString
-  Names.dfy            — Namespace and QName constructors, [[GetNamespace]], [[AddInScopeNamespace]], removeNamespace, setLocalName, setNamespace
+  Names.dfy            — isXMLName, Namespace and QName constructors, ToAttributeName, [[GetNamespace]], addNamespace, [[AddInScopeNamespace]], removeNamespace, setLocalName, setNamespace
   Core.dfy             — §9.1.1.1, §9.1.1.6: [[Get]] and [[HasProperty]]
   Prototype.dfy        — §13.4.4: XML.prototype methods (pure functions)
   E4XListPrototype.dfy — §13.5.4 and §9.2.1: XMLList aggregation

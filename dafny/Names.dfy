@@ -10,9 +10,12 @@
 //   allows copying QName.[[Prefix]]. QName has no [[Prefix]] field, so
 //   that step is not defined here.
 //
-//   §13.2.2 steps 4.e–4.f call isXMLName (§13.1.2.1). isXMLName needs
-//   the XML 1.0 Name production, which is not in references/. A two-argument
-//   constructor with a defined prefix and a non-empty uri is not defined.
+//   §13.2.2 steps 4.e–4.f are NamespaceTwo. isXMLName on a string is
+//   NCName of that string (§13.1.2.1). A prefix that fails it becomes
+//   undefined. The overview sentence that calls an empty prefix a default
+//   namespace is step 4.c, which runs only when the uri is empty. A
+//   non-empty uri and an empty prefix fail isXMLName and leave the prefix
+//   undefined.
 //
 //   §13.3.2 step 4.b.i calls GetDefaultNamespace (§12.1.1), which walks
 //   the ECMA-262 scope chain. new QName(name) for a name other than "*"
@@ -30,6 +33,7 @@
 module E4XNames {
 
   import opened E4XTypes
+  import opened E4XXmlNames
 
   // -------------------------------------------------------------------------
   // §13.2.4.2 Namespace.prototype.toString
@@ -54,7 +58,7 @@ module E4XNames {
   // copies the fields. §13.2.1 step 1, the function-call form, returns the
   // same object instead. These values have no identity, so both are this copy.
   // NamespaceFromUriString is step 3.c. The string is already ToString(uriValue).
-  // NamespaceTwo is steps 4.c–4.d only. See the module header for 4.e–4.f.
+  // NamespaceTwo is steps 4.c–4.f. The prefix string is already ToString.
   // NamespacePrefixRejected is the TypeError in step 4.c.ii.
   // -------------------------------------------------------------------------
   function NamespaceZero(): Namespace
@@ -78,22 +82,62 @@ module E4XNames {
     else Namespace(s, None)
   }
 
-  predicate NamespaceTwoDefined(prefix: Option<string>, uri: string) {
-    prefix.None? || (uri == "" && prefix.value == "")
-  }
-
   predicate NamespacePrefixRejected(prefix: Option<string>, uri: string) {
     uri == "" && prefix.Some? && prefix.value != ""
+  }
+
+  predicate NamespaceTwoDefined(prefix: Option<string>, uri: string) {
+    !NamespacePrefixRejected(prefix, uri)
+  }
+
+  // §13.1.2.1 isXMLName, when the argument is already a string.
+  // Step 1 calls new QName(value). A string is not a QName, so §13.3.2
+  // step 3 lets Name be that string. Step 4.a.i sets Namespace to null
+  // when Name is "*"; otherwise step 4.b.i calls GetDefaultNamespace.
+  // §12.1.1 step 2 throws TypeError only when the scope chain has no
+  // [[DefaultNamespace]]. The note says that does not occur. Neither
+  // branch changes localName. Step 2 of isXMLName rejects a localName
+  // that is not an NCName. "*" fails that production.
+  function IsXmlName(s: string): bool
+    ensures IsXmlName(s) == NCName(s)
+  {
+    NCName(s)
+  }
+
+  // §13.1.2.1 when the argument is a QName. §13.3.2 step 1.a returns a
+  // copy before GetDefaultNamespace. The check is NCName of localName.
+  // [[Put]] step 6.a calls isXMLName on an AttributeName's [[Name]].
+  function IsXmlNameQName(q: QName): bool
+    ensures IsXmlNameQName(q) == NCName(q.localName)
+  {
+    NCName(q.localName)
   }
 
   function NamespaceTwo(prefix: Option<string>, uri: string): Namespace
     requires NamespaceTwoDefined(prefix, uri)
     ensures uri == "" ==> NamespaceTwo(prefix, uri) == Namespace("", Some(""))
-    ensures uri != "" ==>
+    ensures uri != "" && prefix.None? ==>
+      NamespaceTwo(prefix, uri) == Namespace(uri, None)
+    ensures uri != "" && prefix.Some? && IsXmlName(prefix.value) ==>
+      NamespaceTwo(prefix, uri) == Namespace(uri, prefix)
+    ensures uri != "" && prefix.Some? && !IsXmlName(prefix.value) ==>
       NamespaceTwo(prefix, uri) == Namespace(uri, None)
   {
     if uri == "" then Namespace("", Some(""))
+    else if prefix.Some? && IsXmlName(prefix.value) then Namespace(uri, prefix)
     else Namespace(uri, None)
+  }
+
+  // §10.5.1 ToAttributeName on a string.
+  // Step 1 is new Namespace(), which is NamespaceZero.
+  // Step 2 is new QName(ns, s). Step 7 stores ns.uri, the empty string.
+  // The overview calls that empty string "no namespace". It is not null.
+  // Step 3 returns an AttributeName. §9.3.1 gives that object only [[Name]],
+  // and the result here is that QName.
+  function ToAttributeName(s: string): QName
+    ensures ToAttributeName(s) == QName(Some(""), s)
+  {
+    QNameConstruct(s, QnNamespace(NamespaceZero()))
   }
 
   // -------------------------------------------------------------------------
@@ -194,6 +238,18 @@ module E4XNames {
     ensures |RemoveAt(nss, i)| == |nss| - 1
   {
     nss[..i] + nss[i + 1..]
+  }
+
+  // §13.4.4.2 addNamespace.
+  // Step 1 calls Namespace(namespace). A Namespace argument is returned
+  // as itself (§13.2.1 step 1). A string argument is NamespaceFromUriString
+  // before this function. Step 2 is [[AddInScopeNamespace]]. Step 3 returns x.
+  function AddNamespace(x: XMLNode, ns: Namespace): XMLNode
+    requires WellFormed(x)
+    ensures AddNamespace(x, ns) == AddInScopeNamespace(x, ns)
+    ensures WellFormed(AddNamespace(x, ns))
+  {
+    AddInScopeNamespace(x, ns)
   }
 
   function AddInScopeNamespace(x: XMLNode, n: Namespace): XMLNode

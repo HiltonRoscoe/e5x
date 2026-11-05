@@ -4,6 +4,7 @@
 // They are faithful transcriptions of the spec algorithms, restricted to
 // the read-only subset:
 //
+//   §13.4.4.4   attribute(name)                → XMLList of matching attributes
 //   §13.4.4.5   attributes()                   → XMLList of Attribute nodes
 //   §13.4.4.8   children()                     → XMLList of all children
 //   §13.4.4.9   comments()                     → XMLList of Comment nodes
@@ -23,6 +24,7 @@ module E4XPrototype {
 
   import opened E4XTypes
   import opened E4XCore
+  import opened E4XNames
 
   // =========================================================================
   // §13.4.4.20 — XML.prototype.length()
@@ -97,8 +99,11 @@ module E4XPrototype {
   // =========================================================================
   // §13.4.4.5 — XML.prototype.attributes()
   //
-  // "Return the result of calling the [[Get]] method of x with argument
-  //  ToAttributeName('*')"
+  // The clause calls [[Get]] with ToAttributeName("*"). §10.5.1 gives that
+  // name uri "", and §9.1.1.1 step 4 matches a null uri or an equal uri.
+  // The empty uri therefore matches attributes in no namespace only.
+  // This function returns every attribute, which is AttrQuery("*", None):
+  // the null-uri wildcard. attribute() below uses ToAttributeName.
   // =========================================================================
   function attributes(x: XMLNode): XMLList
     requires WellFormed(x)
@@ -114,6 +119,19 @@ module E4XPrototype {
     //          = FilterAttrs(x.attributes, "*", None)
     //          = x.attributes  (all match the wildcard)
     x.attributes
+  }
+
+  // §13.4.4.4 attribute(attributeName) for a string.
+  // Step 1 is ToAttributeName. Step 2 is [[Get]] of that name.
+  // [[TargetObject]] and [[TargetProperty]] are not stored on the list.
+  function attribute(x: XMLNode, attributeName: string): XMLList
+    requires WellFormed(x)
+    ensures WellFormedList(attribute(x, attributeName))
+    ensures attribute(x, attributeName) ==
+      Get(x, AttrQuery(attributeName, Some("")))
+  {
+    var name := ToAttributeName(attributeName);
+    Get(x, AttrQuery(name.localName, name.uri))
   }
 
   // =========================================================================
