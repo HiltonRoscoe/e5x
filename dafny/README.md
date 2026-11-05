@@ -49,6 +49,10 @@ JavaScript that carries zero proof overhead at runtime.
 | §13.5.4.14 | `XMLList.prototype.hasSimpleContent()` | ✅ `E4XListPrototype.dfy` |
 | §13.5.4.23 | `XMLList.prototype.valueOf()` | ✅ `E4XListPrototype.dfy` |
 | §10.1.2 / §13.5.4.21 | `ToString` on XMLList / `toString()` | ✅ `Internal.dfy` `ToStringList` |
+| §9.4, §10.1, §10.3–§10.6 | `anyname` and the in-scope conversion rows | ✅ `Convert.dfy` |
+| §13.2.2 step 3.b | QName argument to `Namespace` | ✅ `Names.dfy` `NamespaceFromQName` |
+| §13.4.4.6, §13.5.4.4 | numeric `child` | ✅ `Internal.dfy` `ChildIndex`, `ChildIndexList` |
+| §13.5.4.16 | `XMLList.prototype.normalize` | ✅ `Internal.dfy` `NormalizeList` |
 
 **Out of scope for this prototype** (left for Phase 2):
 - `[[Put]]` / `[[Delete]]` — mutation operators (§9.1.1.2–5)
@@ -114,14 +118,15 @@ dafny/
   XmlNames.dfy         — XML 1.0 Fifth Edition Char and Name; Namespaces in XML 1.0 NCName
   XmlParse.dfy         — element fragment for §10.3.1 step 3 and §10.4.1 step 3
   ToXml.dfy            — §10.3.1 ToXMLFromString and §10.4.1 ToXMLListFromString
-  Names.dfy            — isXMLName, Namespace and QName constructors, ToAttributeName, [[GetNamespace]], addNamespace, [[AddInScopeNamespace]], inScopeNamespaces, namespace, namespaceDeclarations, removeNamespace, setLocalName, setNamespace
+  Names.dfy            — isXMLName, Namespace and QName constructors, §13.2.2 step 3.b, ToAttributeName, [[GetNamespace]], addNamespace, [[AddInScopeNamespace]], inScopeNamespaces, namespace, namespaceDeclarations, removeNamespace, setLocalName, setNamespace
   Core.dfy             — §9.1.1.1, §9.1.1.6: [[Get]] and [[HasProperty]]
   Prototype.dfy        — §13.4.4: XML.prototype methods (pure functions)
   E4XListPrototype.dfy — §13.5.4 and §9.2.1: XMLList aggregation
   ListLemmas.dfy       — XMLList lemmas
   Serialise.dfy        — §10.1 subset ToXMLString, §10.2 ToXMLStringSpec / ToXMLStringList, §13.4.4.33 ToString
   Construct.dfy        — CreateElement / CreateList (Babel entry points)
-  Internal.dfy         — §9.1.1.4–.10, §9.2.1.4/.6/.7/.8/.9, §10.1.2 ToStringList, §11.3.2, §11.4.1 step 5, §13.4.3.10, §13.4.4.10 contains, §13.5.4.2/.8/.9/.12/.19, and §13.4.4.26 normalize
+  Internal.dfy         — §9.1.1.4–.10, §9.2.1.4/.6/.7/.8/.9, §10.1.2 ToStringList, §11.3.2, §11.4.1 step 5, §13.4.3.10, §13.4.4.6 numeric child, §13.4.4.10 contains, §13.5.4.2/.4/.8/.9/.12/.16/.19, and §13.4.4.26 normalize
+  Convert.dfy          — §9.4 anyname, §10.1 AttributeName ToString, in-scope rows of §10.3, §10.4, §10.5, and §10.6
   Lemmas.dfy           — single-node lemmas L1–L15
   Xdm.dfy              — XDM node store, WellFormed, DepthBound, ghost accessors
   E4xMutations.dfy     — LocalNsBindings, AddNamespaceBinding, Delete/Insert/ReplaceChild

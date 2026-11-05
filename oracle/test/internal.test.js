@@ -12,6 +12,9 @@
  * @proof dafny/Internal.dfy#Contains
  * @proof dafny/Internal.dfy#ListContains
  * @proof dafny/Internal.dfy#AppendXml
+ * @proof dafny/Internal.dfy#ChildIndex
+ * @proof dafny/Internal.dfy#ChildIndexList
+ * @proof dafny/Internal.dfy#NormalizeList
  */
 
 const { assert } = require('chai');
@@ -291,5 +294,92 @@ describe('§13.5.4.2 attribute, §13.5.4.12 hasOwnProperty, §13.5.4.19 property
     assert.strictEqual(I.PropertyIsEnumerableList(list, T.ParsePropertyKey(ds('2'))), false);
     assert.strictEqual(I.PropertyIsEnumerableList(list, T.ParsePropertyKey(ds('title'))), false);
     assert.strictEqual(I.PropertyIsEnumerableList(list, T.ParsePropertyKey(ds('@id'))), false);
+  });
+});
+
+describe('§13.4.4.6 child and §13.5.4.4 XMLList.child', () => {
+  it('indexes [[Get]]("*"), not the XML value itself', () => {
+    const book = h.makeElement(oracle, 'book', [
+      h.makeText(oracle, 'a'),
+      h.makeElement(oracle, 'title', [], []),
+      h.makeComment(oracle, 'c')
+    ], []);
+    const first = I.ChildIndex(book, ds('0'));
+    assert.strictEqual(first.length, 1);
+    assert.strictEqual(first[0].kind['$tag'], 2);
+    assert.strictEqual(h.dafnyStr(first[0].value), 'a');
+    const second = I.ChildIndex(book, ds('1'));
+    assert.strictEqual(second.length, 1);
+    assert.strictEqual(localNameOf(second[0]), 'title');
+    assert.strictEqual(I.ChildIndex(book, ds('3')).length, 0);
+    assert.strictEqual(I.ChildIndex(h.makeText(oracle, 'a'), ds('0')).length, 0);
+  });
+
+  it('appends only the non-empty child results', () => {
+    const first = h.makeElement(oracle, 'a', [
+      h.makeText(oracle, 'a0'),
+      h.makeText(oracle, 'a1')
+    ], []);
+    const second = h.makeElement(oracle, 'b', [h.makeText(oracle, 'b0')], []);
+    const list = _dafny.Seq.of(first, h.makeText(oracle, 'z'), second);
+    const at0 = I.ChildIndexList(list, ds('0'));
+    assert.strictEqual(at0.length, 2);
+    assert.strictEqual(h.dafnyStr(at0[0].value), 'a0');
+    assert.strictEqual(h.dafnyStr(at0[1].value), 'b0');
+    const at1 = I.ChildIndexList(list, ds('1'));
+    assert.strictEqual(at1.length, 1);
+    assert.strictEqual(h.dafnyStr(at1[0].value), 'a1');
+    assert.strictEqual(I.ChildIndexList(list, ds('2')).length, 0);
+  });
+});
+
+describe('§13.5.4.16 XMLList.normalize', () => {
+  it('merges adjacent text in the list and normalizes element items', () => {
+    const chapter = h.makeElement(oracle, 'chapter', [
+      h.makeText(oracle, ''),
+      h.makeText(oracle, 'e')
+    ], []);
+    const list = _dafny.Seq.of(
+      h.makeText(oracle, 'a'),
+      h.makeText(oracle, 'b'),
+      h.makeText(oracle, ''),
+      h.makeComment(oracle, 'c'),
+      h.makeText(oracle, 'd'),
+      chapter
+    );
+    const out = I.NormalizeList(list);
+    assert.strictEqual(out.length, 4);
+    assert.strictEqual(out[0].kind['$tag'], 2);
+    assert.strictEqual(h.dafnyStr(out[0].value), 'ab');
+    assert.strictEqual(out[1].kind['$tag'], 3);
+    assert.strictEqual(h.dafnyStr(out[2].value), 'd');
+    assert.strictEqual(out[3].children.length, 1);
+    assert.strictEqual(h.dafnyStr(out[3].children[0].value), 'e');
+  });
+
+  it('does not merge text across another kind, and drops text that stays empty', () => {
+    const split = I.NormalizeList(_dafny.Seq.of(
+      h.makeText(oracle, 'a'),
+      h.makeComment(oracle, 'c'),
+      h.makeText(oracle, 'b')
+    ));
+    assert.strictEqual(split.length, 3);
+    assert.strictEqual(h.dafnyStr(split[0].value), 'a');
+    assert.strictEqual(h.dafnyStr(split[2].value), 'b');
+
+    const empty = I.NormalizeList(_dafny.Seq.of(
+      h.makeText(oracle, ''),
+      h.makeText(oracle, '')
+    ));
+    assert.strictEqual(empty.length, 0);
+
+    const kept = I.NormalizeList(_dafny.Seq.of(
+      h.makeText(oracle, ''),
+      h.makeText(oracle, 'a'),
+      h.makePI(oracle, 't', 'd')
+    ));
+    assert.strictEqual(kept.length, 2);
+    assert.strictEqual(h.dafnyStr(kept[0].value), 'a');
+    assert.strictEqual(kept[1].kind['$tag'], 4);
   });
 });

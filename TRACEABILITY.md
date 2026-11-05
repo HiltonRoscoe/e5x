@@ -383,7 +383,7 @@ lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
 
 ### Names.dfy
 `NamespacePrototypeToString`, `QNamesEqual`, `NamespacesEqual`, `NamespaceZero`,
-`NamespaceCopy`, `NamespaceFromUriString`, `NamespaceTwo`,
+`NamespaceCopy`, `NamespaceFromUriString`, `NamespaceFromQName`, `NamespaceTwo`,
 `IsXmlName`, `IsXmlNameQName`, `ToAttributeName`, `AddNamespace`,
 `NamespacePrefixRejected`, `QNameCopy`, `QNameConstruct`, `GetNamespace`,
 `AddInScopeNamespace`, `InScopeNamespacesMethod`, `NamespaceQueryOmitted`,
@@ -403,7 +403,12 @@ lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
 `ListEquals`, `Contains`, `ListContains`, `DefaultValue`, `ResolveValue`, `PropertyIsEnumerable`,
 `HasOwnPropertyInstance`, `Normalize`, `ToStringList`, `ToStringListSimple`, `ToStringListXml`,
 `DefaultValueList`, `DeepCopyList`, `CopyList`, `XmlAddition`, `TypeofE4X`, `HasInstance`,
-`ListAttribute`, `HasOwnPropertyList`, `PropertyIsEnumerableList`
+`ListAttribute`, `HasOwnPropertyList`, `PropertyIsEnumerableList`,
+`ChildIndex`, `ChildIndexList`, `NormalizeList`, `WellFormedListSkipTwo`, `MergedTextWellFormed`
+
+### Convert.dfy
+`anyname`, `AttributeNameToString`, `ToXMLDispatch`, `ToXMLListDispatch`,
+`ToAttributeNameDispatch`, `ToXMLNameString`, `ToXMLName`
 
 `scripts/traceability-check.mjs` rewrites `traceability-matrix.json` (gitignored) from the JSDoc tags on each run. That file is the machine-readable inventory. The names above are the Dafny declarations those tags may cite.
 

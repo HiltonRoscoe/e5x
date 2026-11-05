@@ -100,6 +100,29 @@ module E4XInternal {
     }
   }
 
+  lemma WellFormedListSkipTwo(list: XMLList)
+    requires WellFormedList(list) && |list| >= 2
+    ensures WellFormedList(list[2..])
+    ensures list[2..] == list[1..][1..]
+  {
+    WellFormedListDrop(list);
+    WellFormedListDrop(list[1..]);
+  }
+
+  lemma MergedTextWellFormed(a: XMLNode, b: XMLNode)
+    requires WellFormed(a) && WellFormed(b)
+    requires a.kind == Text && b.kind == Text
+    ensures WellFormed(a.(value := a.value + b.value))
+    ensures (a.(value := a.value + b.value)).kind == Text
+    ensures (a.(value := a.value + b.value)).value == a.value + b.value
+  {
+    var merged := a.(value := a.value + b.value);
+    assert a.name.None? && a.children == [] && a.attributes == [] && a.inScopeNamespaces == [];
+    assert merged.name == a.name && merged.children == a.children;
+    assert merged.attributes == a.attributes && merged.inScopeNamespaces == a.inScopeNamespaces;
+    assert merged.kind == Text;
+  }
+
   function ToStringListSimple(list: XMLList): string
     requires WellFormedList(list)
     decreases |list|
@@ -484,6 +507,57 @@ module E4XInternal {
   }
 
   // -------------------------------------------------------------------------
+  // §13.4.4.6 XML.prototype.child(propertyName), numeric branch
+  //
+  // Step 1 applies when ToString(ToUint32(propertyName)) == propertyName.
+  // The argument is already a canonical digit string: IsNonNegativeIntString.
+  // Any other spelling is step 2, which calls ToXMLName. That step is not
+  // defined here.
+  //
+  // 1.a children = [[Get]](x, "*"). 1.b [[Get]](children, propertyName).
+  // NumericKey on x itself is not this step: NumericKey(0) on an XML value
+  // returns [x]. An out-of-range list [[Get]] returns [], which is the
+  // empty XMLList step 1.c builds when the indexed get is undefined.
+  // -------------------------------------------------------------------------
+  function ChildIndex(x: XMLNode, propertyName: string): XMLList
+    requires WellFormed(x)
+    requires IsNonNegativeIntString(propertyName)
+    ensures WellFormedList(ChildIndex(x, propertyName))
+    ensures |ChildIndex(x, propertyName)| <= 1
+    ensures ChildIndex(x, propertyName) ==
+      E4XListPrototype.Get(Get(x, ChildQuery("*", None)), NumericKey(ParseNat(propertyName)))
+  {
+    var children := Get(x, ChildQuery("*", None));
+    E4XListPrototype.Get(children, NumericKey(ParseNat(propertyName)))
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.5.4.4 XMLList.prototype.child(propertyName), numeric branch
+  //
+  // Each item is XML.child on the same canonical digit string. [[Append]]
+  // runs only when that result is non-empty. m.[[TargetObject]] = list is
+  // not stored. Step 2 of XML.child is not reached: propertyName already
+  // passed the numeric test.
+  // -------------------------------------------------------------------------
+  function ChildIndexList(list: XMLList, propertyName: string): XMLList
+    requires WellFormedList(list)
+    requires IsNonNegativeIntString(propertyName)
+    ensures WellFormedList(ChildIndexList(list, propertyName))
+    ensures |ChildIndexList(list, propertyName)| <= |list|
+    decreases |list|
+  {
+    if |list| == 0 then []
+    else
+      WellFormedListDrop(list);
+      var r := ChildIndex(list[0], propertyName);
+      var rest := ChildIndexList(list[1..], propertyName);
+      if |r| == 0 then rest
+      else
+        ConcatWellFormed(r, rest);
+        r + rest
+  }
+
+  // -------------------------------------------------------------------------
   // §9.1.1.9 [[Equals]](V)
   // Step 7 reads V.[[Value]] (the printed y[[Value]] names no parameter).
   // Step 8 is existence of a matching attribute, together with step 5's
@@ -692,6 +766,60 @@ module E4XInternal {
       NormalizeChildren(cs[1..])
     else
       [cs[0]] + NormalizeChildren(cs[1..])
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.5.4.16 XMLList.prototype.normalize()
+  //
+  // The spec mutates list and returns it. The result here is a new list.
+  // An element is replaced by Normalize of that item, then the walk advances.
+  // Adjacent text items of the list itself are concatenated and the later
+  // item is dropped. Empty text is dropped and the walk does not advance.
+  // Any other kind is kept. This is the list walk, not a map of Normalize
+  // over the items: a non-element Normalize returns the item unchanged, so
+  // adjacent text of the list would stay split.
+  // -------------------------------------------------------------------------
+  function NormalizeList(list: XMLList): XMLList
+    requires WellFormedList(list)
+    ensures WellFormedList(NormalizeList(list))
+    ensures |NormalizeList(list)| <= |list|
+    decreases |list|
+  {
+    if |list| == 0 then []
+    else if list[0].kind == Element then
+      var item := Normalize(list[0]);
+      WellFormedListDrop(list);
+      var rest := NormalizeList(list[1..]);
+      assert WellFormedList([item]);
+      ConcatWellFormed([item], rest);
+      [item] + rest
+    else if list[0].kind == Text then
+      if |list| > 1 && list[1].kind == Text then
+        MergedTextWellFormed(list[0], list[1]);
+        var merged := list[0].(value := list[0].value + list[1].value);
+        WellFormedListSkipTwo(list);
+        assert WellFormedList([merged]);
+        ConcatWellFormed([merged], list[2..]);
+        var shorter := [merged] + list[2..];
+        assert |shorter| == |list| - 1;
+        NormalizeList(shorter)
+      else if |list[0].value| == 0 then
+        if |list| == 1 then []
+        else
+          WellFormedListDrop(list);
+          NormalizeList(list[1..])
+      else
+        WellFormedListDrop(list);
+        var rest := NormalizeList(list[1..]);
+        assert WellFormedList([list[0]]);
+        ConcatWellFormed([list[0]], rest);
+        [list[0]] + rest
+    else
+      WellFormedListDrop(list);
+      var rest := NormalizeList(list[1..]);
+      assert WellFormedList([list[0]]);
+      ConcatWellFormed([list[0]], rest);
+      [list[0]] + rest
   }
 
 }

@@ -1,0 +1,202 @@
+'use strict';
+
+/**
+ * ECMA-357 2nd Edition §9.4 and the in-scope rows of §10.1, §10.3, §10.4, §10.5, and §10.6.
+ *
+ * @proof dafny/Convert.dfy#anyname
+ * @proof dafny/Convert.dfy#AttributeNameToString
+ * @proof dafny/Convert.dfy#ToXMLDispatch
+ * @proof dafny/Convert.dfy#ToXMLListDispatch
+ * @proof dafny/Convert.dfy#ToAttributeNameDispatch
+ * @proof dafny/Convert.dfy#ToXMLName
+ * @proof dafny/Convert.dfy#ToXMLNameString
+ */
+
+const { assert } = require('chai');
+const oracle = require('../e4x-core.js');
+const h = require('./helpers');
+
+const { _dafny, E4XTypes, E4XConvert } = oracle;
+const C = E4XConvert.__default;
+const N = E4XConvert.NameInput;
+const Tx = E4XConvert.ToXmlArg;
+const Tl = E4XConvert.ToXmlListArg;
+const ds = s => _dafny.Seq.UnicodeFromString(s);
+const none = () => E4XTypes.Option.create_None();
+const some = v => E4XTypes.Option.create_Some(v);
+
+function qname(uri, local) {
+  const u = uri === null ? none() : some(ds(uri));
+  return E4XTypes.QName.create_QName(u, ds(local));
+}
+
+function qUri(q) { return h.dafnyStringOption(q.uri); }
+function qLocal(q) { return h.dafnyStr(q.localName); }
+
+describe('§9.4 AnyName and §10.1 AttributeName ToString', () => {
+  it('has one anyname value, and AttributeName toString prefixes the QName spelling', () => {
+    assert.strictEqual(C.anyname().is_AnyName, true);
+    const star = qname(null, '*');
+    const empty = qname('', 'id');
+    const named = qname('http://e', 'id');
+    assert.strictEqual(h.dafnyStr(C.AttributeNameToString(star)), '@*::*');
+    assert.strictEqual(h.dafnyStr(C.AttributeNameToString(empty)), '@id');
+    assert.strictEqual(h.dafnyStr(C.AttributeNameToString(named)), '@http://e::id');
+  });
+});
+
+describe('§10.3 ToXML', () => {
+  const node = () => h.makeText(oracle, 'z');
+
+  it('returns an XML value and a one-item list, and throws for the other in-scope rows', () => {
+    const text = node();
+    const xml = C.ToXMLDispatch(Tx.create_ToXmlNode(text));
+    assert.strictEqual(xml.is_ToXmlValue, true);
+    assert.strictEqual(h.dafnyStr(xml.node.value), 'z');
+
+    const one = C.ToXMLDispatch(Tx.create_ToXmlItems(_dafny.Seq.of(text)));
+    assert.strictEqual(one.is_ToXmlValue, true);
+    assert.strictEqual(h.dafnyStr(one.node.value), 'z');
+
+    assert.strictEqual(C.ToXMLDispatch(Tx.create_ToXmlItems(_dafny.Seq.of())).is_ToXmlTypeError, true);
+    assert.strictEqual(
+      C.ToXMLDispatch(Tx.create_ToXmlItems(_dafny.Seq.of(text, h.makeText(oracle, 'y')))).is_ToXmlTypeError,
+      true
+    );
+    assert.strictEqual(C.ToXMLDispatch(Tx.create_ToXmlUndefined()).is_ToXmlTypeError, true);
+    assert.strictEqual(C.ToXMLDispatch(Tx.create_ToXmlNull()).is_ToXmlTypeError, true);
+    assert.strictEqual(C.ToXMLDispatch(Tx.create_ToXmlOtherObject()).is_ToXmlTypeError, true);
+  });
+});
+
+describe('§10.4 ToXMLList', () => {
+  it('wraps XML in a one-item list, returns an XMLList, and throws otherwise', () => {
+    const text = h.makeText(oracle, 'z');
+    const wrapped = C.ToXMLListDispatch(Tl.create_ToXmlListXml(text));
+    assert.strictEqual(wrapped.is_ToXmlListValue, true);
+    assert.strictEqual(wrapped.items.length, 1);
+    assert.strictEqual(h.dafnyStr(wrapped.items[0].value), 'z');
+
+    const list = _dafny.Seq.of(text, h.makeComment(oracle, 'c'));
+    const same = C.ToXMLListDispatch(Tl.create_ToXmlListItems(list));
+    assert.strictEqual(same.is_ToXmlListValue, true);
+    assert.strictEqual(same.items.length, 2);
+    assert.strictEqual(h.dafnyStr(same.items[1].value), 'c');
+
+    assert.strictEqual(C.ToXMLListDispatch(Tl.create_ToXmlListUndefined()).is_ToXmlListTypeError, true);
+    assert.strictEqual(C.ToXMLListDispatch(Tl.create_ToXmlListNull()).is_ToXmlListTypeError, true);
+    assert.strictEqual(C.ToXMLListDispatch(Tl.create_ToXmlListOtherObject()).is_ToXmlListTypeError, true);
+  });
+});
+
+describe('§10.5 ToAttributeName', () => {
+  it('throws, copies a QName, and sends AnyName, XML, and XMLList through §10.5.1', () => {
+    assert.strictEqual(C.ToAttributeNameDispatch(N.create_UndefinedName()).is_AttrTypeError, true);
+    assert.strictEqual(C.ToAttributeNameDispatch(N.create_NullName()).is_AttrTypeError, true);
+    assert.strictEqual(C.ToAttributeNameDispatch(N.create_BooleanName()).is_AttrTypeError, true);
+    assert.strictEqual(C.ToAttributeNameDispatch(N.create_NumberName()).is_AttrTypeError, true);
+
+    const kept = C.ToAttributeNameDispatch(N.create_QNameName(qname('http://e', 'id')));
+    assert.strictEqual(kept.is_AttrValue, true);
+    assert.strictEqual(qUri(kept.name), 'http://e');
+    assert.strictEqual(qLocal(kept.name), 'id');
+
+    const attr = C.ToAttributeNameDispatch(N.create_AttributeNameValue(qname('', 'id')));
+    assert.strictEqual(qUri(attr.name), '');
+    assert.strictEqual(qLocal(attr.name), 'id');
+
+    const star = C.ToAttributeNameDispatch(C.anyname());
+    assert.strictEqual(qUri(star.name), '');
+    assert.strictEqual(qLocal(star.name), '*');
+
+    const fromXml = C.ToAttributeNameDispatch(N.create_XmlName(h.makeText(oracle, 'id')));
+    assert.strictEqual(qUri(fromXml.name), '');
+    assert.strictEqual(qLocal(fromXml.name), 'id');
+
+    const fromList = C.ToAttributeNameDispatch(
+      N.create_ListName(_dafny.Seq.of(h.makeText(oracle, '@'), h.makeText(oracle, 'id')))
+    );
+    assert.strictEqual(qLocal(fromList.name), '@id');
+    assert.strictEqual(qUri(fromList.name), '');
+  });
+});
+
+describe('§10.6 ToXMLName', () => {
+  function fromString(s) {
+    return C.ToXMLName(N.create_StringName(ds(s)));
+  }
+
+  it('throws on a canonical index, keeps *, and builds an attribute after @', () => {
+    assert.strictEqual(fromString('0').is_XmlNameTypeError, true);
+    assert.strictEqual(fromString('1').is_XmlNameTypeError, true);
+    assert.strictEqual(C.ToXMLName(N.create_UndefinedName()).is_XmlNameTypeError, true);
+    assert.strictEqual(C.ToXMLName(N.create_NullName()).is_XmlNameTypeError, true);
+    assert.strictEqual(C.ToXMLName(N.create_BooleanName()).is_XmlNameTypeError, true);
+    assert.strictEqual(C.ToXMLName(N.create_NumberName()).is_XmlNameTypeError, true);
+
+    const star = fromString('*');
+    assert.strictEqual(star.is_XmlNameQName, true);
+    assert.strictEqual(qUri(star.q), null);
+    assert.strictEqual(qLocal(star.q), '*');
+
+    const any = C.ToXMLName(C.anyname());
+    assert.strictEqual(any.is_XmlNameQName, true);
+    assert.strictEqual(qUri(any.q), null);
+    assert.strictEqual(qLocal(any.q), '*');
+
+    const at = fromString('@id');
+    assert.strictEqual(at.is_XmlNameAttribute, true);
+    assert.strictEqual(qUri(at.name), '');
+    assert.strictEqual(qLocal(at.name), 'id');
+
+    const atIndex = fromString('@1');
+    assert.strictEqual(atIndex.is_XmlNameAttribute, true);
+    assert.strictEqual(qLocal(atIndex.name), '1');
+    assert.strictEqual(qUri(atIndex.name), '');
+  });
+
+  it('leaves a non-canonical string as residue and does not build a QName', () => {
+    assert.strictEqual(fromString('foo').is_XmlNameResidue, true);
+    assert.strictEqual(fromString('00').is_XmlNameResidue, true);
+    assert.strictEqual(fromString('').is_XmlNameResidue, true);
+    assert.strictEqual(fromString('1.0').is_XmlNameResidue, true);
+  });
+
+  it('converts XML and XMLList by ToString, and returns a QName or AttributeName unchanged', () => {
+    const star = C.ToXMLName(N.create_XmlName(h.makeText(oracle, '*')));
+    assert.strictEqual(star.is_XmlNameQName, true);
+    assert.strictEqual(qLocal(star.q), '*');
+    assert.strictEqual(qUri(star.q), null);
+
+    const indexed = C.ToXMLName(N.create_XmlName(h.makeText(oracle, '0')));
+    assert.strictEqual(indexed.is_XmlNameTypeError, true);
+
+    const named = C.ToXMLName(N.create_XmlName(
+      h.makeElement(oracle, 'p', [h.makeText(oracle, '@id')], [])
+    ));
+    assert.strictEqual(named.is_XmlNameAttribute, true);
+    assert.strictEqual(qLocal(named.name), 'id');
+
+    const markup = C.ToXMLName(N.create_XmlName(
+      h.makeElement(oracle, 'p', [h.makeElement(oracle, 'c', [], [])], [])
+    ));
+    assert.strictEqual(markup.is_XmlNameResidue, true);
+
+    const listStar = C.ToXMLName(N.create_ListName(_dafny.Seq.of(h.makeText(oracle, '*'))));
+    assert.strictEqual(listStar.is_XmlNameQName, true);
+    const listJoin = C.ToXMLName(N.create_ListName(_dafny.Seq.of(
+      h.makeText(oracle, 'a'), h.makeText(oracle, 'b')
+    )));
+    assert.strictEqual(listJoin.is_XmlNameResidue, true);
+
+    const q = C.ToXMLName(N.create_QNameName(qname('http://e', 'id')));
+    assert.strictEqual(q.is_XmlNameQName, true);
+    assert.strictEqual(qUri(q.q), 'http://e');
+    assert.strictEqual(qLocal(q.q), 'id');
+
+    const attr = C.ToXMLName(N.create_AttributeNameValue(qname(null, 'id')));
+    assert.strictEqual(attr.is_XmlNameAttribute, true);
+    assert.strictEqual(qUri(attr.name), null);
+    assert.strictEqual(qLocal(attr.name), 'id');
+  });
+});

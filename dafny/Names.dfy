@@ -5,10 +5,11 @@
 //
 // Not in this module:
 //
-//   §13.2.2 step 3.b (one Namespace argument that is a QName whose uri
-//   is not null) assigns n.uri and does not assign n.prefix. The NOTE
-//   allows copying QName.[[Prefix]]. QName has no [[Prefix]] field, so
-//   that step is not defined here.
+//   §13.2.2 step 3.b is NamespaceFromQName. The argument is a QName whose
+//   uri is not null. The step assigns n.uri and does not assign n.prefix.
+//   The NOTE that copies QName.[[Prefix]] is not applied, so the prefix
+//   stays undefined. A null uri is step 3.c, which calls ToString. That
+//   step is not defined here.
 //
 //   §13.2.2 steps 4.e–4.f are NamespaceTwo. isXMLName on a string is
 //   NCName of that string (§13.1.2.1). A prefix that fails it becomes
@@ -63,6 +64,8 @@ module E4XNames {
   // copies the fields. §13.2.1 step 1, the function-call form, returns the
   // same object instead. These values have no identity, so both are this copy.
   // NamespaceFromUriString is step 3.c. The string is already ToString(uriValue).
+  // NamespaceFromQName is step 3.b. The QName uri is not null. Prefix stays
+  // undefined. The prefix-preserving NOTE is not applied.
   // NamespaceTwo is steps 4.c–4.f. The prefix string is already ToString.
   // NamespacePrefixRejected is the TypeError in step 4.c.ii.
   // -------------------------------------------------------------------------
@@ -85,6 +88,17 @@ module E4XNames {
   {
     if s == "" then Namespace("", Some(""))
     else Namespace(s, None)
+  }
+
+  // §13.2.2 step 3.b. uriValue is a QName and uriValue.uri is not null.
+  // Step 3.b.i assigns n.uri. It does not assign n.prefix, so the prefix
+  // created in step 1 stays undefined. Some("") is a uri, not a null uri.
+  function NamespaceFromQName(q: QName): Namespace
+    requires q.uri.Some?
+    ensures NamespaceFromQName(q) == Namespace(q.uri.value, None)
+    ensures NamespaceFromQName(q).prefix.None?
+  {
+    Namespace(q.uri.value, None)
   }
 
   predicate NamespacePrefixRejected(prefix: Option<string>, uri: string) {

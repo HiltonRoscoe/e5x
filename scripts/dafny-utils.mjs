@@ -31,6 +31,7 @@ export const dafnyFilesForVerify = [
   path.join(repoRoot, 'dafny', 'Serialise.dfy'),
   path.join(repoRoot, 'dafny', 'Construct.dfy'),
   path.join(repoRoot, 'dafny', 'Internal.dfy'),
+  path.join(repoRoot, 'dafny', 'Convert.dfy'),
   path.join(repoRoot, 'dafny', 'Lemmas.dfy'),
   path.join(repoRoot, 'dafny', 'ListLemmas.dfy'),
   path.join(repoRoot, 'dafny', 'Xdm.dfy'),
@@ -54,7 +55,8 @@ export const dafnyFilesForBuild = {
     path.join(repoRoot, 'dafny', 'E4XListPrototype.dfy'),
     path.join(repoRoot, 'dafny', 'Serialise.dfy'),
     path.join(repoRoot, 'dafny', 'Construct.dfy'),
-    path.join(repoRoot, 'dafny', 'Internal.dfy')
+    path.join(repoRoot, 'dafny', 'Internal.dfy'),
+    path.join(repoRoot, 'dafny', 'Convert.dfy')
   ],
   mutations: [
     path.join(repoRoot, 'dafny', 'E4xMutations.dfy')

@@ -6,7 +6,7 @@
  *
 * Oracle 1 — oracle/e4x-core.js
  *   Source: Types + Core + Prototype + E4XListPrototype + Serialise
- *   Exports: { _dafny, E4XTypes, E4XSettings, E4XInfoset, E4XXmlNames, E4XXmlParse, E4XToXml, E4XNames, E4XCore, E4XPrototype, E4XListPrototype, E4XSerialise, E4XConstruct, E4XInternal }
+ *   Exports: { _dafny, E4XTypes, E4XSettings, E4XInfoset, E4XXmlNames, E4XXmlParse, E4XToXml, E4XNames, E4XCore, E4XPrototype, E4XListPrototype, E4XSerialise, E4XConstruct, E4XInternal, E4XConvert }
  *   Used by: nodeKind, children, elements, text, Get, HasProperty, list, serialise tests
  *
  * Oracle 2 — oracle/node-model.js
@@ -58,7 +58,7 @@ process.stdout.write(
     `if (typeof module !== 'undefined') {\n` +
     `  module.exports = {\n` +
     `    _dafny, E4XTypes, E4XSettings, E4XInfoset, E4XXmlNames, E4XXmlParse, E4XToXml, E4XNames, E4XCore, E4XPrototype,\n` +
-    `    E4XListPrototype, E4XSerialise, E4XConstruct, E4XInternal\n` +
+    `    E4XListPrototype, E4XSerialise, E4XConstruct, E4XInternal, E4XConvert\n` +
     `  };\n` +
     `}\n`
   );
