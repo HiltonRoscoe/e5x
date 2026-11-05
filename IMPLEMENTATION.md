@@ -1,7 +1,9 @@
 # Implementation Status
 
 Working project name: **E5X** (E4X with modern DX and XQuery annex).
-Branch: `phase1/compat-policy` · Last updated: 2026-07-12
+Last updated: 2026-11-05
+
+The overview is the current status. Older phase notes further down describe the original roadmap and are superseded where they disagree with this table.
 
 ---
 
@@ -10,13 +12,81 @@ Branch: `phase1/compat-policy` · Last updated: 2026-07-12
 | Layer | What | Status |
 |---|---|---|
 | Reference policy | Normative reference versions + data model choice | ✅ Done |
-| Dafny — read-only E4X | Immutable tree, `[[Get]]`, `[[HasProperty]]`, 13 `XML.prototype` methods, 15 lemmas | ✅ 71 checks |
-| Dafny — XDM reference model | Types, `WellFormed` (8 sub-predicates), accessors, 8 helper lemmas | ✅ 32 checks |
-| Dafny — E4X mutations | `AddNamespaceBinding`/`DeleteChild` fully proved; `InsertChild`/`ReplaceChild` WellFormed_NoDepth proved | ✅ 29 checks |
-| Babel plugin | E4X literal → `simple4x` runtime transformation | ✅ v1.2.2 (existing) |
-| Runtime (`simple4x` integration) | Full E4X runtime surface | 🔲 Not started |
-| Query backend (FontoXPath) | XPath 3.1 / XQuery 3.1 integration | 🔲 Not started |
-| E5X query syntax | `query from … where … return` / `xquery\`…\`` tagged template | 🔲 Not started |
+| Dafny — read-only E4X | Immutable tree, `[[Get]]`, `[[HasProperty]]`, prototype methods, XMLList aggregation, `ToXMLString`, `ToString`, `QNameToString`, `CreateElement` / `CreateList` | ✅ Verified with the `dafny:verify` gate |
+| Dafny — further internal methods | `[[DeepCopy]]`, `[[Descendants]]`, `[[Equals]]`, `[[DeleteByIndex]]`, `[[Append]]` item update, `[[ResolveValue]]` on XML, `[[DefaultValue]]`, `normalize` | ✅ `dafny/Internal.dfy`. See the clause table below |
+| Dafny — names, namespaces, settings | Spec escapes, settings record, Namespace and QName constructors for the cases whose callees exist, `[[GetNamespace]]`, `[[AddInScopeNamespace]]`, `removeNamespace`, `setLocalName`, `setNamespace`, §10.2 `ToXMLString`, §10.3.1 / §10.4.1 string rows | ✅ `dafny/Serialise.dfy`, `dafny/Settings.dfy`, `dafny/Names.dfy`, `dafny/ToXml.dfy`. The non-string rows of §10.3 and §10.4, and the rest of §13, are still open |
+| Dafny — XDM reference model | Types, `WellFormed`, accessors, `DepthBound` | ✅ Proved, including `DepthBound` |
+| Dafny — E4X mutations | `AddNamespaceBinding` and `DeleteChild` proved. `InsertChild` / `ReplaceChild` prove `WellFormed_NoDepth`. `Acyclic(store')` is still `assume {:axiom}` | ✅ Gate passes. Two axioms remain |
+| Babel plugin | E4X literal → `createElement` / `createList` from `@e5x/runtime` | ✅ |
+| Runtime | DOM refinement of the proved surface in `packages/runtime` | ✅ Read path, serialisation, namespace bindings, child-list mutations, constructors, read-only property trap |
+| Query backend (FontoXPath) | XPath 3.1 / XQuery 3.1 integration | 🔲 Not started. No Dafny proof |
+| E5X query syntax | `query from … where … return` / `xquery` tagged template | 🔲 Not started. No Dafny proof |
+
+---
+
+## ECMA-357 2nd Edition clause coverage
+
+Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are scope, conformance, references, definitions, motivation, principles, and notation. They have no algorithm to formalise.
+
+`dafny/Internal.dfy` adds the internal methods the immutable `XMLNode` tree can express. `[[Parent]]` is not a field, so a clause that reads or writes `[[Parent]]` is not in that module.
+
+| Clause | Algorithm | Where |
+|---|---|---|
+| §9.1.1.1 `[[Get]]`, §9.1.1.6 `[[HasProperty]]` | Read path | `Core.dfy` |
+| §9.1.1.4 `[[DeleteByIndex]]` | Drop child `i` and shift | `Internal.dfy` |
+| §9.1.1.5 `[[DefaultValue]]` | `ToString` | `Internal.dfy` |
+| §9.1.1.7 `[[DeepCopy]]`, §13.4.4.11 `copy` | Rebuild the tree | `Internal.dfy` |
+| §9.1.1.8 `[[Descendants]]`, §9.2.1.8, §13.4.4.12 | Descendant query | `Internal.dfy` |
+| §9.1.1.9 `[[Equals]]`, §11.5.1 step 3.a for two XML values | Content equality, with the simple-content string shortcut | `Internal.dfy` |
+| §9.1.1.10 `[[ResolveValue]]` on XML | Return this object | `Internal.dfy` |
+| §9.2.1.6 `[[Append]]` | Item-sequence update | `Internal.dfy` |
+| §9.2.1.9 `[[Equals]]` | `undefined`, XMLList, or one XML | `Internal.dfy` |
+| §13.4.4.14 `hasOwnProperty`, §13.4.4.30 `propertyIsEnumerable` | Instance cases | `Internal.dfy` |
+| §13.4.4.26 `normalize` | Merge adjacent text and drop empty text | `Internal.dfy`. The spec mutates `x`. The result is the updated tree. |
+| §9.1.1.13 `[[AddInScopeNamespace]]` | Prefix list update | `Names.dfy`. `QName` has no `[[Prefix]]`, so steps 2.f and 2.g do not rewrite names. |
+| §10.2.1.1 `EscapeElementValue`, §10.2.1.2 `EscapeAttributeValue` | Character escapes | `Serialise.dfy`. The subset `ToXMLString` calls `EscapeText` and `EscapeAttr`. `ToXMLStringSpec` calls the two spec functions. |
+| §13.2.2 Namespace constructor, §13.2.4.2 `toString` | No-arg, copy, uri string, and the two-arg branches that do not call `isXMLName` | `Names.dfy`. Step 3.b does not assign `prefix`. Steps 4.e–4.f need `isXMLName`. |
+| §13.3.2 QName constructor, §13.3.4.2 `toString` | Copy, `"*"`, null namespace, Namespace argument, and the `*::` / `uri::` spelling | `Names.dfy` and `QNamePrototypeToString`. An omitted namespace for any other local name needs `GetDefaultNamespace` (§12.1.1). `QNameToString` remains the brace encoding used by the runtime. |
+| §13.3.5.4 `[[GetNamespace]]` | Earliest matching uri, otherwise `new Namespace(uri)` | `Names.dfy` |
+| §11.5.1 step 3.c | Namespace equality is uri equality | `Names.dfy` |
+| §13.4.3.2–§13.4.3.9 settings | The five constructor properties | `Settings.dfy`. `prettyIndent` is an `int`. Non-integer ECMA-262 Numbers are outside the record. |
+| §13.4.4.31 `removeNamespace`, §13.4.4.34 `setLocalName`, §13.4.4.36 `setNamespace` | In-scope edit and name update | `Names.dfy`. Step 8.a is printed with `=` in both editions and is read as a comparison. An attribute `setNamespace` stops after the name update because `[[Parent]]` is absent. |
+| §9.1.1.2 `[[Put]]`, §9.1.1.3 `[[Delete]]`, §9.1.1.11 `[[Insert]]`, §9.1.1.12 `[[Replace]]` | Mutation, including the ancestor check | Not this datatype. `E4xMutations.dfy` proves a narrower child-list update. `[[Put]]` is not that algorithm. |
+| §9.2.1.2 `[[Put]]`, §9.2.1.3 `[[Delete]]`, §9.2.1.10 `[[ResolveValue]]` on an empty list | Needs `[[TargetObject]]`, `[[TargetProperty]]`, and `[[Parent]]` | Not started |
+| §10.2 `ToXMLString` | XML and XMLList encoding, ancestor namespaces, indent, `prettyPrinting`, `prettyIndent` | `Serialise.dfy` `ToXMLStringSpec` and `ToXMLStringList`. §10.2.2 passes `AncestorNamespaces` and leaves indent at 0. The subset `ToXMLString` is unchanged. |
+| §10.3 `ToXML`, §10.4 `ToXMLList` | String to XML | `ToXml.dfy` `ToXMLFromString` and `ToXMLListFromString`. `XmlParse.dfy` parses the parent element. `Infoset.dfy` `MapInfoItemToXML`. `GetDefaultNamespace` is the `defaultNamespace` argument. Boolean, Number, Object, XML, and XMLList rows are not in this module. |
+| §10.5 `ToAttributeName`, §10.6 `ToXMLName`, §13.1.2.1 `isXMLName` | Name conversion. `isXMLName` calls the `NCName` production. §10.6.1 step 1 calls ECMA-262 `ToUint32` | `ParsePropertyKey` is only the unqualified string subset. `Char`, `Name`, and `NCName` are in `XmlNames.dfy`, transcribed from `references/Extensible Markup Language (XML) 1.0 (Fifth Edition).xml` and `references/xml-names-10-3e.xml`. `isXMLName` itself is not implemented. |
+| §12.1.1 `GetDefaultNamespace`, §13.4.4.35 `setName` | Scope chain, and `setName`'s call to `new QName(name)` | Not started |
+| §11 except §11.5.1 steps 3.a and 3.c, §12, §13.4.4 methods that call `[[Put]]` / `[[Insert]]` | Expression and statement algorithms | Not started |
+| §8 lexical grammar | XML initialiser grammar | Not started |
+
+Printed defects recorded in `Internal.dfy`:
+
+- §9.1.1.9 step 7 writes `y[[Value]]`. The parameter is `V`. The model reads `V.[[Value]]`.
+- §9.1.1.8 step 4.a reads `n.localName`. §9.3.1 gives `AttributeName` only `[[Name]]`. Step 4.a runs for a QName.
+- §9.2.1.6 step 3.f is blank. The 1st edition (`references/ECMA-357.pdf`, June 2004) §9.2.1.6 step 4 stores an XML value. `AppendXml` follows that item update. The 2nd edition remains the normative edition for every step it actually states.
+- §9.2.1.9 step 2.b says `for i = 0 to [[Length]]`. §7.1.3 includes the end index. That property is missing, `[[Get]]` yields `undefined`, and §11.5.1 step 3.d makes `undefined == undefined`. The model compares `0 .. Length-1`.
+
+Printed defects recorded in `Serialise.dfy` for §10.2.1. Both editions print the indent loops the same way (`references/ECMA-357.pdf`, June 2004, the closing-indent loop).
+
+- Step 11 stores every name's namespace in one variable. Steps 13 and 25 read it beside `x.[[Name]].localName`. The model writes `[[GetNamespace]]` of `x.[[Name]]`.
+- Step 15.b names the attribute `an` and then reads `a.[[Name]]`. The model reads `an.[[Name]]`. Step 15.b.iii.1 writes `namespace.prefix` after step 15.b.ii has set `ans.prefix`. The model writes `ans.prefix`.
+- Step 15.b.i passes `AncestorNamespaces`. A prefix invented while iterating `attrAndNamespaces` stays out of that collection. Step 15 computed the collection before the loop (§7.1.3).
+- Step 20 writes `XML.PrettyIndent`. §13.4.3.6 names the property `prettyIndent`.
+- Step 3 indents with `for i = 0 to IndentLevel-1`. Step 23.b indents with `for i = 0 to IndentLevel`. §7.1.3 includes the end index, so the end tag receives `IndentLevel + 1` spaces.
+- §7.1.3 leaves set order implementation-dependent. Attributes are emitted in list order, then the namespace declarations from steps 10 and 11, in list order.
+- Step 11.b.i leaves the fresh prefix implementation-defined and prefers the empty string. The model uses `""` when it is free, then the first of `"n0"`, `"n1"`, … that is free.
+- "A LineTerminator" has no production in ECMA-357. The model uses U+000A, the `<LF>` character named in §8. XML whitespace is `<SP>`, `<TAB>`, `<CR>`, and `<LF>` (§8).
+
+Readings recorded for §10.3.1, §10.3.2.1, and §10.4.1:
+
+- The §10.3.1 note allows any mechanism with the same semantics. Text is one run per contiguous character sequence. `ignoreWhitespace` sees that whole run. Step 6.k.iii.3's per-character skip is not also applied.
+- `[[Parent]]` is not a field. Returned nodes are already parentless. `[[TargetObject]]` and `[[TargetProperty]]` are not fields of `seq<XMLNode>`.
+- Steps 5.c and 6.c may copy `[prefix]` onto the QName. `QName` has no `[[Prefix]]`, so those notes are not applied.
+- The Map-to note allows Let when the result is not a live foreign wrapper. The mapping builds a new `XMLNode`.
+- `[attributes]` and `[in-scope namespaces]` are sets. §7.1.3 leaves set order implementation-dependent. The parser stores source order, with the implicit `xml` binding first. Step 6.f omits prefix `xml`.
+- The fragment has no DTD. Only the five predefined entities are declared. A document type declaration fails the parse. Attribute values use the CDATA normalization in XML 1.0 §3.3.3. Line breaks are normalized by XML 1.0 §2.11 before parsing.
+- §10.4's Object row says to convert the string with §10.3.1 (it names XML, not XMLList). That row still calls ECMA-262 `ToString` and is not modeled.
 
 ---
 
@@ -46,7 +116,7 @@ All decisions are recorded in `DESIGN.md`. Summary:
 - **E4X `XML` type**: thin mutable wrapper over a DOM `Node`
 - **E4X `XMLList` type**: mutable sequence facade over `Node[]` + `TargetObject`/`TargetProperty`
 - **Schema typed values**: deferred; side table keyed on DOM node identity when needed
-- **`LocalNsBindings` vs `ComputedNsBindings`**: E4X §9.1.1.13 explicitly does not require namespace inheritance; `LocalNsBindings` (per-node stored) is E4X semantics, `ComputedNsBindings` (ancestor walk) is XDM/XPath semantics
+- **`LocalNsBindings` vs `ComputedNsBindings`**: E4X §9.1.1.13 explicitly does not require namespace inheritance; `LocalNsBindings` (per-node stored) is E4X semantics, `ComputedNsBindings` (ancestor walk) is XDM/XPath semantics. **Precedence:** for `[[InScopeNamespaces]]`, ECMA-357 §9.1.1.13 and `LocalNsBindings` win over XDM `dm:namespace-bindings`. The runtime stores the set in a `WeakMap` keyed by the element. It does not write `xmlns` attributes, because `AddNamespaceBinding` does not change `attrIds` or `ToXMLString`. `ComputedNsBindings` stays oracle-only.
 
 ---
 

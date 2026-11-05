@@ -21,8 +21,10 @@ module E4XTypes {
 
   // -------------------------------------------------------------------------
   // §13.2 — Namespace
-  // Stores the URI that uniquely identifies the namespace and an optional
-  // prefix string.  When prefix is None the implementation auto-generates one.
+  // prefix None is the undefined prefix (§13.2.5.1).
+  // prefix Some("") is a default namespace.
+  // §13.2 says ToXMLString generates a prefix when the stored prefix is
+  // undefined. Serialise.dfy does not generate prefixes.
   // -------------------------------------------------------------------------
   datatype Namespace = Namespace(uri: string, prefix: Option<string>)
 
@@ -36,6 +38,35 @@ module E4XTypes {
   //   uri = Some u → must match namespace URI u
   // -------------------------------------------------------------------------
   datatype QName = QName(uri: Option<string>, localName: string)
+
+  // Brace encoding used by the runtime QName.toString.
+  // This is not §13.3.4.2. QNamePrototypeToString is that clause.
+  // None omits the braces. Some(u) always includes them, even when u is empty.
+  // Empty string stays Some(""), so it is not collapsed into the null-URI case.
+  function QNameToString(q: QName): string
+    ensures q.uri.None? ==> QNameToString(q) == q.localName
+    ensures q.uri.Some? ==> QNameToString(q) == "{" + q.uri.value + "}" + q.localName
+  {
+    match q.uri
+    case None => q.localName
+    case Some(u) => "{" + u + "}" + q.localName
+  }
+
+  // §13.3.4.2 QName.prototype.toString (ECMA-357 2nd Ed., December 2005).
+  // Step 1 rejects a this value whose [[Class]] is not "QName". Every value
+  // here is a QName, so that guard is outside the function.
+  // null uri (None) yields "*::" + localName.
+  // The empty uri yields localName. Any other uri yields uri + "::" + localName.
+  function QNamePrototypeToString(q: QName): string
+    ensures q.uri.None? ==> QNamePrototypeToString(q) == "*::" + q.localName
+    ensures q.uri == Some("") ==> QNamePrototypeToString(q) == q.localName
+    ensures q.uri.Some? && q.uri.value != "" ==>
+      QNamePrototypeToString(q) == q.uri.value + "::" + q.localName
+  {
+    match q.uri
+    case None => "*::" + q.localName
+    case Some(u) => if u == "" then q.localName else u + "::" + q.localName
+  }
 
   // -------------------------------------------------------------------------
   // §9.1 — [[Class]] enumeration

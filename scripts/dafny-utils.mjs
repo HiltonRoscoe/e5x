@@ -19,10 +19,18 @@ export const repoRoot = path.resolve(__dirname, '..');
 // Group 5 — XDM reference model + E4X mutation layer
 export const dafnyFilesForVerify = [
   path.join(repoRoot, 'dafny', 'Types.dfy'),
+  path.join(repoRoot, 'dafny', 'Settings.dfy'),
+  path.join(repoRoot, 'dafny', 'Infoset.dfy'),
+  path.join(repoRoot, 'dafny', 'XmlNames.dfy'),
+  path.join(repoRoot, 'dafny', 'XmlParse.dfy'),
+  path.join(repoRoot, 'dafny', 'ToXml.dfy'),
+  path.join(repoRoot, 'dafny', 'Names.dfy'),
   path.join(repoRoot, 'dafny', 'Core.dfy'),
   path.join(repoRoot, 'dafny', 'Prototype.dfy'),
   path.join(repoRoot, 'dafny', 'E4XListPrototype.dfy'),
   path.join(repoRoot, 'dafny', 'Serialise.dfy'),
+  path.join(repoRoot, 'dafny', 'Construct.dfy'),
+  path.join(repoRoot, 'dafny', 'Internal.dfy'),
   path.join(repoRoot, 'dafny', 'Lemmas.dfy'),
   path.join(repoRoot, 'dafny', 'ListLemmas.dfy'),
   path.join(repoRoot, 'dafny', 'Xdm.dfy'),
@@ -35,10 +43,18 @@ export const dafnyFilesForVerify = [
 export const dafnyFilesForBuild = {
   prototype: [
     path.join(repoRoot, 'dafny', 'Types.dfy'),
+    path.join(repoRoot, 'dafny', 'Settings.dfy'),
+    path.join(repoRoot, 'dafny', 'Infoset.dfy'),
+    path.join(repoRoot, 'dafny', 'XmlNames.dfy'),
+    path.join(repoRoot, 'dafny', 'XmlParse.dfy'),
+    path.join(repoRoot, 'dafny', 'ToXml.dfy'),
+    path.join(repoRoot, 'dafny', 'Names.dfy'),
     path.join(repoRoot, 'dafny', 'Core.dfy'),
     path.join(repoRoot, 'dafny', 'Prototype.dfy'),
     path.join(repoRoot, 'dafny', 'E4XListPrototype.dfy'),
-    path.join(repoRoot, 'dafny', 'Serialise.dfy')
+    path.join(repoRoot, 'dafny', 'Serialise.dfy'),
+    path.join(repoRoot, 'dafny', 'Construct.dfy'),
+    path.join(repoRoot, 'dafny', 'Internal.dfy')
   ],
   mutations: [
     path.join(repoRoot, 'dafny', 'E4xMutations.dfy')

@@ -1,0 +1,331 @@
+'use strict';
+
+/**
+ * ECMA-357 2nd Edition name, namespace, settings, and normalize clauses.
+ *
+ * @proof dafny/Types.dfy#QNamePrototypeToString
+ * @proof dafny/Settings.dfy#DefaultSettings
+ * @proof dafny/Settings.dfy#SetSettings
+ * @proof dafny/Names.dfy#NamespaceFromUriString
+ * @proof dafny/Names.dfy#QNameConstruct
+ * @proof dafny/Names.dfy#GetNamespace
+ * @proof dafny/Names.dfy#AddInScopeNamespace
+ * @proof dafny/Names.dfy#RemoveNamespace
+ * @proof dafny/Names.dfy#SetLocalName
+ * @proof dafny/Names.dfy#SetNamespace
+ * @proof dafny/Internal.dfy#Normalize
+ */
+
+const { assert } = require('chai');
+const BigNumber = require('bignumber.js');
+const oracle = require('../e4x-core.js');
+const h = require('./helpers');
+
+const { _dafny, E4XTypes, E4XSettings, E4XNames, E4XInternal } = oracle;
+const T = E4XTypes.__default;
+const St = E4XSettings.__default;
+const N = E4XNames.__default;
+const I = E4XInternal.__default;
+const ds = s => _dafny.Seq.UnicodeFromString(s);
+const none = () => E4XTypes.Option.create_None();
+const some = v => E4XTypes.Option.create_Some(v);
+
+function qname(uri, local) {
+  const u = uri === null ? none() : some(ds(uri));
+  return E4XTypes.QName.create_QName(u, ds(local));
+}
+
+function namespace(uri, prefix) {
+  const p = prefix === null ? none() : some(ds(prefix));
+  return E4XTypes.Namespace.create_Namespace(ds(uri), p);
+}
+
+function element(local, uri, children = [], attrs = [], nss = []) {
+  return E4XTypes.XMLNode.create_XMLNode(
+    E4XTypes.NodeKind.create_Element(),
+    some(qname(uri, local)),
+    ds(''),
+    _dafny.Seq.of(...children),
+    _dafny.Seq.of(...attrs),
+    _dafny.Seq.of(...nss)
+  );
+}
+
+function attr(local, uri, val) {
+  return E4XTypes.XMLNode.create_XMLNode(
+    E4XTypes.NodeKind.create_Attribute(),
+    some(qname(uri, local)),
+    ds(val),
+    _dafny.Seq.of(),
+    _dafny.Seq.of(),
+    _dafny.Seq.of()
+  );
+}
+
+function nsUri(n) { return h.dafnyStr(n.uri); }
+function nsPrefix(n) { return h.dafnyStringOption(n.prefix); }
+function qUri(q) { return h.dafnyStringOption(q.uri); }
+function qLocal(q) { return h.dafnyStr(q.localName); }
+function nodeName(node) {
+  return node.name['$tag'] === 0 ? null : node.name.value;
+}
+function indentOf(settings) {
+  const n = settings.prettyIndent;
+  return typeof n === 'number' ? n : n.toNumber();
+}
+
+describe('§13.3.4.2 QName.prototype.toString', () => {
+  it('prints null as *::, empty uri as the local name, and any other uri with ::', () => {
+    assert.strictEqual(h.dafnyStr(T.QNamePrototypeToString(qname(null, 'a'))), '*::a');
+    assert.strictEqual(h.dafnyStr(T.QNamePrototypeToString(qname('', 'a'))), 'a');
+    assert.strictEqual(h.dafnyStr(T.QNamePrototypeToString(qname('u', 'a'))), 'u::a');
+  });
+});
+
+describe('§13.2.2 Namespace constructor and §13.2.4.2 toString', () => {
+  it('uses the empty prefix and uri when called with no arguments', () => {
+    const n = N.NamespaceZero();
+    assert.strictEqual(nsUri(n), '');
+    assert.strictEqual(nsPrefix(n), '');
+    assert.strictEqual(h.dafnyStr(N.NamespacePrototypeToString(n)), '');
+  });
+
+  it('sets an undefined prefix for a non-empty uri string and an empty prefix for ""', () => {
+    const named = N.NamespaceFromUriString(ds('u'));
+    assert.strictEqual(nsUri(named), 'u');
+    assert.strictEqual(nsPrefix(named), null);
+    const empty = N.NamespaceFromUriString(ds(''));
+    assert.strictEqual(nsPrefix(empty), '');
+  });
+
+  it('accepts an undefined prefix, and rejects a non-empty prefix on the empty uri', () => {
+    const open = N.NamespaceTwo(none(), ds('u'));
+    assert.strictEqual(nsPrefix(open), null);
+    assert.strictEqual(nsUri(open), 'u');
+    const def = N.NamespaceTwo(some(ds('')), ds(''));
+    assert.strictEqual(nsPrefix(def), '');
+    assert.strictEqual(N.NamespacePrefixRejected(some(ds('p')), ds('')), true);
+    assert.strictEqual(N.NamespacePrefixRejected(none(), ds('')), false);
+  });
+});
+
+describe('§11.5.1 step 3.c Namespace equality', () => {
+  it('compares uri and ignores prefix', () => {
+    assert.strictEqual(N.NamespacesEqual(namespace('u', 'a'), namespace('u', 'b')), true);
+    assert.strictEqual(N.NamespacesEqual(namespace('u', 'a'), namespace('v', 'a')), false);
+  });
+});
+
+describe('§13.3.2 QName constructor', () => {
+  it('builds * with a null uri, a null namespace, and a Namespace uri', () => {
+    const star = N.QNameConstruct(ds('*'), E4XNames.QNameNsArg.create_QnAbsent());
+    assert.strictEqual(qLocal(star), '*');
+    assert.strictEqual(qUri(star), null);
+
+    const anyNs = N.QNameConstruct(ds('a'), E4XNames.QNameNsArg.create_QnNull());
+    assert.strictEqual(qUri(anyNs), null);
+    assert.strictEqual(qLocal(anyNs), 'a');
+
+    const named = N.QNameConstruct(
+      ds('a'),
+      E4XNames.QNameNsArg.create_QnNamespace(namespace('u', 'p'))
+    );
+    assert.strictEqual(qUri(named), 'u');
+    assert.strictEqual(qLocal(named), 'a');
+    assert.deepStrictEqual(N.QNameCopy(named), named);
+  });
+});
+
+describe('§13.3.5.4 [[GetNamespace]]', () => {
+  it('builds a namespace from the uri when none is in scope', () => {
+    const got = N.GetNamespace(qname('u', 'a'), _dafny.Seq.of());
+    assert.strictEqual(nsUri(got), 'u');
+    assert.strictEqual(nsPrefix(got), null);
+    const empty = N.GetNamespace(qname('', 'a'), _dafny.Seq.of());
+    assert.strictEqual(nsPrefix(empty), '');
+  });
+
+  it('returns the earliest in-scope namespace with that uri', () => {
+    const found = N.GetNamespace(
+      qname('u', 'a'),
+      _dafny.Seq.of(namespace('u', 'a'), namespace('u', 'b'))
+    );
+    assert.strictEqual(nsPrefix(found), 'a');
+  });
+});
+
+describe('§9.1.1.13 [[AddInScopeNamespace]]', () => {
+  it('does nothing for an undefined prefix, or for the empty prefix on an empty uri', () => {
+    const el = element('a', 'u');
+    assert.strictEqual(N.AddInScopeNamespace(el, namespace('n', null)).inScopeNamespaces.length, 0);
+    const bare = element('a', '');
+    assert.strictEqual(N.AddInScopeNamespace(bare, namespace('', '')).inScopeNamespaces.length, 0);
+  });
+
+  it('replaces only the last namespace with that prefix when the uri differs, then appends', () => {
+    const el = element('a', 'u', [], [], [
+      namespace('old', 'p'),
+      namespace('keep', 'q'),
+      namespace('older', 'p')
+    ]);
+    const out = N.AddInScopeNamespace(el, namespace('new', 'p'));
+    assert.strictEqual(out.inScopeNamespaces.length, 3);
+    assert.strictEqual(nsUri(out.inScopeNamespaces[0]), 'old');
+    assert.strictEqual(nsPrefix(out.inScopeNamespaces[0]), 'p');
+    assert.strictEqual(nsUri(out.inScopeNamespaces[1]), 'keep');
+    assert.strictEqual(nsUri(out.inScopeNamespaces[2]), 'new');
+  });
+
+  it('keeps an equal uri and still appends the argument', () => {
+    const el = element('a', 'u', [], [], [namespace('same', 'p')]);
+    const out = N.AddInScopeNamespace(el, namespace('same', 'p'));
+    assert.strictEqual(out.inScopeNamespaces.length, 2);
+  });
+});
+
+describe('§13.4.4.31 removeNamespace', () => {
+  const child = () => element('kid', 'w', [], [], [namespace('v', 'a')]);
+
+  it('returns the same tree when the element uri is in use', () => {
+    const parent = element('root', 'u', [child()], [], [
+      namespace('u', 'p'),
+      namespace('v', 'b')
+    ]);
+    const out = N.RemoveNamespace(parent, namespace('u', null));
+    assert.strictEqual(out.inScopeNamespaces.length, 2);
+    assert.strictEqual(out.children[0].inScopeNamespaces.length, 1);
+  });
+
+  it('returns the same tree when an attribute uri is in use', () => {
+    const parent = element('root', 'u', [child()], [attr('id', 'v', '1')], [
+      namespace('v', 'b')
+    ]);
+    const out = N.RemoveNamespace(parent, namespace('v', null));
+    assert.strictEqual(out.inScopeNamespaces.length, 1);
+    assert.strictEqual(out.children[0].inScopeNamespaces.length, 1);
+  });
+
+  it('removes one matching uri from this element and from element descendants', () => {
+    const parent = element('root', 'u', [child()], [], [namespace('v', 'b')]);
+    const out = N.RemoveNamespace(parent, namespace('v', null));
+    assert.strictEqual(out.inScopeNamespaces.length, 0);
+    assert.strictEqual(out.children[0].inScopeNamespaces.length, 0);
+  });
+
+  it('with a defined prefix removes only the earliest uri-and-prefix match', () => {
+    const parent = element('root', 'u', [], [], [
+      namespace('v', 'a'),
+      namespace('v', 'b')
+    ]);
+    const out = N.RemoveNamespace(parent, namespace('v', 'a'));
+    assert.strictEqual(out.inScopeNamespaces.length, 1);
+    assert.strictEqual(nsPrefix(out.inScopeNamespaces[0]), 'b');
+  });
+});
+
+describe('§13.4.4.34 setLocalName and §13.4.4.36 setNamespace', () => {
+  it('replaces an element local name and leaves text unchanged', () => {
+    const el = element('a', 'u');
+    const byString = N.SetLocalName(el, E4XNames.LocalNameSource.create_LocalNameString(ds('b')));
+    assert.strictEqual(qLocal(nodeName(byString)), 'b');
+    assert.strictEqual(qUri(nodeName(byString)), 'u');
+    const byQName = N.SetLocalName(
+      el,
+      E4XNames.LocalNameSource.create_LocalNameOfQName(qname('other', 'c'))
+    );
+    assert.strictEqual(qLocal(nodeName(byQName)), 'c');
+    assert.strictEqual(qUri(nodeName(byQName)), 'u');
+    const text = h.makeText(oracle, 'hi');
+    const same = N.SetLocalName(text, E4XNames.LocalNameSource.create_LocalNameString(ds('b')));
+    assert.strictEqual(h.dafnyStr(same.value), 'hi');
+  });
+
+  it('sets the element uri and adds a prefixed namespace', () => {
+    const out = N.SetNamespace(element('a', 'old'), namespace('new', 'p'));
+    assert.strictEqual(qLocal(nodeName(out)), 'a');
+    assert.strictEqual(qUri(nodeName(out)), 'new');
+    assert.strictEqual(out.inScopeNamespaces.length, 1);
+    assert.strictEqual(nsPrefix(out.inScopeNamespaces[0]), 'p');
+    assert.strictEqual(nsUri(out.inScopeNamespaces[0]), 'new');
+  });
+
+  it('does not add a namespace whose prefix is undefined', () => {
+    const out = N.SetNamespace(element('a', 'old'), namespace('new', null));
+    assert.strictEqual(qUri(nodeName(out)), 'new');
+    assert.strictEqual(out.inScopeNamespaces.length, 0);
+  });
+
+  it('updates an attribute name and does not call [[AddInScopeNamespace]] on a parent', () => {
+    const out = N.SetNamespace(attr('id', 'old', '1'), namespace('new', 'p'));
+    assert.strictEqual(qUri(nodeName(out)), 'new');
+    assert.strictEqual(qLocal(nodeName(out)), 'id');
+    assert.strictEqual(out.inScopeNamespaces.length, 0);
+  });
+});
+
+describe('§13.4.3.7–§13.4.3.9 XML settings', () => {
+  it('starts from the five default values', () => {
+    const d = St.DefaultSettings();
+    assert.strictEqual(d.ignoreComments, true);
+    assert.strictEqual(d.ignoreProcessingInstructions, true);
+    assert.strictEqual(d.ignoreWhitespace, true);
+    assert.strictEqual(d.prettyPrinting, true);
+    assert.strictEqual(indentOf(d), 2);
+    assert.deepStrictEqual(St.Settings(d), d);
+  });
+
+  it('restores defaults for an absent argument and ignores a non-object', () => {
+    const current = E4XSettings.XMLSettings.create_XMLSettings(
+      false, false, false, false, new BigNumber(4)
+    );
+    const restored = St.SetSettings(current, E4XSettings.SettingsArgument.create_SettingsAbsent());
+    assert.strictEqual(restored.ignoreComments, true);
+    assert.strictEqual(indentOf(restored), 2);
+    const kept = St.SetSettings(current, E4XSettings.SettingsArgument.create_SettingsNonObject());
+    assert.strictEqual(kept.ignoreComments, false);
+    assert.strictEqual(indentOf(kept), 4);
+  });
+
+  it('copies only the properties whose types match', () => {
+    const current = E4XSettings.XMLSettings.create_XMLSettings(
+      false, false, false, false, new BigNumber(4)
+    );
+    const next = St.SetSettings(current, E4XSettings.SettingsArgument.create_SettingsObject(
+      some(true), none(), none(), none(), some(new BigNumber(7))
+    ));
+    assert.strictEqual(next.ignoreComments, true);
+    assert.strictEqual(next.ignoreProcessingInstructions, false);
+    assert.strictEqual(next.ignoreWhitespace, false);
+    assert.strictEqual(next.prettyPrinting, false);
+    assert.strictEqual(indentOf(next), 7);
+  });
+});
+
+describe('§13.4.4.26 normalize', () => {
+  it('merges adjacent text, drops empty text, and normalizes element children', () => {
+    const chapter = h.makeElement(oracle, 'chapter', [
+      h.makeText(oracle, ''),
+      h.makeText(oracle, 'e')
+    ], []);
+    const book = h.makeElement(oracle, 'book', [
+      h.makeText(oracle, 'a'),
+      h.makeText(oracle, 'b'),
+      h.makeText(oracle, ''),
+      h.makeComment(oracle, 'c'),
+      h.makeText(oracle, 'd'),
+      chapter
+    ], []);
+    const out = I.Normalize(book);
+    assert.strictEqual(out.children.length, 4);
+    assert.strictEqual(h.dafnyStr(out.children[0].value), 'ab');
+    assert.strictEqual(out.children[1].kind['$tag'], 3);
+    assert.strictEqual(h.dafnyStr(out.children[2].value), 'd');
+    assert.strictEqual(out.children[3].children.length, 1);
+    assert.strictEqual(h.dafnyStr(out.children[3].children[0].value), 'e');
+  });
+
+  it('leaves a text node unchanged', () => {
+    const text = h.makeText(oracle, 'a');
+    assert.strictEqual(h.dafnyStr(I.Normalize(text).value), 'a');
+  });
+});

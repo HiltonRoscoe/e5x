@@ -237,12 +237,12 @@ describe('children() — Prototype.dfy#children / L11, L15', () => {
   });
 
   it('DOM runtime: person.children() has 3 items', () => {
-    assert.strictEqual(new XML(domPerson).children().length, 3);
+    assert.strictEqual(new XML(domPerson).children().length(), 3);
   });
 
   it('Refinement: oracle count === DOM runtime count', () => {
     assert.strictEqual(O.children(dafnyPerson).length,
-                       new XML(domPerson).children().length);
+                       new XML(domPerson).children().length());
   });
 
   it('L11: DOM runtime children() contains no Attribute nodes', () => {
@@ -252,9 +252,9 @@ describe('children() — Prototype.dfy#children / L11, L15', () => {
   });
 
   it('Non-element nodes return empty children()', () => {
-    assert.deepStrictEqual(new XML(document.createTextNode('x')).children(), []);
-    assert.deepStrictEqual(new XML(document.createComment('x')).children(), []);
-    assert.deepStrictEqual(new XML(document.createAttribute('x')).children(), []);
+    assert.strictEqual(new XML(document.createTextNode('x')).children().length(), 0);
+    assert.strictEqual(new XML(document.createComment('x')).children().length(), 0);
+    assert.strictEqual(new XML(document.createAttribute('x')).children().length(), 0);
   });
 
 });
@@ -269,12 +269,12 @@ describe('attributes() — Prototype.dfy#attributes / L12', () => {
   });
 
   it('DOM runtime: person.attributes() has 1 item', () => {
-    assert.strictEqual(new XML(domPerson).attributes().length, 1);
+    assert.strictEqual(new XML(domPerson).attributes().length(), 1);
   });
 
   it('Refinement: oracle count === DOM runtime count', () => {
     assert.strictEqual(O.attributes(dafnyPerson).length,
-                       new XML(domPerson).attributes().length);
+                       new XML(domPerson).attributes().length());
   });
 
   it('L12: DOM runtime attributes() — all results are Attribute nodes', () => {
@@ -284,8 +284,8 @@ describe('attributes() — Prototype.dfy#attributes / L12', () => {
   });
 
   it('Non-element nodes return empty attributes()', () => {
-    assert.deepStrictEqual(new XML(document.createTextNode('x')).attributes(), []);
-    assert.deepStrictEqual(new XML(document.createComment('x')).attributes(), []);
+    assert.strictEqual(new XML(document.createTextNode('x')).attributes().length(), 0);
+    assert.strictEqual(new XML(document.createComment('x')).attributes().length(), 0);
   });
 
 });
@@ -303,7 +303,7 @@ describe('elements([name]) — Prototype.dfy#elements / L7, L10', () => {
   });
 
   it('DOM runtime: elements("*") === 3', () => {
-    assert.strictEqual(new XML(domMulti).elements('*').length, 3);
+    assert.strictEqual(new XML(domMulti).elements('*').length(), 3);
   });
 
   it('Oracle: elements(multi, "para") === 2', () => {
@@ -314,15 +314,15 @@ describe('elements([name]) — Prototype.dfy#elements / L7, L10', () => {
   });
 
   it('DOM runtime: elements("para") === 2', () => {
-    assert.strictEqual(new XML(domMulti).elements('para').length, 2);
+    assert.strictEqual(new XML(domMulti).elements('para').length(), 2);
   });
 
   it('DOM runtime: elements("section") === 1', () => {
-    assert.strictEqual(new XML(domMulti).elements('section').length, 1);
+    assert.strictEqual(new XML(domMulti).elements('section').length(), 1);
   });
 
   it('DOM runtime: elements("missing") === 0', () => {
-    assert.strictEqual(new XML(domMulti).elements('missing').length, 0);
+    assert.strictEqual(new XML(domMulti).elements('missing').length(), 0);
   });
 
   it('L7: all results of elements("*") are Element nodes', () => {
@@ -333,27 +333,27 @@ describe('elements([name]) — Prototype.dfy#elements / L7, L10', () => {
 
   it('L10: |elements("*")| ≤ |children()|', () => {
     const xml = new XML(domPerson);
-    assert.isAtMost(xml.elements('*').length, xml.children().length);
+    assert.isAtMost(xml.elements('*').length(), xml.children().length());
   });
 
   it('elements("*") ≠ children() when non-element children exist (person fixture)', () => {
     const xml = new XML(domPerson);
-    assert.strictEqual(xml.elements('*').length, 1);     // only <age>
-    assert.strictEqual(xml.children().length, 3);        // text + comment + <age>
-    assert.isBelow(xml.elements('*').length, xml.children().length);
+    assert.strictEqual(xml.elements('*').length(), 1);     // only <age>
+    assert.strictEqual(xml.children().length(), 3);        // text + comment + <age>
+    assert.isBelow(xml.elements('*').length(), xml.children().length());
   });
 
   it('Refinement "*": oracle count === DOM runtime count', () => {
     assert.strictEqual(
       O.elements(dafnyMulti, oracle._dafny.Seq.UnicodeFromString('*')).length,
-      new XML(domMulti).elements('*').length
+      new XML(domMulti).elements('*').length()
     );
   });
 
   it('Refinement "para": oracle count === DOM runtime count', () => {
     assert.strictEqual(
       O.elements(dafnyMulti, oracle._dafny.Seq.UnicodeFromString('para')).length,
-      new XML(domMulti).elements('para').length
+      new XML(domMulti).elements('para').length()
     );
   });
 
@@ -369,12 +369,12 @@ describe('text() — Prototype.dfy#text / L8', () => {
   });
 
   it('DOM runtime: person.text() has 1 text child', () => {
-    assert.strictEqual(new XML(domPerson).text().length, 1);
+    assert.strictEqual(new XML(domPerson).text().length(), 1);
   });
 
   it('Refinement: oracle count === DOM runtime count', () => {
     assert.strictEqual(O.text(dafnyPerson).length,
-                       new XML(domPerson).text().length);
+                       new XML(domPerson).text().length());
   });
 
   it('L8: all results are Text nodes', () => {
@@ -385,7 +385,7 @@ describe('text() — Prototype.dfy#text / L8', () => {
 
   it('L8: |text()| ≤ |children()|', () => {
     const xml = new XML(domPerson);
-    assert.isAtMost(xml.text().length, xml.children().length);
+    assert.isAtMost(xml.text().length(), xml.children().length());
   });
 
 });
@@ -400,12 +400,12 @@ describe('comments() — Prototype.dfy#comments / L9', () => {
   });
 
   it('DOM runtime: person.comments() has 1 comment', () => {
-    assert.strictEqual(new XML(domPerson).comments().length, 1);
+    assert.strictEqual(new XML(domPerson).comments().length(), 1);
   });
 
   it('Refinement: oracle count === DOM runtime count', () => {
     assert.strictEqual(O.comments(dafnyPerson).length,
-                       new XML(domPerson).comments().length);
+                       new XML(domPerson).comments().length());
   });
 
   it('L9: all results are Comment nodes', () => {
@@ -416,7 +416,7 @@ describe('comments() — Prototype.dfy#comments / L9', () => {
 
   it('L9: |comments()| ≤ |children()|', () => {
     const xml = new XML(domPerson);
-    assert.isAtMost(xml.comments().length, xml.children().length);
+    assert.isAtMost(xml.comments().length(), xml.children().length());
   });
 
 });
@@ -434,13 +434,13 @@ describe('processingInstructions([name]) — Prototype.dfy#processingInstruction
   });
 
   it('DOM runtime: processingInstructions("*") has 1 PI (mock element)', () => {
-    assert.strictEqual(new XML(domWithPI).processingInstructions('*').length, 1);
+    assert.strictEqual(new XML(domWithPI).processingInstructions('*').length(), 1);
   });
 
   it('Refinement "*": oracle count === DOM runtime count', () => {
     assert.strictEqual(
       O.processingInstructions(dafnyWithPI, oracle._dafny.Seq.UnicodeFromString('*')).length,
-      new XML(domWithPI).processingInstructions('*').length
+      new XML(domWithPI).processingInstructions('*').length()
     );
   });
 
@@ -448,7 +448,7 @@ describe('processingInstructions([name]) — Prototype.dfy#processingInstruction
     const target = 'xml-stylesheet';
     assert.strictEqual(
       O.processingInstructions(dafnyWithPI, oracle._dafny.Seq.UnicodeFromString(target)).length,
-      new XML(domWithPI).processingInstructions(target).length
+      new XML(domWithPI).processingInstructions(target).length()
     );
   });
 
@@ -456,7 +456,7 @@ describe('processingInstructions([name]) — Prototype.dfy#processingInstruction
     const target = 'other';
     assert.strictEqual(
       O.processingInstructions(dafnyWithPI, oracle._dafny.Seq.UnicodeFromString(target)).length,
-      new XML(domWithPI).processingInstructions(target).length
+      new XML(domWithPI).processingInstructions(target).length()
     );
   });
 
@@ -468,11 +468,11 @@ describe('processingInstructions([name]) — Prototype.dfy#processingInstruction
 
   it('L14 partition: |elements|+|text|+|comments|+|PIs| === |children| (person fixture)', () => {
     const xml = new XML(domPerson);
-    const total = xml.elements('*').length
-                + xml.text().length
-                + xml.comments().length
-                + xml.processingInstructions('*').length;
-    assert.strictEqual(total, xml.children().length);
+    const total = xml.elements('*').length()
+                + xml.text().length()
+                + xml.comments().length()
+                + xml.processingInstructions('*').length();
+    assert.strictEqual(total, xml.children().length());
   });
 
 });

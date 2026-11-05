@@ -4,6 +4,20 @@ const { QName } = require('./QName');
 const { escapeText, escapeAttr, toXMLString: serialiseNode } = require('./Serialise');
 
 /**
+ * Wrap a node array as an XMLList.
+ *
+ * Lazy require: XMLList.js imports parsePropertyKey from this module, so a
+ * top-level require would see an unfinished export table.
+ *
+ * @param {XML[]} items
+ * @returns {import('./XMLList').XMLList}
+ */
+function asList(items) {
+  const { XMLList } = require('./XMLList');
+  return new XMLList(items);
+}
+
+/**
  * XML — thin mutable wrapper over a DOM Node.
  *
  * Architecture (from DESIGN.md):
@@ -46,6 +60,14 @@ const VALID_NODE_KINDS = new Set(DOM_NODE_KIND.values());
  *
  * @param {Node} node — any DOM node
  * @returns {string}
+ *
+ * @ecma357 §13.4.4.25 nodeKind()
+ * @proof dafny/Types.dfy#NodeKindString
+ *   DOM nodeType 1, 2, 3, 7, 8 map to the five NodeKind strings.
+ *   CDATA (nodeType 4) maps to "text": E4X §9.1 has no CDATA class.
+ *   Document and fragment node types throw. They are outside §9.1.
+ * @proof-status proven
+ * @oracle-test oracle/test/nodeKind.test.js
  */
 function domNodeKind(node) {
   const kind = DOM_NODE_KIND.get(node.nodeType);
@@ -106,23 +128,91 @@ function parsePropertyKey(p) {
 // XML class
 // =============================================================================
 
-class XML {
-  /** @type {Node} */
-  #node;
+/**
+ * Wrapped DOM node. A symbol so the [[Get]] trap does not treat it as a property name.
+ * @type {symbol}
+ */
+const DOM_NODE = Symbol('e5x.domNode');
 
+/**
+ * Names that resolve to methods or accessors, not to [[Get]].
+ * ECMA-357 property access is [[Get]] for every other string.
+ */
+const XML_MEMBERS = new Set([
+  'domNode', 'nodeKind', 'length', 'localName', 'name', 'children', 'attributes',
+  'elements', 'text', 'comments', 'processingInstructions', 'hasComplexContent',
+  'hasSimpleContent', 'valueOf', 'toXMLString', 'toString', '_get', '_hasProperty',
+  'addNamespace', 'inScopeNamespaces', 'removeChildAt', 'insertChildAt', 'replaceChildAt',
+  'constructor'
+]);
+
+/**
+ * Read-only property trap.
+ *
+ * @ecma357 §9.1.1.1 [[Get]](P) and §9.1.1.6 [[HasProperty]](P) are internal methods.
+ *   E4X spells them as property access. `set` and `deleteProperty` are [[Put]] and
+ *   [[Delete]] (§9.1.1.2–3), which have no Dafny proof, so they throw.
+ *
+ * @proof dafny/Core.dfy#Get
+ * @proof-status proven
+ */
+const xmlProxyHandler = {
+  get(target, prop, receiver) {
+    if (prop === DOM_NODE) return target[DOM_NODE];
+    if (prop === Symbol.toStringTag) return 'XML';
+    if (typeof prop === 'symbol') return undefined;
+    if (XML_MEMBERS.has(prop)) {
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(receiver) : value;
+    }
+    // String key → proved [[Get]]. Receiver is the proxy the caller holds.
+    return target._get.call(receiver, prop);
+  },
+  set() {
+    throw new TypeError(
+      'E5X: property assignment is [[Put]] (ECMA-357 §9.1.1.2) and has no Dafny proof.'
+    );
+  },
+  deleteProperty() {
+    throw new TypeError(
+      'E5X: property deletion is [[Delete]] (ECMA-357 §9.1.1.3) and has no Dafny proof.'
+    );
+  }
+};
+
+class XML {
   /**
    * Wraps a DOM node as an E4X XML object.
+   *
+   * Returns a Proxy so `xml['title']` is [[Get]] ("title"). The proxy is the
+   * object callers hold; methods read the node through `DOM_NODE` on the target.
+   *
+   * @ecma357 §9.1 The XML Type
+   * @proof dafny/Types.dfy#XMLNode
+   * @proof-status axiomatized
+   *   The datatype is immutable and has no parent pointer. This wrapper is the
+   *   DOM refinement of that datatype: node identity is the DOM node, and
+   *   [[Parent]] is `node.parentNode`.
    * @param {Node} node
    */
   constructor(node) {
     if (!node || typeof node.nodeType !== 'number') {
       throw new TypeError('E5X XML: constructor requires a DOM Node.');
     }
-    this.#node = node;
+    this[DOM_NODE] = node;
+    return new Proxy(this, xmlProxyHandler);
   }
 
-  /** The underlying DOM node (read-only). */
-  get domNode() { return this.#node; }
+  /**
+   * The underlying DOM node.
+   *
+   * @proof dafny/Types.dfy#XMLNode
+   * @proof-status out-of-scope
+   *   Not an ECMA-357 operation. It exposes the concrete DOM identity used by
+   *   the refinement (TRACEABILITY.md §2.2).
+   * @returns {Node}
+   */
+  get domNode() { return this[DOM_NODE]; }
 
   // ===========================================================================
   // §13.4.4.25 — XML.prototype.nodeKind()
@@ -138,7 +228,7 @@ class XML {
    * @returns {"element"|"attribute"|"text"|"comment"|"processing-instruction"}
    */
   nodeKind() {
-    return domNodeKind(this.#node);
+    return domNodeKind(this[DOM_NODE]);
   }
 
   // ===========================================================================
@@ -192,18 +282,18 @@ class XML {
    * @returns {string|null}
    */
   localName() {
-    switch (this.#node.nodeType) {
+    switch (this[DOM_NODE].nodeType) {
       case 1: // Element
       case 2: // Attribute
-        return this.#node.localName;
+        return this[DOM_NODE].localName;
       case 7: // ProcessingInstruction — target is the [[Name]].localName (§9.1)
-        return this.#node.target;
+        return this[DOM_NODE].target;
       case 3: // Text
       case 4: // CDATA → text
       case 8: // Comment
         return null;
       default:
-        throw new TypeError(`E5X: cannot call localName() on nodeType ${this.#node.nodeType}`);
+        throw new TypeError(`E5X: cannot call localName() on nodeType ${this[DOM_NODE].nodeType}`);
     }
   }
 
@@ -229,18 +319,18 @@ class XML {
    * @returns {QName|null}
    */
   name() {
-    switch (this.#node.nodeType) {
+    switch (this[DOM_NODE].nodeType) {
       case 1: // Element
       case 2: // Attribute
-        return new QName(this.#node.namespaceURI || null, this.#node.localName);
+        return new QName(this[DOM_NODE].namespaceURI || null, this[DOM_NODE].localName);
       case 7: // ProcessingInstruction — no namespace, target = localName
-        return new QName(null, this.#node.target);
+        return new QName(null, this[DOM_NODE].target);
       case 3: // Text
       case 4: // CDATA → text
       case 8: // Comment
         return null;
       default:
-        throw new TypeError(`E5X: cannot call name() on nodeType ${this.#node.nodeType}`);
+        throw new TypeError(`E5X: cannot call name() on nodeType ${this[DOM_NODE].nodeType}`);
     }
   }
 
@@ -263,12 +353,14 @@ class XML {
    * @proof-status proven
    * @lemmas L11 (ChildrenAreNotAttributes), L15 (GetWildcardNoneIsChildren)
    * @oracle-test oracle/test/prototype.test.js
-   * @returns {XML[]}  XMLList — ordered sequence of XML objects, no Attribute nodes.
+   * @returns {import('./XMLList').XMLList} Ordered XMLList. No Attribute nodes.
+   *   Deviation from a bare array: Dafny `children` returns `XMLList`, so callers
+   *   can chain (`xml.children().elements()`). Use `.length()` and `.item(i)`.
    */
   children() {
     // Non-element nodes are WellFormed with empty children (§9.1 / Types.dfy).
-    if (this.#node.nodeType !== 1) return [];
-    return Array.from(this.#node.childNodes).map(c => new XML(c));
+    if (this[DOM_NODE].nodeType !== 1) return asList([]);
+    return asList(Array.from(this[DOM_NODE].childNodes).map(c => new XML(c)));
   }
 
   // ===========================================================================
@@ -289,13 +381,13 @@ class XML {
    * @proof-status proven
    * @lemmas L12 (AttributesAreAllAttributes)
    * @oracle-test oracle/test/prototype.test.js
-   * @returns {XML[]}  XMLList — all entries are Attribute nodes.
+   * @returns {import('./XMLList').XMLList} All entries are Attribute nodes.
    */
   attributes() {
     // Non-element nodes have no attributes per WellFormed (Types.dfy).
     // DOM: node.attributes is null for non-Element nodes.
-    if (this.#node.nodeType !== 1) return [];
-    return Array.from(this.#node.attributes).map(a => new XML(a));
+    if (this[DOM_NODE].nodeType !== 1) return asList([]);
+    return asList(Array.from(this[DOM_NODE].attributes).map(a => new XML(a)));
   }
 
   // ===========================================================================
@@ -324,15 +416,15 @@ class XML {
    * @lemmas L7 (GetNamedQueryReturnsElements), L10 (ElementsSubsetOfChildren)
    * @oracle-test oracle/test/prototype.test.js
    * @param {string} [name="*"]
-   * @returns {XML[]}  XMLList — all entries are Element nodes.
+   * @returns {import('./XMLList').XMLList} All entries are Element nodes.
    */
   elements(name = '*') {
-    if (this.#node.nodeType !== 1) return [];
-    const kids = Array.from(this.#node.childNodes);
+    if (this[DOM_NODE].nodeType !== 1) return asList([]);
+    const kids = Array.from(this[DOM_NODE].childNodes);
     if (name === '*') {
-      return kids.filter(c => c.nodeType === 1).map(c => new XML(c));
+      return asList(kids.filter(c => c.nodeType === 1).map(c => new XML(c)));
     }
-    return kids.filter(c => c.nodeType === 1 && c.localName === name).map(c => new XML(c));
+    return asList(kids.filter(c => c.nodeType === 1 && c.localName === name).map(c => new XML(c)));
   }
 
   // ===========================================================================
@@ -355,13 +447,13 @@ class XML {
    * @proof-status proven
    * @lemmas L8 (TextSubsetOfChildren)
    * @oracle-test oracle/test/prototype.test.js
-   * @returns {XML[]}  XMLList — all entries are Text nodes.
+   * @returns {import('./XMLList').XMLList} All entries are Text nodes.
    */
   text() {
-    if (this.#node.nodeType !== 1) return [];
-    return Array.from(this.#node.childNodes)
+    if (this[DOM_NODE].nodeType !== 1) return asList([]);
+    return asList(Array.from(this[DOM_NODE].childNodes)
       .filter(c => c.nodeType === 3 || c.nodeType === 4)
-      .map(c => new XML(c));
+      .map(c => new XML(c)));
   }
 
   // ===========================================================================
@@ -384,13 +476,13 @@ class XML {
    * @proof-status proven
    * @lemmas L9 (CommentsSubsetOfChildren)
    * @oracle-test oracle/test/prototype.test.js
-   * @returns {XML[]}  XMLList — all entries are Comment nodes.
+   * @returns {import('./XMLList').XMLList} All entries are Comment nodes.
    */
   comments() {
-    if (this.#node.nodeType !== 1) return [];
-    return Array.from(this.#node.childNodes)
+    if (this[DOM_NODE].nodeType !== 1) return asList([]);
+    return asList(Array.from(this[DOM_NODE].childNodes)
       .filter(c => c.nodeType === 8)
-      .map(c => new XML(c));
+      .map(c => new XML(c)));
   }
 
   // ===========================================================================
@@ -418,13 +510,13 @@ class XML {
    * @lemmas L14 (ChildrenPartition)
    * @oracle-test oracle/test/prototype.test.js
    * @param {string} [name="*"]
-   * @returns {XML[]}  XMLList — all entries are ProcessingInstruction nodes.
+   * @returns {import('./XMLList').XMLList} All entries are ProcessingInstruction nodes.
    */
   processingInstructions(name = '*') {
-    if (this.#node.nodeType !== 1) return [];
-    const kids = Array.from(this.#node.childNodes).filter(c => c.nodeType === 7);
-    if (name === '*') return kids.map(c => new XML(c));
-    return kids.filter(c => c.target === name).map(c => new XML(c));
+    if (this[DOM_NODE].nodeType !== 1) return asList([]);
+    const kids = Array.from(this[DOM_NODE].childNodes).filter(c => c.nodeType === 7);
+    if (name === '*') return asList(kids.map(c => new XML(c)));
+    return asList(kids.filter(c => c.target === name).map(c => new XML(c)));
   }
 
   // ===========================================================================
@@ -453,8 +545,8 @@ class XML {
    * @returns {boolean}
    */
   hasComplexContent() {
-    if (this.#node.nodeType !== 1) return false;
-    return Array.from(this.#node.childNodes).some(c => c.nodeType === 1);
+    if (this[DOM_NODE].nodeType !== 1) return false;
+    return Array.from(this[DOM_NODE].childNodes).some(c => c.nodeType === 1);
   }
 
   // ===========================================================================
@@ -486,7 +578,7 @@ class XML {
    * @returns {boolean}
    */
   hasSimpleContent() {
-    switch (this.#node.nodeType) {
+    switch (this[DOM_NODE].nodeType) {
       case 2: // Attribute
       case 3: // Text
       case 4: // CDATA → text
@@ -495,9 +587,9 @@ class XML {
       case 7: // ProcessingInstruction
         return false;
       case 1: // Element — simple iff no child elements (Lemma L13)
-        return !Array.from(this.#node.childNodes).some(c => c.nodeType === 1);
+        return !Array.from(this[DOM_NODE].childNodes).some(c => c.nodeType === 1);
       default:
-        throw new TypeError(`E5X: cannot call hasSimpleContent() on nodeType ${this.#node.nodeType}`);
+        throw new TypeError(`E5X: cannot call hasSimpleContent() on nodeType ${this[DOM_NODE].nodeType}`);
     }
   }
 
@@ -533,7 +625,7 @@ class XML {
    * @oracle-test oracle/test/core.test.js
    *
    * @param {string} key — property key string (must be non-empty)
-   * @returns {XML[]}  XMLList of matching nodes.
+   * @returns {import('./XMLList').XMLList} Matching nodes, in document order.
    */
   _get(key) {
     const parsed = parsePropertyKey(key);
@@ -543,21 +635,22 @@ class XML {
       // NumericKey — treat this XML object as a length-1 XMLList (§9.1.1.1 step 1).
       // -----------------------------------------------------------------------
       case 'numeric':
-        return parsed.index === 0 ? [this] : [];   // L3, L4
+        return asList(parsed.index === 0 ? [this] : []);   // L3, L4
 
       // -----------------------------------------------------------------------
       // AttrQuery — filter [[Attributes]] (§9.1.1.1 step 4).
       // Non-element nodes have no attributes per WellFormed.
       // -----------------------------------------------------------------------
       case 'attr': {
-        if (this.#node.nodeType !== 1) return [];
-        const attrs = this.#node.attributes;
+        if (this[DOM_NODE].nodeType !== 1) return asList([]);
+        const attrs = this[DOM_NODE].attributes;
         if (parsed.localName === '*') {
-          return Array.from(attrs).map(a => new XML(a));
+          return asList(Array.from(attrs).map(a => new XML(a)));
         }
         // uri is always None in ParsePropertyKey (prototype subset).
+        // The XMLPropertyKey.uri slot stays available for a later prefix lookup.
         const a = attrs.getNamedItem(parsed.localName);
-        return a ? [new XML(a)] : [];
+        return asList(a ? [new XML(a)] : []);
       }
 
       // -----------------------------------------------------------------------
@@ -565,17 +658,17 @@ class XML {
       // Non-element nodes have no children per WellFormed.
       // -----------------------------------------------------------------------
       case 'child': {
-        if (this.#node.nodeType !== 1) return [];
-        const kids = Array.from(this.#node.childNodes);
+        if (this[DOM_NODE].nodeType !== 1) return asList([]);
+        const kids = Array.from(this[DOM_NODE].childNodes);
         if (parsed.localName === '*') {
           // Wildcard with uri=None → ALL children (any kind); no Attribute nodes appear
           // in childNodes by DOM spec.  Corresponds to children() / L15.
-          return kids.map(c => new XML(c));
+          return asList(kids.map(c => new XML(c)));
         }
         // Named child query: only Element children with matching localName (L7).
-        return kids
+        return asList(kids
           .filter(c => c.nodeType === 1 && c.localName === parsed.localName)
-          .map(c => new XML(c));
+          .map(c => new XML(c)));
       }
 
       /* istanbul ignore next */
@@ -610,14 +703,14 @@ class XML {
    * @returns {string}
    */
   valueOf() {
-    switch (this.#node.nodeType) {
-      case 1:  return this.#node.textContent || '';    // Element: text subtree
-      case 2:  return this.#node.value       || '';    // Attribute
+    switch (this[DOM_NODE].nodeType) {
+      case 1:  return this[DOM_NODE].textContent || '';    // Element: text subtree
+      case 2:  return this[DOM_NODE].value       || '';    // Attribute
       case 3:  // Text
-      case 4:  return this.#node.nodeValue   || '';    // CDATA → text
-      case 7:  return this.#node.data        || '';    // PI
-      case 8:  return this.#node.data        || '';    // Comment
-      default: throw new TypeError(`E5X: cannot call valueOf() on nodeType ${this.#node.nodeType}`);
+      case 4:  return this[DOM_NODE].nodeValue   || '';    // CDATA → text
+      case 7:  return this[DOM_NODE].data        || '';    // PI
+      case 8:  return this[DOM_NODE].data        || '';    // Comment
+      default: throw new TypeError(`E5X: cannot call valueOf() on nodeType ${this[DOM_NODE].nodeType}`);
     }
   }
 
@@ -640,7 +733,7 @@ class XML {
    * @returns {string}
    */
   toXMLString() {
-    return serialiseNode(this.#node);
+    return serialiseNode(this[DOM_NODE]);
   }
 
   // ===========================================================================
@@ -665,13 +758,18 @@ class XML {
   _hasProperty(key) {
     // Lemma L5 proves HasProperty(x,k) ⟺ |Get(x,k)| > 0.
     // Implementing via _get() correctly captures this equivalence.
-    return this._get(key).length > 0;
+    return this._get(key).length() > 0;
   }
 
   // ===========================================================================
   // Object inspection
   // ===========================================================================
 
+  /**
+   * @proof dafny/Types.dfy#XMLNode
+   * @proof-status out-of-scope
+   *   ECMAScript inspection hook, not an ECMA-357 operation.
+   */
   get [Symbol.toStringTag]() { return 'XML'; }
 
   /**
@@ -679,10 +777,216 @@ class XML {
    * If hasSimpleContent() → valueOf() (the text value).
    * Otherwise → toXMLString() (the full serialisation).
    *
-   * @proof-gap §13.4.4.33 round-trip not formalised in Dafny.
+   * @ecma357 §13.4.4.33 XML.prototype.toString()
+   * @proof dafny/Serialise.dfy#ToString
+   *   `ToString(x, fuel)` is `valueOf` when `hasSimpleContent`, else `ToXMLString`.
+   *   The DOM refinement uses `textContent`, which is the fuel-unbounded reading
+   *   already documented on `valueOf`.
+   * @proof-status proven
    */
   toString() {
     return this.hasSimpleContent() ? this.valueOf() : this.toXMLString();
+  }
+
+  // ===========================================================================
+  // §9.1.1.13 — [[AddInScopeNamespace]]
+  // ===========================================================================
+  /**
+   * Record a namespace binding on this element.
+   *
+   * @ecma357 §9.1.1.13 [[AddInScopeNamespace]](N)
+   *   Replaces any binding with the same prefix. Does not change children,
+   *   attributes, or any other node.
+   *
+   * @proof dafny/E4xMutations.dfy#AddNamespaceBinding
+   *   `ensures ns in store'[elemId].nsBind` and every other binding has a
+   *   different prefix. `forall id != elemId :: store'[id] == store[id]`.
+   *
+   *   Deviation: DOM has no per-element binding set separate from attributes.
+   *   Bindings live in a WeakMap keyed by the element node (see nsbind.js).
+   *   They are not written as xmlns attributes, because that would change
+   *   attrIds and toXMLString. ECMA-357 §9.1.1.13 (LocalNsBindings) takes
+   *   precedence over XDM dm:namespace-bindings (ComputedNsBindings), which
+   *   walks ancestors. This set is not inherited.
+   *
+   *   `Namespace.prefix === null` (Dafny `None`) is rejected. `NSBinding.prefix`
+   *   is a string; `""` is the default namespace.
+   *
+   * @proof-status proven
+   * @oracle-test oracle/test/mutations.test.js
+   * @param {import('./Namespace').Namespace} ns
+   * @returns {XML} this wrapper, so callers can chain
+   */
+  addNamespace(ns) {
+    const { Namespace } = require('./Namespace');
+    const { addBinding } = require('./nsbind');
+    if (this[DOM_NODE].nodeType !== 1) {
+      throw new TypeError(
+        'E5X: addNamespace requires an element (AddNamespaceBinding requires XdmElemNode).'
+      );
+    }
+    if (!(ns instanceof Namespace)) {
+      throw new TypeError('E5X: addNamespace requires a Namespace.');
+    }
+    if (ns.prefix === null) {
+      throw new TypeError(
+        'E5X: addNamespace requires a concrete prefix. Use "" for the default namespace.'
+      );
+    }
+    addBinding(this[DOM_NODE], ns.prefix, ns.uri);
+    return this;
+  }
+
+  /**
+   * Bindings stored on this element. Empty for non-elements.
+   *
+   * @ecma357 §9.1 [[InScopeNamespaces]]
+   * @proof dafny/E4xMutations.dfy#LocalNsBindings
+   *   Element → `nsBind`. Every other kind → `{}`.
+   *   Not `ComputedNsBindings`: ancestors are not consulted.
+   * @proof-status proven
+   * @oracle-test oracle/test/mutations.test.js
+   * @returns {import('./Namespace').Namespace[]}
+   */
+  inScopeNamespaces() {
+    const { Namespace } = require('./Namespace');
+    const { getBindings } = require('./nsbind');
+    if (this[DOM_NODE].nodeType !== 1) return [];
+    return getBindings(this[DOM_NODE]).map(b => new Namespace(b.uri, b.prefix));
+  }
+
+  // ===========================================================================
+  // Child-list mutations — [[DeleteByIndex]], [[Insert]], [[Replace]]
+  // ===========================================================================
+
+  /**
+   * Remove the child at `index`. The detached node stays alive with no parent.
+   *
+   * @ecma357 §9.1.1.3 [[DeleteByIndex]] — the index case of [[Delete]]
+   * @proof dafny/E4xMutations.dfy#DeleteChild
+   *   Length drops by 1. The prefix `[0, index)` is unchanged. The suffix
+   *   shifts down by one. The removed node's parent is None. Store keys are
+   *   unchanged, so the node object is not destroyed.
+   * @proof-status proven
+   * @oracle-test oracle/test/mutations.test.js
+   * @param {number} index
+   * @returns {XML} the detached child
+   */
+  removeChildAt(index) {
+    const node = this[DOM_NODE];
+    if (node.nodeType !== 1) {
+      throw new TypeError('E5X: removeChildAt requires an element (DeleteChild requires XdmElemNode).');
+    }
+    const kids = node.childNodes;
+    if (!Number.isInteger(index) || index < 0 || index >= kids.length) {
+      throw new RangeError(
+        `E5X: removeChildAt index ${index} is outside 0..${kids.length - 1} (childIdx < |childIds|).`
+      );
+    }
+    const removed = kids[index];
+    node.removeChild(removed);
+    return new XML(removed);
+  }
+
+  /**
+   * Insert `child` at `index`. `child` must be parentless and not an attribute.
+   *
+   * @ecma357 §9.1.1.11 [[Insert]] — index form proved as InsertChild
+   * @proof dafny/E4xMutations.dfy#InsertChild
+   *   Length grows by 1. `childIds[index] == newId`. The prefix is unchanged
+   *   and the suffix shifts up. The child's parent becomes this element.
+   *   Requires `NodeParent(newId) == None`, `newId != parentId`, and the node
+   *   is not an attribute. A node that already has a parent is not auto-detached.
+   *
+   *   DOM additionally throws HierarchyRequestError if `child` is an ancestor
+   *   of this element. The Dafny requires do not state that case; Acyclic(store')
+   *   is still `assume {:axiom}` for it. This method lets that DOM exception
+   *   propagate. It does not accept a cycle.
+   *
+   * @proof-status axiomatized
+   * @proof-gap assume {:axiom} Acyclic(store') in InsertChildWellFormed.
+   *   Blocked on a missing precondition: a root must not be inserted under its
+   *   own descendant. DOM rejects that insertion.
+   * @oracle-test oracle/test/mutations.test.js
+   * @param {number} index
+   * @param {XML} child
+   * @returns {XML} child
+   */
+  insertChildAt(index, child) {
+    const node = this[DOM_NODE];
+    if (node.nodeType !== 1) {
+      throw new TypeError('E5X: insertChildAt requires an element (InsertChild requires XdmElemNode).');
+    }
+    if (!(child instanceof XML)) {
+      throw new TypeError('E5X: insertChildAt requires an XML child.');
+    }
+    const childNode = child.domNode;
+    if (childNode.nodeType === 2) {
+      throw new TypeError('E5X: insertChildAt rejects attribute nodes (!XdmAttrNode? is required).');
+    }
+    if (childNode.parentNode !== null) {
+      throw new TypeError(
+        'E5X: insertChildAt requires a parentless node (NodeParent == None). removeChildAt it first.'
+      );
+    }
+    if (childNode === node) {
+      throw new TypeError('E5X: insertChildAt rejects inserting a node as its own child.');
+    }
+    const kids = node.childNodes;
+    if (!Number.isInteger(index) || index < 0 || index > kids.length) {
+      throw new RangeError(
+        `E5X: insertChildAt index ${index} is outside 0..${kids.length} (insertIdx <= |childIds|).`
+      );
+    }
+    node.insertBefore(childNode, index === kids.length ? null : kids[index]);
+    return child;
+  }
+
+  /**
+   * Replace the child at `index` with `child`. The old child is detached.
+   *
+   * @ecma357 §9.1.1.12 [[Replace]] — index form proved as ReplaceChild
+   * @proof dafny/E4xMutations.dfy#ReplaceChild
+   *   Length is unchanged. Slot `index` is `newId`. Every other slot is
+   *   unchanged. The new node's parent is this element. The old node's parent
+   *   is None.
+   * @proof-status axiomatized
+   * @proof-gap assume {:axiom} Acyclic(store') in ReplaceChildWellFormed.
+   *   Same ancestor gap as InsertChild. DOM HierarchyRequestError propagates.
+   * @oracle-test oracle/test/mutations.test.js
+   * @param {number} index
+   * @param {XML} child
+   * @returns {XML} the detached previous child
+   */
+  replaceChildAt(index, child) {
+    const node = this[DOM_NODE];
+    if (node.nodeType !== 1) {
+      throw new TypeError('E5X: replaceChildAt requires an element (ReplaceChild requires XdmElemNode).');
+    }
+    if (!(child instanceof XML)) {
+      throw new TypeError('E5X: replaceChildAt requires an XML child.');
+    }
+    const childNode = child.domNode;
+    if (childNode.nodeType === 2) {
+      throw new TypeError('E5X: replaceChildAt rejects attribute nodes.');
+    }
+    if (childNode.parentNode !== null) {
+      throw new TypeError(
+        'E5X: replaceChildAt requires a parentless node (NodeParent == None). removeChildAt it first.'
+      );
+    }
+    if (childNode === node) {
+      throw new TypeError('E5X: replaceChildAt rejects replacing a child with the parent.');
+    }
+    const kids = node.childNodes;
+    if (!Number.isInteger(index) || index < 0 || index >= kids.length) {
+      throw new RangeError(
+        `E5X: replaceChildAt index ${index} is outside 0..${kids.length - 1} (childIdx < |childIds|).`
+      );
+    }
+    const old = kids[index];
+    node.replaceChild(childNode, old);
+    return new XML(old);
   }
 }
 

@@ -191,6 +191,9 @@ module E4XPrototype {
   // =========================================================================
   // §13.4.4.28 — XML.prototype.processingInstructions([name])
   // Returns an XMLList of PI child nodes, optionally filtered by target name.
+  // targetName is the localName after ToXMLName (§13.4.4.28 steps 1–2).
+  // Step 4.a.i compares localName only. ToUint32 (§10.6.1 step 1) is not
+  // applied here. [[TargetObject]] and [[TargetProperty]] are not stored.
   // =========================================================================
   function processingInstructions(x: XMLNode, targetName: string): XMLList
     requires WellFormed(x)

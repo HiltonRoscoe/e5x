@@ -1,0 +1,321 @@
+'use strict';
+
+/**
+ * ECMA-357 2nd Edition §10.3.2.1, §10.3.1, and §10.4.1.
+ *
+ * MapInfoItemToXML is the information-item mapping. ToXMLFromString and
+ * ToXMLListFromString are the string rows. The wrapper namespace is the
+ * defaultNamespace argument. Boolean, Number, and Object rows are not here.
+ *
+ * @proof dafny/Infoset.dfy#MapInfoItemToXML
+ * @proof dafny/ToXml.dfy#ToXMLFromString
+ * @proof dafny/ToXml.dfy#ToXMLListFromString
+ * @proof dafny/XmlParse.dfy#ParseElementString
+ */
+
+const { assert } = require('chai');
+const BigNumber = require('bignumber.js');
+const oracle = require('../e4x-core.js');
+const h = require('./helpers');
+
+const { _dafny, E4XTypes, E4XSettings, E4XInfoset, E4XToXml } = oracle;
+const St = E4XSettings.__default;
+const M = E4XInfoset.__default;
+const X = E4XToXml.__default;
+const Item = E4XInfoset.InfoItem;
+const Ns = E4XInfoset.NsItem;
+const ds = s => _dafny.Seq.UnicodeFromString(s);
+const none = () => E4XTypes.Option.create_None();
+const some = v => E4XTypes.Option.create_Some(v);
+const bn = n => new BigNumber(n);
+const seq = (...xs) => _dafny.Seq.of(...xs);
+
+const KINDS = ['element', 'attribute', 'text', 'comment', 'processing-instruction'];
+
+function settings(ignoreComments, ignorePIs, ignoreWhitespace) {
+  return E4XSettings.XMLSettings.create_XMLSettings(
+    ignoreComments, ignorePIs, ignoreWhitespace, true, bn(2)
+  );
+}
+
+function defaults() {
+  return St.DefaultSettings();
+}
+
+function keepAll() {
+  return settings(false, false, false);
+}
+
+function nsItem(prefix, uri) {
+  const p = prefix === null ? none() : some(ds(prefix));
+  return Ns.create_NsItem(p, ds(uri));
+}
+
+function elementItem(local, uri, children, attrs, nss) {
+  const u = uri === null ? none() : some(ds(uri));
+  return Item.create_ElementItem(
+    ds(local), u, none(), seq(...children), seq(...attrs), seq(...nss)
+  );
+}
+
+function kind(node) {
+  return KINDS[node.kind.$tag];
+}
+
+function localOf(node) {
+  return node.name.$tag === 0 ? null : h.dafnyStr(node.name.value.localName);
+}
+
+function uriOf(node) {
+  return node.name.$tag === 0 ? null : h.dafnyStringOption(node.name.value.uri);
+}
+
+function valueOf(node) {
+  return h.dafnyStr(node.value);
+}
+
+function bindings(node) {
+  return Array.from(node.inScopeNamespaces).map(n => ({
+    uri: h.dafnyStr(n.uri),
+    prefix: h.dafnyStringOption(n.prefix)
+  }));
+}
+
+function toXml(s, namespace, opts = defaults()) {
+  return X.ToXMLFromString(ds(s), ds(namespace), opts);
+}
+
+function toList(s, namespace, opts = defaults()) {
+  return X.ToXMLListFromString(ds(s), ds(namespace), opts);
+}
+
+function expectNode(result) {
+  assert.strictEqual(result.$tag, 0, 'expected a node');
+  return result.node;
+}
+
+function expectSyntax(result) {
+  assert.strictEqual(result.$tag, 1, 'expected SyntaxError');
+}
+
+function expectList(result) {
+  assert.strictEqual(result.$tag, 0, 'expected a list');
+  return result.nodes;
+}
+
+function expectListSyntax(result) {
+  assert.strictEqual(result.$tag, 1, 'expected SyntaxError');
+}
+
+describe('§10.3.2.1 MapInfoItemToXML', () => {
+  const book = elementItem(
+    'book',
+    'http://e',
+    [
+      Item.create_TextRun(ds('hi')),
+      Item.create_TextRun(ds(' \t\n')),
+      Item.create_CommentItem(ds('c')),
+      Item.create_PiItem(ds('t'), ds('d'))
+    ],
+    [Item.create_AttributeItem(ds('id'), none(), ds('v'))],
+    [
+      nsItem('xml', 'http://www.w3.org/XML/1998/namespace'),
+      nsItem(null, 'http://e'),
+      nsItem('p', 'http://p')
+    ]
+  );
+
+  function mapped(opts) {
+    const result = M.MapInfoItemToXML(book, opts);
+    assert.strictEqual(result.$tag, 0);
+    return result.node;
+  }
+
+  it('maps an element, its text, comment, processing instruction, and attribute', () => {
+    const node = mapped(keepAll());
+    assert.strictEqual(kind(node), 'element');
+    assert.strictEqual(localOf(node), 'book');
+    assert.strictEqual(uriOf(node), 'http://e');
+    assert.strictEqual(valueOf(node), '');
+    assert.strictEqual(node.children.length, 4);
+    assert.strictEqual(kind(node.children[0]), 'text');
+    assert.strictEqual(valueOf(node.children[0]), 'hi');
+    assert.strictEqual(kind(node.children[1]), 'text');
+    assert.strictEqual(valueOf(node.children[1]), ' \t\n');
+    assert.strictEqual(kind(node.children[2]), 'comment');
+    assert.strictEqual(valueOf(node.children[2]), 'c');
+    assert.strictEqual(kind(node.children[3]), 'processing-instruction');
+    assert.strictEqual(localOf(node.children[3]), 't');
+    assert.strictEqual(uriOf(node.children[3]), null);
+    assert.strictEqual(valueOf(node.children[3]), 'd');
+    assert.strictEqual(node.attributes.length, 1);
+    assert.strictEqual(kind(node.attributes[0]), 'attribute');
+    assert.strictEqual(localOf(node.attributes[0]), 'id');
+    assert.strictEqual(uriOf(node.attributes[0]), null);
+    assert.strictEqual(valueOf(node.attributes[0]), 'v');
+    assert.deepStrictEqual(bindings(node), [
+      { uri: 'http://e', prefix: '' },
+      { uri: 'http://p', prefix: 'p' }
+    ]);
+  });
+
+  it('drops only the kind selected by each ignore flag', () => {
+    const noComments = mapped(settings(true, false, false));
+    assert.deepStrictEqual(Array.from(noComments.children).map(kind),
+      ['text', 'text', 'processing-instruction']);
+    const noPIs = mapped(settings(false, true, false));
+    assert.deepStrictEqual(Array.from(noPIs.children).map(kind),
+      ['text', 'text', 'comment']);
+    const noSpace = mapped(settings(false, false, true));
+    assert.deepStrictEqual(Array.from(noSpace.children).map(kind),
+      ['text', 'comment', 'processing-instruction']);
+    assert.strictEqual(valueOf(noSpace.children[0]), 'hi');
+  });
+
+  it('leaves a no-value namespace name as uri null and keeps an empty uri', () => {
+    const absent = mapped(keepAll());
+    assert.strictEqual(uriOf(absent.attributes[0]), null);
+    const empty = M.MapInfoItemToXML(
+      elementItem('a', '', [], [], []),
+      defaults()
+    );
+    assert.strictEqual(empty.$tag, 0);
+    assert.strictEqual(uriOf(empty.node), '');
+  });
+
+  it('returns TypeError for an unexpanded entity and null for a document type', () => {
+    const entity = M.MapInfoItemToXML(Item.create_UnexpandedEntityItem(), defaults());
+    assert.strictEqual(entity.$tag, 2);
+    const nested = M.MapInfoItemToXML(
+      elementItem('a', null, [Item.create_UnexpandedEntityItem()], [], []),
+      defaults()
+    );
+    assert.strictEqual(nested.$tag, 2);
+    const doctype = M.MapInfoItemToXML(Item.create_DocumentTypeItem(), defaults());
+    assert.strictEqual(doctype.$tag, 1);
+  });
+});
+
+describe('§10.3.1 ToXML applied to a string', () => {
+  it('returns an empty text node for an empty string', () => {
+    const node = expectNode(toXml('', ''));
+    assert.strictEqual(kind(node), 'text');
+    assert.strictEqual(valueOf(node), '');
+    assert.strictEqual(localOf(node), null);
+  });
+
+  it('returns one element with no namespace when the default namespace is empty', () => {
+    const node = expectNode(toXml('<a/>', ''));
+    assert.strictEqual(kind(node), 'element');
+    assert.strictEqual(localOf(node), 'a');
+    assert.strictEqual(uriOf(node), null);
+    assert.strictEqual(node.children.length, 0);
+    assert.strictEqual(node.attributes.length, 0);
+    assert.deepStrictEqual(bindings(node), []);
+  });
+
+  it('rejects a string with more than one child', () => {
+    expectSyntax(toXml('<a/><b/>', ''));
+  });
+
+  it('keeps a text child', () => {
+    const node = expectNode(toXml('<a>hi</a>', ''));
+    assert.strictEqual(localOf(node), 'a');
+    assert.strictEqual(node.children.length, 1);
+    assert.strictEqual(kind(node.children[0]), 'text');
+    assert.strictEqual(valueOf(node.children[0]), 'hi');
+  });
+
+  it('expands a predefined entity, a character reference, and CDATA', () => {
+    assert.strictEqual(valueOf(expectNode(toXml('&lt;', ''))), '<');
+    assert.strictEqual(valueOf(expectNode(toXml('&#65;', ''))), 'A');
+    assert.strictEqual(valueOf(expectNode(toXml('&#x3C;', ''))), '<');
+    assert.strictEqual(valueOf(expectNode(toXml('<![CDATA[x<y]]>', ''))), 'x<y');
+    assert.strictEqual(valueOf(expectNode(toXml('a<![CDATA[b]]>c', ''))), 'abc');
+  });
+
+  it('rejects an undeclared entity, a document type, a mismatched end tag, and an empty prefixed binding', () => {
+    for (const s of ['&foo;', '<!DOCTYPE a>', '<a></b>', '<a xmlns:p=""/>', '&#X41;', '&#0;']) {
+      expectSyntax(toXml(s, ''));
+    }
+  });
+
+  it('applies the wrapper default namespace and lets a child declaration replace it', () => {
+    const wrapped = expectNode(toXml('<a/>', 'http://e'));
+    assert.strictEqual(uriOf(wrapped), 'http://e');
+    assert.deepStrictEqual(bindings(wrapped), [{ uri: 'http://e', prefix: '' }]);
+    const replaced = expectNode(toXml('<a xmlns="http://f"/>', 'http://e'));
+    assert.strictEqual(uriOf(replaced), 'http://f');
+    assert.deepStrictEqual(bindings(replaced), [{ uri: 'http://f', prefix: '' }]);
+    const cleared = expectNode(toXml('<a xmlns=""/>', 'http://e'));
+    assert.strictEqual(uriOf(cleared), null);
+    assert.deepStrictEqual(bindings(cleared), []);
+  });
+
+  it('gives an unprefixed attribute no namespace and resolves a prefixed attribute', () => {
+    const plain = expectNode(toXml('<a xmlns="http://e" id="v"/>', ''));
+    assert.strictEqual(uriOf(plain), 'http://e');
+    assert.strictEqual(uriOf(plain.attributes[0]), null);
+    assert.strictEqual(valueOf(plain.attributes[0]), 'v');
+    const prefixed = expectNode(toXml('<a p:id="v" xmlns:p="http://p"/>', ''));
+    assert.strictEqual(localOf(prefixed.attributes[0]), 'id');
+    assert.strictEqual(uriOf(prefixed.attributes[0]), 'http://p');
+    assert.strictEqual(valueOf(prefixed.attributes[0]), 'v');
+  });
+
+  it('normalizes attribute whitespace and keeps a character reference to a line break', () => {
+    const literal = expectNode(toXml('<a id="x\ny"/>', ''));
+    assert.strictEqual(valueOf(literal.attributes[0]), 'x y');
+    const referred = expectNode(toXml('<a id="x&#xA;y"/>', ''));
+    assert.strictEqual(valueOf(referred.attributes[0]), 'x\ny');
+  });
+
+  it('normalizes a CR LF pair in element content to one line feed', () => {
+    const node = expectNode(toXml('<a>a\r\nb</a>', ''));
+    assert.strictEqual(valueOf(node.children[0]), 'a\nb');
+  });
+
+  it('reads processing-instruction content after the whitespace that follows the target', () => {
+    const empty = expectNode(toXml('<?t?>', '', keepAll()));
+    assert.strictEqual(kind(empty), 'processing-instruction');
+    assert.strictEqual(localOf(empty), 't');
+    assert.strictEqual(valueOf(empty), '');
+    const spaced = expectNode(toXml('<?t  hi there?>', '', keepAll()));
+    assert.strictEqual(valueOf(spaced), 'hi there');
+  });
+});
+
+describe('§10.4.1 ToXMLList applied to a string', () => {
+  it('returns every element child', () => {
+    const nodes = expectList(toList('<a/><b/>', ''));
+    assert.strictEqual(nodes.length, 2);
+    assert.strictEqual(localOf(nodes[0]), 'a');
+    assert.strictEqual(localOf(nodes[1]), 'b');
+    assert.strictEqual(uriOf(nodes[0]), null);
+    assert.strictEqual(uriOf(nodes[1]), null);
+  });
+
+  it('returns one text node for a text-only string and an empty list for an empty string', () => {
+    const hi = expectList(toList('hi', ''));
+    assert.strictEqual(hi.length, 1);
+    assert.strictEqual(kind(hi[0]), 'text');
+    assert.strictEqual(valueOf(hi[0]), 'hi');
+    assert.strictEqual(expectList(toList('', '')).length, 0);
+    assert.strictEqual(expectList(toList(' \n\t', '')).length, 0);
+    const kept = expectList(toList(' \n\t', '', settings(true, true, false)));
+    assert.strictEqual(kept.length, 1);
+    assert.strictEqual(valueOf(kept[0]), ' \n\t');
+  });
+
+  it('rejects the same strings §10.3.1 rejects', () => {
+    for (const s of ['&foo;', '<!DOCTYPE a>', '<a></b>', '<a xmlns:p=""/>', '&#X41;', '&#0;']) {
+      expectListSyntax(toList(s, ''));
+    }
+  });
+
+  it('applies the wrapper namespace to each unprefixed element', () => {
+    const nodes = expectList(toList('<a/><b/>', 'http://e'));
+    assert.strictEqual(uriOf(nodes[0]), 'http://e');
+    assert.strictEqual(uriOf(nodes[1]), 'http://e');
+  });
+});

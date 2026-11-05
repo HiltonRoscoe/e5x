@@ -104,11 +104,24 @@ Formally (L14/L15): `Get(x,"*") == x.children`, but `elements(x,"*") ⊆ x.child
 
 ```
 dafny/
-  Types.dfy     — §9.1, §9.2, §13.2, §13.3: types + WellFormed invariant
-  Core.dfy      — §9.1.1.1, §9.1.1.6: [[Get]] and [[HasProperty]]
-  Prototype.dfy — §13.4.4: XML.prototype methods (pure functions)
-  Lemmas.dfy    — 15 machine-checked verification lemmas
-  README.md     — this file
+  Types.dfy            — §9.1, §9.2, §13.2, §13.3: types, WellFormed, QNameToString, QNamePrototypeToString
+  Settings.dfy         — §13.4.3.2–.9: XML constructor settings
+  Infoset.dfy          — §10.3.2.1 MapInfoItemToXML
+  XmlNames.dfy         — XML 1.0 Fifth Edition Char and Name; Namespaces in XML 1.0 NCName
+  XmlParse.dfy         — element fragment for §10.3.1 step 3 and §10.4.1 step 3
+  ToXml.dfy            — §10.3.1 ToXMLFromString and §10.4.1 ToXMLListFromString
+  Names.dfy            — Namespace and QName constructors, [[GetNamespace]], [[AddInScopeNamespace]], removeNamespace, setLocalName, setNamespace
+  Core.dfy             — §9.1.1.1, §9.1.1.6: [[Get]] and [[HasProperty]]
+  Prototype.dfy        — §13.4.4: XML.prototype methods (pure functions)
+  E4XListPrototype.dfy — §13.5.4 and §9.2.1: XMLList aggregation
+  ListLemmas.dfy       — XMLList lemmas
+  Serialise.dfy        — §10.1 subset ToXMLString, §10.2 ToXMLStringSpec / ToXMLStringList, §13.4.4.33 ToString
+  Construct.dfy        — CreateElement / CreateList (Babel entry points)
+  Internal.dfy         — §9.1.1.4–.10, §9.2.1.6/.8/.9, and §13.4.4.26 normalize
+  Lemmas.dfy           — single-node lemmas L1–L15
+  Xdm.dfy              — XDM node store, WellFormed, DepthBound, ghost accessors
+  E4xMutations.dfy     — LocalNsBindings, AddNamespaceBinding, Delete/Insert/ReplaceChild
+  README.md            — this file
 ```
 
 ---
@@ -175,12 +188,15 @@ making the Dafny proofs simpler and the generated JS more efficient.
 
 ---
 
-## Phase 2 roadmap
+## Still out of scope
 
-1. **XMLList.`[[Get]]` / `[[Put]]`** — the list-level internal operators
-2. **`[[Put]]` / `[[Delete]]`** — mutation (requires mutable wrapper layer)
-3. **`toXMLString()`** — serialisation (§10.2)
-4. **`copy()`** / `[[DeepCopy]]`** — structural cloning (§9.1.1.8)
-5. **`descendants()`** — deep traversal (§13.4.4.12)
-6. **E5X query expressions** — `query from … where … return` sugar (E5X proposal §4.2)
-7. **FontoXPath backend integration** — for full XQuery 3.1 power (E5X proposal §8)
+These have no verifying Dafny method. The runtime must not grow them until a proof exists.
+
+1. **`[[Put]]` / `[[Delete]]`** — property assignment and `delete` (§9.1.1.2–5). The property trap throws.
+2. **`[[DeepCopy]]`, `[[Resolve]]`, `[[Append]]`** (§9.1.1.7–8)
+3. **`descendants()`** (§13.4.4.12)
+4. **XML parser** (§13.4.1–2). `createElement` only builds the shapes `Construct.dfy` proves.
+5. **`for-each-in`** (§12.3) — removed from E5X
+6. **E5X query expressions** and **FontoXPath**
+
+`InsertChild` / `ReplaceChild` still `assume {:axiom} Acyclic(store')`. The requires do not forbid grafting a root under its own descendant, so the assume is not just a missing calculation. See `IMPLEMENTATION.md`.

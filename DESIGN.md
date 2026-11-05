@@ -149,11 +149,13 @@ The E4X XML type is a **thin mutable wrapper** over a DOM node. The E4X XMLList 
 | `XMLList` | sequence of nodes (mutable wrapper) | `Array<Node>` + TargetObject/TargetProperty |
 | `QName` | `xs:QName` | `{namespaceURI, localName, prefix}` |
 | `Namespace` | namespace binding | `{prefix, namespaceURI}` |
-| `[[InScopeNamespaces]]` | `dm:namespace-bindings()` | Computed from DOM ancestor chain |
+| `[[InScopeNamespaces]]` | E4X stored set, not `dm:namespace-bindings()` | Per-element `WeakMap` (`LocalNsBindings`) |
 | `ToXML(XQuery item)` | XDM node → E4X wrapper | DOM Node → XML wrapper |
 | Schema typed value (future) | `dm:typed-value()` / `dm:type-name()` | Side table: DOM node identity → `xs:type` |
 
 DOM nodes do not carry typed values natively. Schema type information, when needed, will be maintained in a side table keyed on DOM node identity, populated after XSD validation and consulted by the E4X layer when exposing typed values. This is deferred to the schema integration phase.
+
+**Namespace bindings conflict.** XDM `dm:namespace-bindings()` (`ComputedNsBindings` in `dafny/Xdm.dfy`) walks ancestors. ECMA-357 §9.1.1.13 does not require `[[InScopeNamespaces]]` to contain the parent's bindings. The verified operation is `LocalNsBindings` / `AddNamespaceBinding` in `dafny/E4xMutations.dfy`: a set stored on that element. For `[[InScopeNamespaces]]`, ECMA-357 §9.1.1.13 takes precedence. `ComputedNsBindings` stays a ghost accessor. The DOM refinement is a `WeakMap` from element identity to `prefix → uri`. It is not an `xmlns` attribute, because `AddNamespaceBinding` does not change `attrIds`.
 
 ---
 
@@ -162,20 +164,18 @@ DOM nodes do not carry typed values natively. Schema type information, when need
 ### Files
 - `dafny/Xdm.dfy` — XDM reference model: types, `WellFormed`, `AncestorCount`/`Acyclic`, and the four XDM read accessor ghost functions (`StringValue`, `NodeName`, `ComputedNsBindings`, `TypedValue`). 21 checks, 0 errors.
 - `dafny/E4xMutations.dfy` — E4X-specific layer: `LocalNsBindings`, `SetParent`, and the four mutation methods. 15 checks, 0 errors.
-- `lib/node-model.js` — compiled JS output (52 KB). **Sidecar test oracle only — not the production runtime.** The production runtime uses DOM nodes. Conformance tests for the DOM adapter are run against this file.
+- `oracle/node-model.js` — compiled from `E4xMutations.dfy` (includes `Xdm.dfy`). **Sidecar test oracle only — not the production runtime.** The production runtime uses DOM nodes. Conformance tests for the DOM adapter are run against this file.
+- `oracle/e4x-core.js` — compiled from the immutable E4X modules, including `Construct.dfy`.
 
 ### Proof status
 | Element | Status |
 |---|---|
-| Types, `WellFormed`, accessor ghost functions | Fully proved (`Xdm.dfy`) |
-| `AddNamespaceBinding` | Fully proved (`E4xMutations.dfy`) |
-| `DeleteChild`, `InsertChild`, `ReplaceChild` | Specs verified; WellFormed preservation uses `assume {:axiom}` |
+| Types, `WellFormed`, accessor ghost functions, `DepthBound` | Proved (`Xdm.dfy`). `DepthBound` has a proof body. |
+| `AddNamespaceBinding`, `DeleteChild` | Proved (`E4xMutations.dfy`), including `WellFormed` preservation |
+| `InsertChild`, `ReplaceChild` | `WellFormed_NoDepth` proved. `Acyclic(store')` is still `assume {:axiom}` |
 
-### Known TODOs
-- **`ChildrenHaveCorrectParent`**: `WellFormed` in `Xdm.dfy` needs a bidirectional `ParentConsistency` sub-predicate asserting that if `id ∈ p.childIds` then `NodeParent(store[id]) == Some(p)`. Without it, three acyclicity assertions in the mutation methods must be axiomatised.
-- **`DeleteChildWellFormed` lemma**: full structural preservation proof for `DeleteChild`.
-- **`InsertChildWellFormed` lemma**: full structural preservation proof for `InsertChild`.
-- **`ReplaceChildWellFormed` lemma**: full structural preservation proof for `ReplaceChild`.
+### Known gap
+`InsertChild` and `ReplaceChild` require the new node to have no parent and to not be the parent itself. That does not forbid inserting a root under its own descendant, which creates a cycle. `Acyclic(store')` is therefore not a consequence of the current `requires`. The DOM refinement throws `HierarchyRequestError` on that insertion. Closing the gap means adding an ancestor precondition and proving `Acyclic`, not deleting the `assume` against the current contract.
 
 ---
 ## Summary
@@ -194,76 +194,3 @@ DOM nodes do not carry typed values natively. Schema type information, when need
 | Unicode Normalization | UTR #15 (1998) | UAX #15 (current) |
 
 ---
-
-## Data Model
-
-### What E4X defined and anticipated
-
-ECMA-357 defines its own internal data model — not the XML Infoset itself, but a custom model that uses the Infoset as a normative reference point. The E4X model has:
-
-- **Five node kinds** (stored in `[[Class]]`): `"element"`, `"attribute"`, `"text"`, `"comment"`, `"processing-instruction"`. No document node. No namespace node.
-- **`XML` type** — a single node: ordered indexed children, a set of attributes, a set of in-scope namespaces, a QName or null name, and a parent pointer.
-- **`XMLList` type** — an ordered indexed collection of `XML` objects, plus `[[TargetObject]]` and `[[TargetProperty]]` back-pointers supporting mutating write-through assignment.
-- **`QName`** — uri + localName + optional prefix.
-- **`Namespace`** — prefix + uri.
-
-The Infoset appears in the spec as the vocabulary for `MapInfoItemToXML` (§10.3.2), which defines how external data maps into the E4X model. §10.3.1 immediately qualifies this:
-
-> *"The use of a W3C XML Information Item is purely illustrative. A W3C XML Information Item is not required to perform this type conversion and implementations may use any mechanism that provides the same semantics."*
-
-The spec also explicitly named XQuery items as anticipated input in §10.3.2:
-
-> *"It permits implementations to create an XML object from a W3C DOM object, XPath node, XQuery item or an instance of any other data model that can be mapped to a W3C XML Information Item."*
-
-This was written in 2004, while XQuery 1.0 was still in draft. Combined with §9's forward-looking note — *"Future versions will also provide the capability to derive user-defined types for specific XML vocabularies using XML Schemas"* — the spec was clearly anticipating the XQuery Data Model as its eventual trajectory.
-
----
-
-### Why XDM, not the XML Infoset, as normative reference
-
-This implementation uses the **XQuery/XPath Data Model 3.1 (XDM)** as its primary normative data model reference in place of the XML Information Set. The Infoset reference is retained only for the `MapInfoItemToXML` bridge definition.
-
-**Structural alignment.** The Infoset models text content as individual *character information items*, one per character. `MapInfoItemToXML` has to stitch these into a single text node by grouping contiguous character items with the same parent — a non-trivial bridging algorithm invented solely to cross this conceptual gap. XDM has proper string-valued text nodes, exactly matching E4X's `"text"` class. No bridging algorithm needed.
-
-**XMLList is a node sequence.** XDM's fundamental result type is a *sequence* of items. E4X's `XMLList` is a sequence of XML nodes. Every XPath 3.1 path expression returns an XDM sequence; every E4X property accessor returns an `XMLList`. Specifying `XMLList` in XDM terms makes the mapping direct. The Infoset has no sequence concept at all.
-
-**Query backend alignment.** FontoXPath operates natively on XDM semantics. If the E4X data model were specified in Infoset terms, every FontoXPath result would require a translation pass back through Infoset vocabulary before it could be expressed as an `XMLList`. Specifying in XDM terms means the query engine and the E4X runtime share the same conceptual node representation with no intermediate conversion.
-
-**Node identity.** XDM has a well-specified notion of node identity — two nodes are the same iff they share identity, independent of value equality. The Infoset has no formal identity model. This matters for E4X's `[[Equals]]` semantics and for the `[[TargetObject]]` write-through assignment, both of which require stable node identity.
-
-**Typed values — XDM supersedes PSVI.** The Infoset's answer to schema-derived typing is PSVI (Post-Schema-Validation Infoset), which augments information items with `[type definition]`, `[schema normalized value]`, `[validity]`, and `[schema error code]` properties. XDM was designed as a cleaner replacement for PSVI in the query context: it carries the same type annotation (`dm:type-name()`) and typed value (`dm:typed-value()`) without PSVI's validation-status properties (`[validity]`, `[schema error code]`), which are outside E4X's scope. An unvalidated node carries `xs:untyped` / `xs:untypedAtomic`; a schema-validated node carries the derived type (`xs:date`, `xs:integer`, etc.). The §9 forward-looking note about XML Schema integration is fully satisfied by XDM typed values. No Infoset or PSVI path is needed to reach typed values.
-
----
-
-### Concrete representation — DOM nodes
-
-XDM is a **logical specification**, not a concrete API or wire format. Every XDM implementation (Saxon, FontoXPath, BaseX) has its own private in-memory node representation; there is no portable "XDM object" to pass between libraries. Using XDM as the normative reference eases the conceptual mapping — the abstractions align — but does not eliminate the need to choose a concrete node representation. A mapping layer is always required; XDM makes it smaller and better-defined.
-
-This implementation uses **DOM Living Standard nodes** as the concrete backing store:
-
-- DOM nodes are available natively in every browser and Node.js environment with no dependencies.
-- FontoXPath accepts DOM nodes directly as its context node input and returns DOM nodes in result sequences — no adapter needed at the query boundary.
-- The correspondence between DOM node properties and XDM accessors is well-defined: `node.localName` = `dm:local-name()`, `node.namespaceURI` = `dm:namespace-uri()`, `node.nodeValue` = `dm:string-value()` for leaf nodes, and so on.
-- Mutations are applied through standard DOM mutation APIs, and are reflected immediately in any E4X wrapper holding the same node reference.
-
-The E4X `XML` type is a **thin mutable wrapper** over a single DOM node. The E4X `XMLList` type is a **mutable sequence facade** over an array of DOM node references, augmented with the `[[TargetObject]]` and `[[TargetProperty]]` back-pointers that E4X requires for write-through assignment (e.g. `employees[0].name = "John"` propagating back into the DOM tree). XDM sequences are immutable values; E4X's mutation model lives entirely in this facade layer above DOM.
-
-DOM nodes do not carry typed values natively. When schema type information is needed (future work), it will be maintained in a **side table keyed on DOM node identity**, populated after XSD validation and consulted by the E4X layer when exposing typed values via `dm:typed-value()` semantics.
-
----
-
-### Node-kind mapping
-
-| E4X concept | XDM reference | Concrete (DOM) |
-|---|---|---|
-| `XML [[Class]] = "element"` | element node | `Element` |
-| `XML [[Class]] = "attribute"` | attribute node | `Attr` |
-| `XML [[Class]] = "text"` | text node | `Text` |
-| `XML [[Class]] = "comment"` | comment node | `Comment` |
-| `XML [[Class]] = "processing-instruction"` | PI node | `ProcessingInstruction` |
-| `XMLList` | sequence of nodes (mutable wrapper) | `Node[]` + TargetObject/TargetProperty |
-| `QName` | `xs:QName` | `{ namespaceURI, localName, prefix }` |
-| `Namespace` | namespace binding | `{ prefix, namespaceURI }` |
-| `[[InScopeNamespaces]]` | `dm:namespace-bindings()` | Computed from DOM ancestor chain |
-| `ToXML(XQuery item)` | XDM node → E4X wrapper | DOM `Node` → `XML` wrapper |
-| Schema typed value (future) | `dm:typed-value()` / `dm:type-name()` | Side table: DOM node identity → `xs:type` |

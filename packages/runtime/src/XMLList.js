@@ -3,6 +3,50 @@
 const { parsePropertyKey } = require('./XML');
 
 /**
+ * Item array. A symbol so the [[Get]] trap does not treat it as a property name.
+ * @type {symbol}
+ */
+const LIST_ITEMS = Symbol('e5x.listItems');
+
+const XMLLIST_MEMBERS = new Set([
+  'length', 'item', 'children', 'attributes', 'elements', 'text', 'comments',
+  'processingInstructions', 'hasComplexContent', 'hasSimpleContent',
+  '_get', '_hasProperty', 'toString', 'toArray', 'constructor'
+]);
+
+/**
+ * Read-only property trap for XMLList. String keys go through [[Get]].
+ * Assignment and deletion are [[Put]] / [[Delete]] and throw.
+ *
+ * @ecma357 §9.2.1.1 XMLList.[[Get]](P)
+ * @proof dafny/E4XListPrototype.dfy#Get
+ * @proof-status proven
+ */
+const xmlListProxyHandler = {
+  get(target, prop, receiver) {
+    if (prop === LIST_ITEMS) return target[LIST_ITEMS];
+    if (prop === Symbol.toStringTag) return 'XMLList';
+    if (prop === Symbol.iterator) return target[Symbol.iterator].bind(receiver);
+    if (typeof prop === 'symbol') return undefined;
+    if (XMLLIST_MEMBERS.has(prop)) {
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(receiver) : value;
+    }
+    return target._get.call(receiver, prop);
+  },
+  set() {
+    throw new TypeError(
+      'E5X: property assignment is XMLList.[[Put]] (ECMA-357 §9.2.1.2) and has no Dafny proof.'
+    );
+  },
+  deleteProperty() {
+    throw new TypeError(
+      'E5X: property deletion is XMLList.[[Delete]] (ECMA-357 §9.2.1.3) and has no Dafny proof.'
+    );
+  }
+};
+
+/**
  * XMLList — ordered list of XML objects  (ECMA-357 §9.2, §13.5.4)
  *
  * DOM-backed reification of dafny/E4XListPrototype.dfy (E4XListPrototype module).
@@ -15,17 +59,23 @@ const { parsePropertyKey } = require('./XML');
  * @proof-status proven  (206 checks, 0 errors — see dafny:verify)
  */
 class XMLList {
-  /** @type {import('./XML').XML[]} */
-  #items;
-
   /**
    * @param {import('./XML').XML[]} items — ordered array of XML objects
+   *
+   * @ecma357 §9.2 The XMLList Type
+   * @proof dafny/Types.dfy#XMLList
+   * @proof-status axiomatized
+   *   `type XMLList = seq<XMLNode>` is the abstract sequence. This object is
+   *   that sequence plus the Proxy that dispatches [[Get]]. [[TargetObject]] and
+   *   [[TargetProperty]] are not stored: write-through assignment is [[Put]],
+   *   which is unproved.
    */
   constructor(items = []) {
     if (!Array.isArray(items)) {
       throw new TypeError('E5X XMLList: constructor requires an array of XML objects');
     }
-    this.#items = items;
+    this[LIST_ITEMS] = items;
+    return new Proxy(this, xmlListProxyHandler);
   }
 
   // ===========================================================================
@@ -42,14 +92,20 @@ class XMLList {
    * @oracle-test oracle/test/list-prototype.test.js
    * @returns {number}
    */
-  length() { return this.#items.length; }
+  length() { return this[LIST_ITEMS].length; }
 
   /**
    * Returns the XML object at index `i`, or `null` if out of bounds.
+   *
+   * @ecma357 §9.2.1.1 XMLList.[[Get]](P) numeric case
+   * @proof dafny/E4XListPrototype.dfy#Get
+   * @proof-status axiomatized
+   * @proof-gap `item(i)` is the single node inside `Get(NumericKey(i))`, or
+   *   `null` when that list is empty. `Get` itself returns a list.
    * @param {number} i
    * @returns {import('./XML').XML|null}
    */
-  item(i) { return this.#items[i] ?? null; }
+  item(i) { return this[LIST_ITEMS][i] ?? null; }
 
   // ===========================================================================
   // §13.5.4.4 — XMLList.prototype.children()
@@ -66,7 +122,8 @@ class XMLList {
    * @returns {XMLList}
    */
   children() {
-    return new XMLList(this.#items.flatMap(x => x.children()));
+    // x.children() is an XMLList. flatMap only flattens arrays, so take toArray().
+    return new XMLList(this[LIST_ITEMS].flatMap(x => x.children().toArray()));
   }
 
   // ===========================================================================
@@ -84,7 +141,7 @@ class XMLList {
    * @returns {XMLList}
    */
   attributes() {
-    return new XMLList(this.#items.flatMap(x => x.attributes()));
+    return new XMLList(this[LIST_ITEMS].flatMap(x => x.attributes().toArray()));
   }
 
   // ===========================================================================
@@ -103,7 +160,7 @@ class XMLList {
    * @returns {XMLList}
    */
   elements(name = '*') {
-    return new XMLList(this.#items.flatMap(x => x.elements(name)));
+    return new XMLList(this[LIST_ITEMS].flatMap(x => x.elements(name).toArray()));
   }
 
   // ===========================================================================
@@ -121,7 +178,7 @@ class XMLList {
    * @returns {XMLList}
    */
   text() {
-    return new XMLList(this.#items.flatMap(x => x.text()));
+    return new XMLList(this[LIST_ITEMS].flatMap(x => x.text().toArray()));
   }
 
   // ===========================================================================
@@ -138,7 +195,7 @@ class XMLList {
    * @returns {XMLList}
    */
   comments() {
-    return new XMLList(this.#items.flatMap(x => x.comments()));
+    return new XMLList(this[LIST_ITEMS].flatMap(x => x.comments().toArray()));
   }
 
   // ===========================================================================
@@ -156,7 +213,7 @@ class XMLList {
    * @returns {XMLList}
    */
   processingInstructions(name = '*') {
-    return new XMLList(this.#items.flatMap(x => x.processingInstructions(name)));
+    return new XMLList(this[LIST_ITEMS].flatMap(x => x.processingInstructions(name).toArray()));
   }
 
   // ===========================================================================
@@ -175,8 +232,8 @@ class XMLList {
    * @returns {boolean}
    */
   hasComplexContent() {
-    if (this.#items.length === 0) return false;
-    if (this.#items.length === 1) return this.#items[0].hasComplexContent();
+    if (this[LIST_ITEMS].length === 0) return false;
+    if (this[LIST_ITEMS].length === 1) return this[LIST_ITEMS][0].hasComplexContent();
     return true;
   }
 
@@ -196,8 +253,8 @@ class XMLList {
    * @returns {boolean}
    */
   hasSimpleContent() {
-    if (this.#items.length === 0) return true;
-    if (this.#items.length === 1) return this.#items[0].hasSimpleContent();
+    if (this[LIST_ITEMS].length === 0) return true;
+    if (this[LIST_ITEMS].length === 1) return this[LIST_ITEMS][0].hasSimpleContent();
     return false;
   }
 
@@ -221,13 +278,13 @@ class XMLList {
     switch (parsed.kind) {
       case 'numeric':
         // Numeric: return the item at that index (or empty list if OOB).
-        return new XMLList(parsed.index < this.#items.length
-          ? [this.#items[parsed.index]]
+        return new XMLList(parsed.index < this[LIST_ITEMS].length
+          ? [this[LIST_ITEMS][parsed.index]]
           : []);
       case 'attr':
       case 'child':
         // Named / attr: aggregate _get(key) across all items.
-        return new XMLList(this.#items.flatMap(x => x._get(key)));
+        return new XMLList(this[LIST_ITEMS].flatMap(x => x._get(key).toArray()));
     }
     /* istanbul ignore next */
     return new XMLList([]);
@@ -255,17 +312,42 @@ class XMLList {
   // Object inspection
   // ===========================================================================
 
+  /**
+   * @proof dafny/Types.dfy#XMLList
+   * @proof-status out-of-scope
+   *   `Symbol.toStringTag` is an ECMAScript inspection hook, not an ECMA-357 operation.
+   */
   get [Symbol.toStringTag]() { return 'XMLList'; }
 
-  [Symbol.iterator]() { return this.#items[Symbol.iterator](); }
+  /**
+   * @proof dafny/Types.dfy#XMLList
+   * @proof-status out-of-scope
+   *   Iteration yields the sequence in order. ECMA-357 `for-each-in` is removed from E5X.
+   */
+  [Symbol.iterator]() { return this[LIST_ITEMS][Symbol.iterator](); }
 
+  /**
+   * @ecma357 §13.5.4.35 XMLList.prototype.toString()
+   * @proof dafny/Serialise.dfy#ToString
+   * @proof-status axiomatized
+   * @proof-gap A one-item list uses that item's `toString` (`ToString`). A
+   *   longer list returns a debug label. The spec concatenates every item.
+   *   That concatenation is not a proved function.
+   */
   toString() {
-    if (this.#items.length === 1) return this.#items[0].toString();
-    return `[XMLList(${this.#items.length})]`;
+    if (this[LIST_ITEMS].length === 1) return this[LIST_ITEMS][0].toString();
+    return `[XMLList(${this[LIST_ITEMS].length})]`;
   }
 
-  /** Expose the raw XML[] array for oracle conformance tests. */
-  toArray() { return [...this.#items]; }
+  /**
+   * Copy of the underlying sequence, for oracle tests.
+   *
+   * @proof dafny/Types.dfy#XMLList
+   * @proof-status out-of-scope
+   *   Not an ECMA-357 operation.
+   * @returns {import('./XML').XML[]}
+   */
+  toArray() { return [...this[LIST_ITEMS]]; }
 }
 
 module.exports = { XMLList };

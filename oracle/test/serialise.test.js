@@ -111,6 +111,37 @@ describe('EscapeAttr — Serialise.dfy#EscapeAttr', () => {
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
+// §10.2.1.1 EscapeElementValue and §10.2.1.2 EscapeAttributeValue
+// ToXMLString still uses EscapeText / EscapeAttr. These are the spec functions.
+// ═════════════════════════════════════════════════════════════════════════════
+describe('§10.2.1.1 EscapeElementValue', () => {
+  const CASES = [
+    { input: '', expected: '' },
+    { input: 'a<b>c&d', expected: 'a&lt;b&gt;c&amp;d' },
+    { input: 'plain', expected: 'plain' }
+  ];
+
+  for (const c of CASES) {
+    it(`escapes <, >, and & in ${JSON.stringify(c.input)}`, () => {
+      assert.strictEqual(oStr(S.EscapeElementValue(ds(c.input))), c.expected);
+    });
+  }
+});
+
+describe('§10.2.1.2 EscapeAttributeValue', () => {
+  it('escapes quotes, <, &, and the three whitespace characters', () => {
+    assert.strictEqual(
+      oStr(S.EscapeAttributeValue(ds('a<b>c&d"e'))),
+      'a&lt;b>c&amp;d&quot;e'
+    );
+    assert.strictEqual(
+      oStr(S.EscapeAttributeValue(ds('\n\r\t'))),
+      '&#xA;&#xD;&#x9;'
+    );
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
 // ToXMLString — per node kind
 // ═════════════════════════════════════════════════════════════════════════════
 describe('ToXMLString — Serialise.dfy#ToXMLString', () => {

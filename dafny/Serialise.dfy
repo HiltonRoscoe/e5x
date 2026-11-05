@@ -1,8 +1,8 @@
-// Serialise.dfy — XML serialisation to string  (ECMA-357 §10.1)
+// Serialise.dfy — XML serialisation to string (ECMA-357 §10.1, §10.2)
 //
-// Implements ToXMLString(), which converts a WellFormed XMLNode tree into
-// an XML text representation, plus the escaping helpers used for text and
-// attribute values.
+// ToXMLString is the subset without settings, ancestor namespaces, or indent.
+// ToXMLStringSpec and ToXMLStringList are §10.2.1 and §10.2.2.
+// ToString still calls the subset.
 //
 // Key properties proved:
 //   SerialiseNonEmpty    |ToXMLString(x)| > 0 for all non-Text nodes
@@ -16,6 +16,8 @@
 // Escaping functions:
 //   EscapeText(s): replaces & → &amp;, < → &lt; in text content.
 //   EscapeAttr(s): additionally replaces " → &quot; for attribute values.
+//   EscapeElementValue / EscapeAttributeValue are §10.2.1.1 and §10.2.1.2.
+//   ToXMLString still calls the two subset functions above.
 //
 // @proof-gap: Character-level replacement is defined recursively here and
 //   proved monotone (never shorter) and structurally correct.
@@ -27,6 +29,8 @@ module E4XSerialise {
 
   import opened E4XTypes
   import opened E4XPrototype
+  import opened E4XSettings
+  import opened E4XNames
 
   // =========================================================================
   // Escaping helpers
@@ -56,6 +60,43 @@ module E4XSerialise {
     else if s[0] == '<' then "&lt;"   + EscapeAttr(s[1..])
     else if s[0] == '"' then "&quot;" + EscapeAttr(s[1..])
     else                      [s[0]]  + EscapeAttr(s[1..])
+  }
+
+  // -------------------------------------------------------------------------
+  // §10.2.1.1 EscapeElementValue(s)
+  // '<' → "&lt;", '>' → "&gt;", '&' → "&amp;". Every other character is kept.
+  // ToXMLString does not call this yet. EscapeText is the subset it uses.
+  // -------------------------------------------------------------------------
+  function EscapeElementValue(s: string): string
+    ensures |EscapeElementValue(s)| >= |s|
+    decreases s
+  {
+    if |s| == 0 then ""
+    else if s[0] == '<' then "&lt;"  + EscapeElementValue(s[1..])
+    else if s[0] == '>' then "&gt;"  + EscapeElementValue(s[1..])
+    else if s[0] == '&' then "&amp;" + EscapeElementValue(s[1..])
+    else                      [s[0]] + EscapeElementValue(s[1..])
+  }
+
+  // -------------------------------------------------------------------------
+  // §10.2.1.2 EscapeAttributeValue(s)
+  // The tests are in the order the clause writes them.
+  // '"' → "&quot;", '<' → "&lt;", '&' → "&amp;",
+  // U+000A → "&#xA;", U+000D → "&#xD;", U+0009 → "&#x9;".
+  // '>' is not escaped. ToXMLString does not call this yet.
+  // -------------------------------------------------------------------------
+  function EscapeAttributeValue(s: string): string
+    ensures |EscapeAttributeValue(s)| >= |s|
+    decreases s
+  {
+    if |s| == 0 then ""
+    else if s[0] == '"'  then "&quot;" + EscapeAttributeValue(s[1..])
+    else if s[0] == '<'  then "&lt;"   + EscapeAttributeValue(s[1..])
+    else if s[0] == '&'  then "&amp;"  + EscapeAttributeValue(s[1..])
+    else if s[0] == '\n' then "&#xA;"  + EscapeAttributeValue(s[1..])
+    else if s[0] == '\r' then "&#xD;"  + EscapeAttributeValue(s[1..])
+    else if s[0] == '\t' then "&#x9;"  + EscapeAttributeValue(s[1..])
+    else                       [s[0]]  + EscapeAttributeValue(s[1..])
   }
 
   // =========================================================================
@@ -246,6 +287,17 @@ module E4XSerialise {
     // Comment: >=7, PI: >=4, Attribute: >=3, Element: >=5. All > 0.
   }
 
+  // §13.4.4.33 — XML.prototype.toString().
+  // Simple content uses the string-value (valueOf). Everything else uses ToXMLString.
+  // `fuel` bounds the element walk inside valueOf. The DOM refinement uses
+  // textContent, which is that walk with no fuel cap. Callers pass a fuel at
+  // least as large as the tree.
+  function ToString(x: XMLNode, fuel: nat): string
+    requires WellFormed(x)
+  {
+    if hasSimpleContent(x) then valueOf(x, fuel) else ToXMLString(x)
+  }
+
   // toString() contract: for simple-content nodes,
   // toString = valueOf (the string-value, using |x.children| as fuel bound),
   // not the XML serialisation.
@@ -264,6 +316,313 @@ module E4XSerialise {
     if !hasSimpleContent(x) && x.kind == Element {
       SerialiseElementHasAngleBrackets(x);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // §10.2.1 ToXMLString on XML, and §10.2.2 on XMLList.
+  //
+  // ECMA-357 2nd Edition, December 2005. AncestorNamespaces and IndentLevel
+  // are the optional arguments. An omitted ancestor set is empty (step 8).
+  // An omitted indent level is 0 (step 2). opts is the XML constructor
+  // settings record (§13.4.3.2–§13.4.3.6).
+  //
+  // The existing ToXMLString is the subset without settings, namespaces, or
+  // indent. ToString still calls that subset.
+  //
+  // Printed readings, followed as stated here:
+  //
+  //   Step 11 writes every name's namespace into one variable, and steps 13
+  //   and 25 read it beside x.[[Name]].localName. The prefix written there is
+  //   [[GetNamespace]] of x.[[Name]].
+  //
+  //   Step 15.b names the loop variable an and then reads a.[[Name]]. The
+  //   model reads an.[[Name]]. Step 15.b.iii.1 writes namespace.prefix after
+  //   step 15.b.ii has set ans.prefix. The model writes ans.prefix.
+  //
+  //   Step 15.b.i passes AncestorNamespaces, not the union computed in step
+  //   11. A prefix invented for an attribute in step 15 is not the prefix
+  //   step 11 stored, and §7.1.3 does not add it to the collection already
+  //   being iterated.
+  //
+  //   Step 20 writes XML.PrettyIndent. The property in §13.4.3.6 is
+  //   prettyIndent.
+  //
+  //   Step 3 indents with `for i = 0 to IndentLevel-1` (IndentLevel spaces).
+  //   Step 23.b indents with `for i = 0 to IndentLevel`. §7.1.3 includes the
+  //   end value, so the closing tag receives IndentLevel + 1 spaces. Both
+  //   editions print that.
+  //
+  //   §7.1.3 leaves set order implementation-dependent. Attributes are
+  //   emitted in list order, then the namespace declarations snapshotted
+  //   before step 15, in list order.
+  //
+  //   Step 11.b.i leaves the fresh prefix implementation-defined and says to
+  //   prefer the empty string. The model uses "" when it is free, otherwise
+  //   the first "n0", "n1", ... that is free.
+  //
+  //   "A LineTerminator" is not given a production in ECMA-357. The model
+  //   uses U+000A, the <LF> character named in §8.
+  //
+  //   XMLWhitespace characters are <SP>, <TAB>, <CR>, and <LF> (§8).
+  //
+  // [[GetNamespace]] throws when uri is null (§13.3.5.4 step 1). Serializable
+  // requires a non-null uri on every element and attribute name that step 11
+  // visits. A processing-instruction must have [[Name]] because step 7 reads
+  // localName.
+  // -------------------------------------------------------------------------
+
+  const Digits: string := "0123456789"
+
+  function DigitChar(d: nat): char
+    requires d < 10
+  {
+    Digits[d]
+  }
+
+  function NatToDec(n: nat): string
+    decreases n
+  {
+    if n < 10 then [DigitChar(n)]
+    else NatToDec(n / 10) + [DigitChar(n % 10)]
+  }
+
+  predicate IsXmlWhitespace(c: char) {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+  }
+
+  function TrimStart(s: string): string
+    decreases |s|
+  {
+    if |s| == 0 then ""
+    else if IsXmlWhitespace(s[0]) then TrimStart(s[1..])
+    else s
+  }
+
+  function TrimEnd(s: string): string
+    decreases |s|
+  {
+    if |s| == 0 then ""
+    else if IsXmlWhitespace(s[|s| - 1]) then TrimEnd(s[..|s| - 1])
+    else s
+  }
+
+  function TrimXmlWhitespace(s: string): string {
+    TrimEnd(TrimStart(s))
+  }
+
+  function Spaces(n: nat): string
+    ensures |Spaces(n)| == n
+    decreases n
+  {
+    if n == 0 then "" else " " + Spaces(n - 1)
+  }
+
+  function OpeningCount(level: int): nat {
+    if level <= 0 then 0 else level as nat
+  }
+
+  // §7.1.3 includes the end index, so this is level + 1 spaces when level >= 0.
+  function ClosingCount(level: int): nat {
+    if level < 0 then 0 else (level + 1) as nat
+  }
+
+  const LineFeed: string := "\n"
+
+  predicate PrefixUsed(nss: seq<Namespace>, prefix: string)
+    decreases nss
+  {
+    |nss| > 0 && (nss[0].prefix == Some(prefix) || PrefixUsed(nss[1..], prefix))
+  }
+
+  function FreshNumbered(used: seq<Namespace>, k: nat): string
+    requires k <= |used|
+    decreases |used| - k
+  {
+    if k == |used| || !PrefixUsed(used, "n" + NatToDec(k)) then
+      "n" + NatToDec(k)
+    else
+      FreshNumbered(used, k + 1)
+  }
+
+  function FreshPrefix(used: seq<Namespace>): string {
+    if !PrefixUsed(used, "") then ""
+    else FreshNumbered(used, 0)
+  }
+
+  predicate SameBinding(a: Namespace, b: Namespace) {
+    a.uri == b.uri && a.prefix == b.prefix
+  }
+
+  predicate BindingPresent(ns: Namespace, nss: seq<Namespace>)
+    decreases nss
+  {
+    |nss| > 0 && (SameBinding(ns, nss[0]) || BindingPresent(ns, nss[1..]))
+  }
+
+  function NewDeclarations(inScope: seq<Namespace>, ancestors: seq<Namespace>): seq<Namespace>
+    decreases inScope
+  {
+    if |inScope| == 0 then []
+    else if BindingPresent(inScope[0], ancestors) then
+      NewDeclarations(inScope[1..], ancestors)
+    else
+      [inScope[0]] + NewDeclarations(inScope[1..], ancestors)
+  }
+
+  function EnsureDeclared(q: QName, ancestors: seq<Namespace>, decls: seq<Namespace>): (Namespace, seq<Namespace>)
+    requires q.uri.Some?
+  {
+    var found := GetNamespace(q, ancestors + decls);
+    if found.prefix.Some? then (found, decls)
+    else
+      var created := Namespace(found.uri, Some(FreshPrefix(ancestors + decls)));
+      (created, decls + [created])
+  }
+
+  function AccumulateAttrDecls(attrs: seq<XMLNode>, ancestors: seq<Namespace>, decls: seq<Namespace>): seq<Namespace>
+    requires forall i | 0 <= i < |attrs| ::
+      attrs[i].name.Some? && attrs[i].name.value.uri.Some?
+    decreases attrs
+  {
+    if |attrs| == 0 then decls
+    else
+      var step := EnsureDeclared(attrs[0].name.value, ancestors, decls);
+      AccumulateAttrDecls(attrs[1..], ancestors, step.1)
+  }
+
+  function QualName(ns: Namespace, localName: string): string {
+    if ns.prefix.Some? && ns.prefix.value != "" then ns.prefix.value + ":" + localName
+    else localName
+  }
+
+  function EmitOneAttr(a: XMLNode, decls: seq<Namespace>, ancestors: seq<Namespace>): (string, seq<Namespace>)
+    requires a.name.Some? && a.name.value.uri.Some?
+  {
+    var ans0 := GetNamespace(a.name.value, ancestors);
+    var ans := if ans0.prefix.Some? then ans0
+               else Namespace(ans0.uri, Some(FreshPrefix(ancestors + decls)));
+    var next := if ans0.prefix.Some? || BindingPresent(ans, ancestors + decls) then decls
+                else decls + [ans];
+    var spelled := QualName(ans, a.name.value.localName);
+    (" " + spelled + "=\"" + EscapeAttributeValue(a.value) + "\"", next)
+  }
+
+  function EmitAttrs(attrs: seq<XMLNode>, decls: seq<Namespace>, ancestors: seq<Namespace>): (string, seq<Namespace>)
+    requires forall i | 0 <= i < |attrs| ::
+      attrs[i].name.Some? && attrs[i].name.value.uri.Some?
+    decreases attrs
+  {
+    if |attrs| == 0 then ("", decls)
+    else
+      var head := EmitOneAttr(attrs[0], decls, ancestors);
+      var tail := EmitAttrs(attrs[1..], head.1, ancestors);
+      (head.0 + tail.0, tail.1)
+  }
+
+  function EmitXmlns(ns: Namespace, live: seq<Namespace>, ancestors: seq<Namespace>): string {
+    var prefix := if ns.prefix.Some? then ns.prefix.value else FreshPrefix(ancestors + live);
+    var head := if prefix == "" then " xmlns=\"" else " xmlns:" + prefix + "=\"";
+    head + EscapeAttributeValue(ns.uri) + "\""
+  }
+
+  function EmitNsList(snapshot: seq<Namespace>, live: seq<Namespace>, ancestors: seq<Namespace>): string
+    decreases snapshot
+  {
+    if |snapshot| == 0 then ""
+    else EmitXmlns(snapshot[0], live, ancestors) + EmitNsList(snapshot[1..], live, ancestors)
+  }
+
+  predicate Serializable(x: XMLNode)
+    decreases x
+  {
+    WellFormed(x) &&
+    match x.kind
+    case Element =>
+      && x.name.Some?
+      && x.name.value.uri.Some?
+      && (forall i | 0 <= i < |x.attributes| ::
+           x.attributes[i].name.Some? && x.attributes[i].name.value.uri.Some?)
+      && (forall i | 0 <= i < |x.children| :: Serializable(x.children[i]))
+    case ProcessingInstruction => x.name.Some?
+    case Attribute => true
+    case Text => true
+    case Comment => true
+  }
+
+  predicate SerializableList(cs: seq<XMLNode>) {
+    forall i | 0 <= i < |cs| :: Serializable(cs[i])
+  }
+
+  function ToXMLStringSpec(x: XMLNode, ancestors: seq<Namespace>, indent: int, opts: XMLSettings): string
+    requires Serializable(x)
+    decreases x
+  {
+    var lead := if opts.prettyPrinting then Spaces(OpeningCount(indent)) else "";
+    match x.kind
+    case Text =>
+      if opts.prettyPrinting then
+        lead + EscapeElementValue(TrimXmlWhitespace(x.value))
+      else
+        EscapeElementValue(x.value)
+    case Attribute =>
+      lead + EscapeAttributeValue(x.value)
+    case Comment =>
+      lead + "<!--" + x.value + "-->"
+    case ProcessingInstruction =>
+      assert x.name.Some?;
+      lead + "<?" + x.name.value.localName + " " + x.value + "?>"
+    case Element =>
+      assert x.name.Some? && x.name.value.uri.Some?;
+      assert forall i | 0 <= i < |x.attributes| ::
+        x.attributes[i].name.Some? && x.attributes[i].name.value.uri.Some?;
+      assert SerializableList(x.children);
+      var decls0 := NewDeclarations(x.inScopeNamespaces, ancestors);
+      var named := EnsureDeclared(x.name.value, ancestors, decls0);
+      var decls1 := AccumulateAttrDecls(x.attributes, ancestors, named.1);
+      var attrs := EmitAttrs(x.attributes, decls1, ancestors);
+      var open := lead + "<" + QualName(named.0, x.name.value.localName) + attrs.0
+                  + EmitNsList(decls1, attrs.1, ancestors);
+      if |x.children| == 0 then open + "/>"
+      else
+        var indentChildren := |x.children| > 1 || x.children[0].kind != Text;
+        var breakLines := opts.prettyPrinting && indentChildren;
+        var next := if breakLines then indent + opts.prettyIndent else 0;
+        var kids := EmitKids(x.children, ancestors + decls1, next, opts, breakLines);
+        var closeLead := if breakLines then LineFeed + Spaces(ClosingCount(indent)) else "";
+        open + ">" + kids + closeLead + "</" + QualName(named.0, x.name.value.localName) + ">"
+  }
+
+  function EmitKids(cs: seq<XMLNode>, ancestors: seq<Namespace>, indent: int,
+                    opts: XMLSettings, breakLines: bool): string
+    requires SerializableList(cs)
+    decreases cs
+  {
+    if |cs| == 0 then ""
+    else
+      assert Serializable(cs[0]);
+      assert SerializableList(cs[1..]);
+      var br := if breakLines then LineFeed else "";
+      br + ToXMLStringSpec(cs[0], ancestors, indent, opts)
+        + EmitKids(cs[1..], ancestors, indent, opts, breakLines)
+  }
+
+  // §10.2.2. IndentLevel is omitted, so each item is serialised at level 0.
+  function ToXMLStringListFrom(list: XMLList, ancestors: seq<Namespace>, opts: XMLSettings, i: nat): string
+    requires SerializableList(list)
+    requires i <= |list|
+    decreases |list| - i
+  {
+    if i == |list| then ""
+    else
+      var br := if opts.prettyPrinting && i != 0 then LineFeed else "";
+      br + ToXMLStringSpec(list[i], ancestors, 0, opts)
+        + ToXMLStringListFrom(list, ancestors, opts, i + 1)
+  }
+
+  function ToXMLStringList(list: XMLList, ancestors: seq<Namespace>, opts: XMLSettings): string
+    requires SerializableList(list)
+  {
+    ToXMLStringListFrom(list, ancestors, opts, 0)
   }
 
 }

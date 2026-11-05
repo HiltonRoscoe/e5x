@@ -126,15 +126,15 @@ describe('[[Get]] — Core.dfy#Get', () => {
   it('L3 DOM runtime: _get("0") returns [this]', () => {
     const xml = new XML(domBook);
     const result = xml._get('0');
-    assert.strictEqual(result.length, 1);
-    assert.strictEqual(result[0], xml,
+    assert.strictEqual(result.length(), 1);
+    assert.strictEqual(result.item(0), xml,
       '_get("0") should return exactly the receiver object');
   });
 
   it('L3 Refinement: oracle count === DOM runtime count for "0"', () => {
     assert.strictEqual(
       C.Get(dafnyBook, T.ParsePropertyKey(ds('0'))).length,
-      new XML(domBook)._get('0').length
+      new XML(domBook)._get('0').length()
     );
   });
 
@@ -143,11 +143,11 @@ describe('[[Get]] — Core.dfy#Get', () => {
   });
 
   it('L4 DOM runtime: _get("1") returns []', () => {
-    assert.strictEqual(new XML(domBook)._get('1').length, 0);
+    assert.strictEqual(new XML(domBook)._get('1').length(), 0);
   });
 
   it('L4 DOM runtime: _get("99") returns []', () => {
-    assert.strictEqual(new XML(domBook)._get('99').length, 0);
+    assert.strictEqual(new XML(domBook)._get('99').length(), 0);
   });
 
   // ── Wildcard child query ("*") — L15 ──────────────────────────────────────
@@ -157,18 +157,18 @@ describe('[[Get]] — Core.dfy#Get', () => {
   });
 
   it('L15 DOM runtime: _get("*") === children() (3 items)', () => {
-    assert.strictEqual(new XML(domBook)._get('*').length, 3);
+    assert.strictEqual(new XML(domBook)._get('*').length(), 3);
   });
 
   it('L15 Refinement: _get("*") count === children() count', () => {
     const xml = new XML(domBook);
-    assert.strictEqual(xml._get('*').length, xml.children().length);
+    assert.strictEqual(xml._get('*').length(), xml.children().length());
   });
 
   it('L15 Refinement: oracle _get("*") count === DOM runtime count', () => {
     assert.strictEqual(
       C.Get(dafnyBook, T.ParsePropertyKey(ds('*'))).length,
-      new XML(domBook)._get('*').length
+      new XML(domBook)._get('*').length()
     );
   });
 
@@ -179,13 +179,13 @@ describe('[[Get]] — Core.dfy#Get', () => {
   });
 
   it('L7 DOM runtime: _get("title") has 2 items', () => {
-    assert.strictEqual(new XML(domBook)._get('title').length, 2);
+    assert.strictEqual(new XML(domBook)._get('title').length(), 2);
   });
 
   it('L7 Refinement: oracle "title" count === DOM runtime count', () => {
     assert.strictEqual(
       C.Get(dafnyBook, T.ParsePropertyKey(ds('title'))).length,
-      new XML(domBook)._get('title').length
+      new XML(domBook)._get('title').length()
     );
   });
 
@@ -196,7 +196,7 @@ describe('[[Get]] — Core.dfy#Get', () => {
   });
 
   it('Named query miss: _get("missing") === 0', () => {
-    assert.strictEqual(new XML(domBook)._get('missing').length, 0);
+    assert.strictEqual(new XML(domBook)._get('missing').length(), 0);
   });
 
   it('Named query miss oracle: Get("missing") === 0', () => {
@@ -210,20 +210,20 @@ describe('[[Get]] — Core.dfy#Get', () => {
   });
 
   it('L6 DOM runtime: _get("@id") has 1 attribute', () => {
-    assert.strictEqual(new XML(domBook)._get('@id').length, 1);
+    assert.strictEqual(new XML(domBook)._get('@id').length(), 1);
   });
 
   it('L6 Refinement: oracle "@id" count === DOM runtime count', () => {
     assert.strictEqual(
       C.Get(dafnyBook, T.ParsePropertyKey(ds('@id'))).length,
-      new XML(domBook)._get('@id').length
+      new XML(domBook)._get('@id').length()
     );
   });
 
   it('L6: DOM runtime: _get("@id") result is an Attribute node', () => {
     const result = new XML(domBook)._get('@id');
-    assert.strictEqual(result.length, 1);
-    assert.strictEqual(result[0].nodeKind(), 'attribute');
+    assert.strictEqual(result.length(), 1);
+    assert.strictEqual(result.item(0).nodeKind(), 'attribute');
   });
 
   it('L6 Oracle: Get(book, "@*") has 1 attribute', () => {
@@ -231,28 +231,28 @@ describe('[[Get]] — Core.dfy#Get', () => {
   });
 
   it('L6 DOM runtime: _get("@*") has 1 attribute', () => {
-    assert.strictEqual(new XML(domBook)._get('@*').length, 1);
+    assert.strictEqual(new XML(domBook)._get('@*').length(), 1);
   });
 
   it('L6 Refinement: oracle "@*" count === DOM runtime count', () => {
     assert.strictEqual(
       C.Get(dafnyBook, T.ParsePropertyKey(ds('@*'))).length,
-      new XML(domBook)._get('@*').length
+      new XML(domBook)._get('@*').length()
     );
   });
 
   it('Attr miss: _get("@missing") === 0', () => {
-    assert.strictEqual(new XML(domBook)._get('@missing').length, 0);
+    assert.strictEqual(new XML(domBook)._get('@missing').length(), 0);
   });
 
   // ── Non-element nodes ─────────────────────────────────────────────────────
 
   it('_get("*") on a text node returns []', () => {
-    assert.strictEqual(new XML(document.createTextNode('x'))._get('*').length, 0);
+    assert.strictEqual(new XML(document.createTextNode('x'))._get('*').length(), 0);
   });
 
   it('_get("@*") on a text node returns []', () => {
-    assert.strictEqual(new XML(document.createTextNode('x'))._get('@*').length, 0);
+    assert.strictEqual(new XML(document.createTextNode('x'))._get('@*').length(), 0);
   });
 
 });
@@ -290,7 +290,7 @@ describe('[[HasProperty]] — Core.dfy#HasProperty / L5', () => {
 
     it(`L5: _hasProperty("${c.key}") ⟺ _get("${c.key}").length > 0`, () => {
       const xml = new XML(domBook);
-      assert.strictEqual(xml._hasProperty(c.key), xml._get(c.key).length > 0,
+      assert.strictEqual(xml._hasProperty(c.key), xml._get(c.key).length() > 0,
         `L5 violated for key "${c.key}"`);
     });
   }

@@ -14,6 +14,7 @@
     "extract:ecma357": "node ./scripts/extract-ecma357-to-xml.mjs",
     "test": "npm run test --workspaces --if-present",
     "oracle:conformance": "mocha oracle/test/**/*.test.js",
+    "traceability:check": "node ./scripts/traceability-check.mjs",
     "lint": "npm run lint --workspaces --if-present"
   },
   "engines": {
