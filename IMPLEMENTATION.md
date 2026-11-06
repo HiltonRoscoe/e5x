@@ -67,7 +67,7 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §10.1.2 `ToString` on XMLList, §13.5.4.21 `toString`, §13.5.4.23 `valueOf` | Simple content concatenates `ToString` of each item that is not a comment or a processing instruction. Other lists concatenate the subset `ToXMLString` of each item. `valueOf` returns the list. | `Internal.dfy` `ToStringList`. `E4XListPrototype.dfy` `valueOf`. Step 2 names `ToXMLString(list)` (§10.2.2). This `ToString` uses the subset serialiser, as `ToString` on XML does. The printed steps write `x` where the parameter is `list`. |
 | §13.5.4.13 `hasComplexContent`, §13.5.4.14 `hasSimpleContent` | A longer list is complex when it contains an element, and simple when it contains none. Length 0 and length 1 follow the XML predicates. | `E4XListPrototype.dfy` |
 | §10.5 `ToAttributeName`, §10.6 `ToXMLName` | Name conversion. §10.6.1 step 1 uses `IsNonNegativeIntString` for `ToUint32` | `Names.dfy` `ToAttributeName` is the string row. `Convert.dfy` dispatches the other in-scope rows. A QName used as an AttributeName keeps its uri. `"*"` is `QName(None, "*")`. A string that starts with `@` uses §10.5.1 on the remainder, after the numeric test. `"@1"` is that attribute. Any other string, including `"foo"`, `""`, and `"00"`, is `XmlNameResidue` and does not call `GetDefaultNamespace`. `attributes()` still returns every attribute (`AttrQuery("*", None)`). `ParsePropertyKey` remains the unqualified string subset. |
-| §12.1.1 `GetDefaultNamespace`, §13.4.4.35 `setName` | Scope chain, and `setName`'s call to `new QName(name)` | Not started |
+| §12.1.1 `GetDefaultNamespace`, §13.4.4.35 `setName` | Scope chain, and `setName`'s call to `new QName(name)` | Residue. Quoted in the Phase 4 scoreboard. Not in the in-scope ratio |
 | §11.3.2 `typeof` | XML and XMLList both yield `"xml"` | `Internal.dfy` `TypeofE4X`. The other rows are the ECMA-262 table. |
 | §11.4.1 addition, step 5 | Both operands are XML or XMLList. Append the left operand, then the right | `Internal.dfy` `XmlAddition`. Steps 5.b and 5.c write `x` and `y`. Steps 2 and 4 bind `left` and `right`. Steps 6–9 stay out. |
 | §13.4.3.10 `[[HasInstance]]` | True for an XML value and for an XMLList. False for any other argument | `Internal.dfy` `HasInstance`. Steps 5–6 walk `[[Prototype]]` (ECMA-262 §13.1.2). Those steps are not re-encoded. |
@@ -85,7 +85,192 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §13.4.4.17 `inScopeNamespaces`, §13.4.4.23 `namespace`, §13.4.4.24 `namespaceDeclarations` | The parent loop follows parent ids | `Heap.dfy` `InScopeNamespacesOf`, `NamespaceOfOmitted`, `NamespaceOfPrefix`, `NamespaceDeclarationsOf`. `Names.dfy` remains the parent-null case. |
 | §13.4.4.3 `appendChild`, §13.4.4.29 `prependChild`, §13.4.4.18 `insertChildAfter`, §13.4.4.19 `insertChildBefore`, §13.4.4.32 `replace`, §13.4.4.33 `setChildren` | Methods that call `[[Insert]]`, `[[Replace]]`, or `[[Put]]` | `HeapMut.dfy`. `replace` of a raw string other than `"*"` or a canonical index stays residue. No match returns `x`. |
 | §11.3.1 `delete`, §11.6.1 XML assignment, §11.6.2 XMLList assignment | `[[Delete]]` and `[[Put]]` when the base is an id or a list and the name is a key | `HeapMut.dfy` `DeleteXmlRef`, `AssignXml`, `DeleteListRef`, `AssignList`. A bare XMLList value is not this reference. |
-| §11.2.1 property access, §11.2.2 `CallMethod`, §11.6.3 compound assignment | Scope chain, `ToObject`, and compound assignment | Not started |
+| §11.2.1 property access | `[[Get]]`, `[[Put]]`, and `[[Delete]]` when the base is already XML or XMLList and the name is already a key | `Heap.dfy` and `HeapMut.dfy`. `ToObject` and `ToString` of a general name are outside residue |
+| §11.2.2 `CallMethod`, §11.2.2.1 | ECMAScript function call | Residue. Quoted in the Phase 4 scoreboard. Not in the in-scope ratio |
+| §11.6.3 compound assignment | XML `+=` expands to addition and `[[Put]]` | §11.4.1 step 5 and §11.6.1 / §11.6.2. Other compound operators are outside residue |
+
+## Phase 4 scoreboard
+
+Source: ECMA-357 2nd Edition, December 2005, `references/ECMA-357_2nd_edition_december_2005.pdf`. Quotes below are that text. Justification spaces from the PDF extract are closed. The printed wording is kept, including "created if by" in §13.4.4.35 step 3.
+
+A unit is one numbered clause from §8 through §14 that has its own Syntax or Semantics. A heading that only introduces child clauses is not a unit. §9.4 AnyName, §13.1.1.1 `[[DefaultNamespace]]`, §13.3.5.3 `[[Prefix]]`, §13.4.3.2–§13.4.3.6, and the constructor-property pointers are not units. §14 Errors has no Semantics label. Annex A is not a unit. §13.1.2 is a container; §13.1.2.1 `isXMLName` is the unit. Clauses 1–7 are scope, conformance, references, definitions, motivation, principles, and notation. They count as covered and they are not rows.
+
+A unit is `covered` when its ECMA-357 steps are verified Dafny and each outside call is one of three readings. The step throws for Undefined, Null, Boolean, or Number before conversion. The operand is already a string, an XML value, an XMLList, a QName, a Namespace, an AttributeName, or a bool predicate. `ToUint32` is `IsNonNegativeIntString` and `ParseNat` from `dafny/Types.dfy`. A unit is `residue` when its own algorithm is an outside call and no verified function implements that algorithm.
+
+**In-scope ratio: 133 / 133.** That count is covered units over covered plus in-scope residue. In-scope residue is empty. The five `residue` rows are outside residue and are not in this ratio. The outside residue below is listed separately.
+
+| Clause | Status | Reading |
+|---|---|---|
+| §8 Lexical Conventions | covered | `Phase2.dfy`. The E4X goal symbols are `InputElementRegExp :: XMLMarkup`, `InputElementXMLTag`, and `InputElementXMLContent`. |
+| §8.1 Context Keywords | covered | `Phase2.dfy`. `each`, `xml`, and `namespace` are context keywords and identifiers. |
+| §8.2 Punctuators | covered | `Phase2.dfy`. `..`, `@`, and `::` use longest match. |
+| §8.3 XML Initialiser Input Elements | covered | `Phase2.dfy` and `XmlNames.dfy`. `XMLName` is the Fifth Edition `Name`. A backslash is not an escape. `ParsePI` rejects an `xml` target. |
+| §9.1.1.1 [[Get]] (P) | covered | `Core.dfy` `Get` and `Heap.dfy` `HeapGet`. |
+| §9.1.1.2 [[Put]] (P, V) | covered | `HeapMut.dfy` `XmlPut`. A string becomes text or an attribute value. `defaultNs` is the uri already resolved for step 12.b.i. |
+| §9.1.1.3 [[Delete]] (P) | covered | `HeapMut.dfy` `XmlDelete`. |
+| §9.1.1.4 [[DeleteByIndex]] (P) | covered | `Internal.dfy` and `HeapMut.dfy` `XmlDeleteByIndex`. |
+| §9.1.1.5 [[DefaultValue]] (hint) | covered | `Internal.dfy` `DefaultValue`. |
+| §9.1.1.6 [[HasProperty]] (P) | covered | `Core.dfy` `HasProperty`. |
+| §9.1.1.7 [[DeepCopy]] () | covered | `Internal.dfy` `DeepCopy` and `HeapOps.dfy` `HeapDeepCopy`. |
+| §9.1.1.8 [[Descendants]] (P) | covered | `Internal.dfy` `Descendants`. |
+| §9.1.1.9 [[Equals]] (V) | covered | `Internal.dfy`. |
+| §9.1.1.10 [[ResolveValue]] () | covered | `Internal.dfy` and `HeapMut.dfy` `XmlResolve`. |
+| §9.1.1.11 [[Insert]] (P, V) | covered | `HeapMut.dfy` `XmlInsert`. |
+| §9.1.1.12 [[Replace]] (P, V) | covered | `HeapMut.dfy` `XmlReplace`. |
+| §9.1.1.13 [[AddInScopeNamespace]] (N) | covered | `Names.dfy` and `HeapMut.dfy` `HeapAddInScope`. Steps 2.f and 2.g are the `[[Prefix]]` note in the outside list. |
+| §9.2.1.1 [[Get]] (P) | covered | `E4XListPrototype.dfy` `Get` and `Heap.dfy` `ListGet`. |
+| §9.2.1.2 [[Put]] (P, V) | covered | `HeapMut.dfy` `ListPut`. |
+| §9.2.1.3 [[Delete]] (P) | covered | `HeapMut.dfy` `ListDelete`. |
+| §9.2.1.4 [[DefaultValue]] (hint) | covered | `Internal.dfy` `DefaultValueList`. |
+| §9.2.1.5 [[HasProperty]] (P) | covered | `E4XListPrototype.dfy` `HasProperty`. |
+| §9.2.1.6 [[Append]] (V) | covered | `Internal.dfy` and `HeapMut.dfy` `ListAppend`. |
+| §9.2.1.7 [[DeepCopy]] () | covered | `Internal.dfy` `DeepCopyList`. |
+| §9.2.1.8 [[Descendants]] (P) | covered | `Internal.dfy` `ListDescendants`. |
+| §9.2.1.9 [[Equals]] (V) | covered | `Internal.dfy`. |
+| §9.2.1.10 [[ResolveValue]] () | covered | `HeapMut.dfy` `ListResolve`. No target, an attribute name, or localName `"*"` is `ResolveNull`. |
+| §10.1.1 ToString Applied to the XML Type | covered | `Serialise.dfy` `ToString`. Complex content uses the subset serialiser. See the outside list. |
+| §10.1.2 ToString Applied to the XMLList Type | covered | `Internal.dfy` `ToStringList`. |
+| §10.2.1 ToXMLString Applied to the XML Type | covered | `Serialise.dfy` `ToXMLStringSpec`. |
+| §10.2.1.1 EscapeElementValue (s) | covered | `Serialise.dfy` `EscapeElementValue`. |
+| §10.2.1.2 EscapeAttributeValue (s) | covered | `Serialise.dfy` `EscapeAttributeValue`. |
+| §10.2.2 ToXMLString Applied to the XMLList Type | covered | `Serialise.dfy` `ToXMLStringList`. |
+| §10.3.1 ToXML Applied to the String Type | covered | `ToXml.dfy` `ToXMLFromString`. |
+| §10.3.2 ToXML Applied to a W3C XML Information Item | covered | `Infoset.dfy`. The caller passes the information item. |
+| §10.3.2.1 MapInfoItemToXML (i) | covered | `Infoset.dfy` `MapInfoItemToXML`. |
+| §10.4.1 ToXMLList Applied to the String Type | covered | `ToXml.dfy` `ToXMLListFromString`. |
+| §10.5.1 ToAttributeName Applied to the String Type | covered | `Names.dfy` `ToAttributeName`. |
+| §10.6.1 ToXMLName Applied to the String Type | covered | `Convert.dfy` `ToXMLNameString`. Steps 1 and 2 and `"*"` are this function. Step 3 is outside residue. |
+| §11.1 Primary Expressions | residue | Outside residue, not in the ratio. "While (true) a. If there are no more objects on the scope chain, i. Throw a ReferenceException b. Let o be the next object on the scope chain." The Syntax productions are evaluated by §11.1.1–§11.1.5. |
+| §11.1.1 Attribute Identifiers | covered | `Phase2.dfy` `AttributeFromSelector`, `AttributeFromQualified`, and `AttributeFromExpression`. The operands are already evaluated. |
+| §11.1.2 Qualified Identifiers | covered | `Phase2.dfy` `QualifiedIdentifier`. `anyname`, a Namespace, and a QName with a uri. A raw string namespace and a null-uri QName are outside residue. |
+| §11.1.3 Wildcard Identifiers | covered | `Phase2.dfy` `WildcardIdentifier`. Step 1 returns `anyname`. |
+| §11.1.4 XML Initialiser | covered | `Phase2.dfy`. A hole is already a string or an XML value. The end tag is `XMLTagName`. |
+| §11.1.5 XMLList Initialiser | covered | `Phase2.dfy`. The result is `ToXMLListFromString` of the concatenated content. |
+| §11.2.1 Property Accessors | covered | `Heap.dfy` `HeapGet` and `ListGet`, and `HeapMut.dfy` `AssignXml` and `DeleteXmlRef`, when the base is already XML or XMLList and the name is already a key. `ToObject` and `ToString` of a general name are outside residue. |
+| §11.2.2 Function Calls | residue | Outside residue, not in the ratio. "Return the result of calling the operation CallMethod(r, args)" |
+| §11.2.2.1 CallMethod (r, args) | residue | Outside residue, not in the ratio. "Let r0 be a new Reference with base object = ToObject(ToString(base)) and property name = P" and "Return the result of calling the [[Call]] method of f providing base as the this value and the list args as the argument values" |
+| §11.2.3 XML Descendant Accessor | covered | `Phase2.dfy`. The base is already XML or XMLList. A residue string does not become a `ChildQuery`. |
+| §11.2.4 XML Filtering Predicate Operator | covered | `Phase2.dfy` `FilterAccessor`. The predicate is `FilterTrue`, `FilterFalse`, `FilterKind`, or `FilterLocalName`. Steps 6.a–6.c are outside residue. |
+| §11.3.1 The delete Operator | covered | `HeapMut.dfy` `DeleteXmlRef` and `DeleteListRef`. The section adds no steps beyond `[[Delete]]`. |
+| §11.3.2 The typeof Operator | covered | `Internal.dfy` `TypeofE4X`. XML and XMLList return `"xml"`. The other rows of the table are ECMA-262. |
+| §11.4 Additive Operators | covered | The production is the one §11.4.1 evaluates. This section adds no other additive production. |
+| §11.4.1 The Addition Operator (+) | covered | `Internal.dfy` `XmlAddition`, step 5, when both operands are XML or XMLList. Steps 6–9 are outside residue. |
+| §11.5.1 The Abstract Equality Comparison Algorithm | covered | `Internal.dfy` and `Names.dfy`. Steps 3.a, 3.b, and 3.c, and step 4 when the other operand is already a string. Steps 3.d–3.i and 5–13 are outside residue. |
+| §11.6.1 XML Assignment Operator | covered | `HeapMut.dfy` `AssignXml`. The section adds no steps beyond `[[Put]]`. |
+| §11.6.2 XMLList Assignment Operator | covered | `HeapMut.dfy` `AssignList`. The section adds no steps beyond `[[Put]]`. |
+| §11.6.3 Compound Assignment (op=) | covered | XML `+=` is `LeftHandSide = LeftHandSide + AssignmentExpression`: §11.4.1 step 5, then §11.6.1 or §11.6.2. The Semantics name `[[Get]]` and `[[Put]]`. Other compound operators are not this production. |
+| §12.1 The default xml namespace Statement | covered | `Phase2.dfy` `DefaultXmlNamespace`. `new Namespace("", s)` updates the context record. The scope chain is not walked. |
+| §12.1.1 GetDefaultNamespace () | residue | Outside residue, not in the ratio. "While (there are more objects on the scope chain) a. Let o be the next object on the scope chain b. If o has the internal property [[DefaultNamespace]], return o.[[DefaultNamespace]]" Step 2 throws TypeError. The note says that step should not occur. Callers keep `defaultNamespace: string`. |
+| §12.2 The for-in Statement | covered | `Phase2.dfy` `ForIn`. An XML value becomes a one-item list, so the name is `"0"` and the value is the node. Break, continue, labels, and completion records are outside residue. |
+| §12.3 The for-each-in Statement | covered | `Phase2.dfy` `ForEach`. The loop binds values. Break, continue, labels, and completion records are outside residue. |
+| §13.1.2.1 isXMLName (value) | covered | `Names.dfy` `IsXmlName` and `IsXmlNameQName`. The argument is already a string or a QName. The namespace uri does not change the `NCName` result. |
+| §13.2.1 The Namespace Constructor Called as a Function | covered | `Names.dfy`. A Namespace argument is returned. Any other argument is §13.2.2. These values have no identity, so the copy and the returned value are the same Namespace. |
+| §13.2.2 The Namespace Constructor | covered | `Names.dfy` `NamespaceZero`, `NamespaceCopy`, `NamespaceFromUriString`, `NamespaceFromQName`, and `NamespaceTwo`. Step 3.c for a null uri is outside residue. The prefix note is not applied. |
+| §13.2.4.2 Namespace.prototype.toString() | covered | `Names.dfy` `NamespacePrototypeToString`. The result is `uri`. |
+| §13.3.1 The QName Constructor Called as a Function | covered | `Names.dfy` `QNameCopy` when the argument is a QName. Any other argument follows §13.3.2. |
+| §13.3.2 The QName Constructor | covered | `Names.dfy` `QNameCopy` and `QNameConstruct`. `"*"` is `QnAbsent`. A null namespace is `QnNull`. A Namespace argument is `QnNamespace`. Step 4.b.i is outside residue. `[[Prefix]]` is not stored. |
+| §13.3.4.2 QName.prototype.toString() | covered | `Names.dfy` `QNamePrototypeToString`. This is the `*::` / `uri::` spelling. `QNameToString` remains the brace encoding. |
+| §13.3.5.4 [[GetNamespace]] ([InScopeNamespaces]) | covered | `Names.dfy`. A null uri throws. The earliest matching uri is chosen. The prefix note is outside residue. |
+| §13.4.1 The XML Constructor Called as a Function | covered | `Convert.dfy` `ToXMLDispatch` and `ToXml.dfy` `ToXMLFromString`. Null, undefined, and an omitted argument become the empty string. |
+| §13.4.2 The XML Constructor | covered | The same conversion as §13.4.1, then `[[DeepCopy]]`. `DeepCopy(x) == x` because the immutable tree has no separate identity. |
+| §13.4.3.7 XML.settings() | covered | `Settings.dfy` `Settings`. The result copies the five properties. |
+| §13.4.3.8 XML.setSettings ([Settings]) | covered | `Settings.dfy` `SetSettings`. `prettyIndent` is an `int`. A non-integer Number is outside residue. |
+| §13.4.3.9 XML.defaultSettings() | covered | `Settings.dfy` `DefaultSettings`. The four flags are true and `prettyIndent` is 2. |
+| §13.4.3.10 [[HasInstance]] (V) | covered | `Internal.dfy` `HasInstance`. True for an XML value and for an XMLList. Steps 5–6 are outside residue. |
+| §13.4.4.2 XML.prototype.addNamespace (namespace) | covered | `Names.dfy`. |
+| §13.4.4.3 XML.prototype.appendChild (child) | covered | `HeapMut.dfy` `AppendChild`. |
+| §13.4.4.4 XML.prototype.attribute (attributeName) | covered | `Prototype.dfy` `attribute`. The argument is already a string. |
+| §13.4.4.5 XML.prototype.attributes() | covered | `Prototype.dfy` `attributes`. The model passes `AttrQuery("*", None)`. See the outside list. |
+| §13.4.4.6 XML.prototype.child (propertyName) | covered | `Internal.dfy` `ChildIndex`. The argument is a canonical digit string. Other spellings are outside residue. |
+| §13.4.4.7 XML.prototype.childIndex() | covered | `Heap.dfy` `ChildIndex`. |
+| §13.4.4.8 XML.prototype.children() | covered | `Prototype.dfy` `children`. |
+| §13.4.4.9 XML.prototype.comments() | covered | `Prototype.dfy` `comments`. |
+| §13.4.4.10 XML.prototype.contains (value) | covered | `Internal.dfy` `Contains`. |
+| §13.4.4.11 XML.prototype.copy() | covered | `Internal.dfy` `Copy`. |
+| §13.4.4.12 XML.prototype.descendants ([name]) | covered | `Internal.dfy`. The name is already a key. |
+| §13.4.4.13 XML.prototype.elements ([name]) | covered | `Prototype.dfy` `elements`. |
+| §13.4.4.14 XML.prototype.hasOwnProperty (P) | covered | `Internal.dfy`. |
+| §13.4.4.15 XML.prototype.hasComplexContent() | covered | `Prototype.dfy` `hasComplexContent`. |
+| §13.4.4.16 XML.prototype.hasSimpleContent() | covered | `Prototype.dfy` `hasSimpleContent`. |
+| §13.4.4.17 XML.prototype.inScopeNamespaces() | covered | `Heap.dfy` `InScopeNamespacesOf`. `Names.dfy` is the parent-null case. |
+| §13.4.4.18 XML.prototype.insertChildAfter (child1, child2) | covered | `HeapMut.dfy` `InsertChildAfter`. |
+| §13.4.4.19 XML.prototype.insertChildBefore (child1, child2) | covered | `HeapMut.dfy` `InsertChildBefore`. |
+| §13.4.4.20 XML.prototype.length() | covered | `Prototype.dfy` `length`. |
+| §13.4.4.21 XML.prototype.localName() | covered | `Prototype.dfy` `localName`. |
+| §13.4.4.22 XML.prototype.name() | covered | `Prototype.dfy` `name`. |
+| §13.4.4.23 XML.prototype.namespace ([prefix]) | covered | `Heap.dfy` `NamespaceOfOmitted` and `NamespaceOfPrefix`. A prefix argument is already a string. |
+| §13.4.4.24 XML.prototype.namespaceDeclarations() | covered | `Heap.dfy` `NamespaceDeclarationsOf`. |
+| §13.4.4.25 XML.prototype.nodeKind() | covered | `Prototype.dfy` `nodeKind`. |
+| §13.4.4.26 XML.prototype.normalize() | covered | `Internal.dfy`. The spec mutates `x`. The result is the updated tree. |
+| §13.4.4.27 XML.prototype.parent() | covered | `Heap.dfy` `ParentOf`. |
+| §13.4.4.28 XML.prototype.processingInstructions ([name]) | covered | `Prototype.dfy` `processingInstructions`. |
+| §13.4.4.29 XML.prototype.prependChild (value) | covered | `HeapMut.dfy` `PrependChild`. |
+| §13.4.4.30 XML.prototype.propertyIsEnumerable (P) | covered | `Internal.dfy`. `ToString(P) == "0"` is `NumericKey(0)`. |
+| §13.4.4.31 XML.prototype.removeNamespace (namespace) | covered | `Names.dfy`. Step 8.a is printed with `=` in both editions and is read as a comparison. |
+| §13.4.4.32 XML.prototype.replace (propertyName, value) | covered | `HeapMut.dfy` `ReplaceCall`. A canonical index, `"*"`, or an already-built QName. Step 5 for any other string is outside residue. No match returns `x`. |
+| §13.4.4.33 XML.prototype.setChildren (value) | covered | `HeapMut.dfy` `SetChildren`. |
+| §13.4.4.34 XML.prototype.setLocalName (name) | covered | `Names.dfy`. The name is already a string or a QName. |
+| §13.4.4.35 XML.prototype.setName (name) | residue | Outside residue, not in the ratio. The printed step 3 is "Let n be a new QName created if by calling the constructor new QName(name)". Step 6 is "Let ns be a new Namespace created as if by calling the constructor new Namespace(n.prefix, n.uri)". `n.prefix` is the `[[Prefix]]` note. There is no `setName` function. |
+| §13.4.4.36 XML.prototype.setNamespace (ns) | covered | `Names.dfy`. An attribute with no parent stops after the name update. |
+| §13.4.4.37 XML.prototype.text() | covered | `Prototype.dfy` `text`. |
+| §13.4.4.38 XML.prototype.toString() | covered | `Serialise.dfy` `ToString`. Step 1 is §10.1.1. |
+| §13.4.4.39 XML.prototype.toXMLString() | covered | `Serialise.dfy` `ToXMLStringSpec`. Step 1 is §10.2.1. |
+| §13.4.4.40 XML.prototype.valueOf() | covered | The step returns this XML value, which is the node. `Prototype.dfy` `valueOf` is the string-value helper used by `ToString`, not this method. |
+| §13.5.1 The XMLList Constructor Called as a Function | covered | `Convert.dfy` `ToXMLListDispatch` and `ToXml.dfy` `ToXMLListFromString`. Null, undefined, and an omitted argument become the empty string. |
+| §13.5.2 The XMLList Constructor | covered | An XMLList argument is that sequence. The model has no identity that would distinguish the shallow copy. Any other value is §13.5.1. `[[TargetObject]]` and `[[TargetProperty]]` are not fields of `seq<XMLNode>`. |
+| §13.5.4.2 XMLList.prototype.attribute (attributeName) | covered | `Internal.dfy`. The argument is already a string. |
+| §13.5.4.3 XMLList.prototype.attributes() | covered | `E4XListPrototype.dfy` `attributes`. |
+| §13.5.4.4 XMLList.prototype.child (propertyName) | covered | `Internal.dfy` `ChildIndexList`. The argument is a canonical digit string. |
+| §13.5.4.5 XMLList.prototype.children() | covered | `E4XListPrototype.dfy` `children`. |
+| §13.5.4.6 XMLList.prototype.comments() | covered | `E4XListPrototype.dfy` `comments`. |
+| §13.5.4.8 XMLList.prototype.contains (value) | covered | `Internal.dfy` `ListContains`. |
+| §13.5.4.9 XMLList.prototype.copy() | covered | `Internal.dfy` `CopyList`. |
+| §13.5.4.10 XMLList.prototype.descendants ([name]) | covered | `Internal.dfy` `ListDescendants`. |
+| §13.5.4.11 XMLList.prototype.elements ([name]) | covered | `E4XListPrototype.dfy` `elements`. |
+| §13.5.4.12 XMLList.prototype.hasOwnProperty (P) | covered | `Internal.dfy`. |
+| §13.5.4.13 XMLList.prototype.hasComplexContent() | covered | `E4XListPrototype.dfy` `hasComplexContent`. |
+| §13.5.4.14 XMLList.prototype.hasSimpleContent() | covered | `E4XListPrototype.dfy` `hasSimpleContent`. |
+| §13.5.4.15 XMLList.prototype.length() | covered | `E4XListPrototype.dfy` `length`. |
+| §13.5.4.16 XMLList.prototype.normalize() | covered | `Internal.dfy` `NormalizeList`. |
+| §13.5.4.17 XMLList.prototype.parent() | covered | `Heap.dfy` `ListParent`. |
+| §13.5.4.18 XMLList.prototype.processingInstructions ([name]) | covered | `E4XListPrototype.dfy` `processingInstructions`. |
+| §13.5.4.19 XMLList.prototype.propertyIsEnumerable (P) | covered | `Internal.dfy`. |
+| §13.5.4.20 XMLList.prototype.text() | covered | `E4XListPrototype.dfy` `text`. |
+| §13.5.4.21 XMLList.prototype.toString() | covered | `Internal.dfy` `ToStringList`. |
+| §13.5.4.22 XMLList.prototype.toXMLString() | covered | `Serialise.dfy` `ToXMLStringList`. |
+| §13.5.4.23 XMLList.prototype.valueOf() | covered | `E4XListPrototype.dfy` `valueOf`. The step returns the list. |
+
+### Outside residue
+
+These items are not in the ratio. The five residue rows above are the units in this list. The other rows are steps inside a covered unit, or text that is not a unit.
+
+| Place | Quote | What remains |
+|---|---|---|
+| §10.6.1 step 3 | Return a QName object created as if by calling the constructor new QName(s) | Steps 1 and 2 and `"*"` are `ToXMLNameString`. Any other string, including `"foo"`, `""`, and `"00"`, is `XmlNameResidue`. |
+| §11.1 steps 3.a–3.b | While (true) a. If there are no more objects on the scope chain, i. Throw a ReferenceException b. Let o be the next object on the scope chain. | No scope chain. The identifier and initialiser productions are the child units. |
+| §11.1.2 step 4 | Return a new QName created as if by calling the constructor new QName(GetValue(ns), localName) | `anyname`, a Namespace, and a QName whose uri is not null are `QualifiedIdentifier`. A raw string namespace and a null-uri QName are `QualUnresolved`. |
+| §11.2.1 steps 2 and 6 | Let o = ToObject(GetValue(oRef)) | Step 6 returns a Reference whose property name is `ToString(p)`. When the base is already XML or XMLList and the name is already a key, the E4X operations are `[[Get]]`, `[[Put]]`, and `[[Delete]]`. |
+| §11.2.2 step 3 | Return the result of calling the operation CallMethod(r, args) | No function-call evaluator. |
+| §11.2.2.1 steps 3.f.i and 7 | Let r0 be a new Reference with base object = ToObject(ToString(base)) and property name = P | Step 7 calls `[[Call]]`. Method lookup is not modeled. |
+| §11.2.4 steps 6.a–6.c | Add list[i] to the front of the scope chain. Let ref be the result of evaluating Expression using the augmented scope chain of step 6a. Let match = ToBoolean(GetValue(ref)) | The predicate is a closed set of tests. `with` is not modeled. Matches are appended. |
+| §11.4.1 steps 6–9 | Let pLeft = ToPrimitive(left). Let pRight = ToPrimitive(right). If Type(pLeft) is String or Type(pRight) is String, return the result of concatenating ToString(pLeft) and ToString(pRight). Else apply the addition operation to ToNumber(pLeft) and ToNumber(pRight) | Step 5, both operands XML or XMLList, is `XmlAddition`. |
+| §11.5.1 steps 3.d–3.i and 5–13 | If Type(x) is undefined, return true | Steps 3.e–3.i continue through the same-type cases, and steps 5–13 are the ECMA-262 conversions. Steps 3.a–3.c are verified. Step 4 stays for an operand that is already a string. |
+| §11.6.3, operators other than XML `+=` | E4X extends the semantics of the compound assignment operator by providing more elaborate [[Get]] and [[Put]] methods | The Syntax production in this section is `+=` only. `-=` and the other ECMA-262 compound operators are not transcribed. |
+| §12.1.1 steps 1–2 | While (there are more objects on the scope chain) a. Let o be the next object on the scope chain b. If o has the internal property [[DefaultNamespace]], return o.[[DefaultNamespace]]. Throw a TypeError exception | The note says step 2 should not occur. Callers pass `defaultNamespace: string`. |
+| §12.2 step 6.b.vi and §12.3 step 6.b.vi | If s.type is break and s.target is in the current label set, return (normal, V, empty) | `ForIn` and `ForEach` yield the numeric names or the values of an XML or XMLList. Completion records are not modeled. A non-XML object stays out. |
+| §13.2.2 step 3.c, null uri | Else i. Let n.uri = ToString(uriValue) | `NamespaceFromQName` requires a uri that is not null. `ToString` of null is not defined here. |
+| §13.3.2 step 4.b.i | Let Namespace = GetDefaultNamespace() | An omitted namespace for any local name other than `"*"`, including `new QName()`, is not called. |
+| §13.4.3.8 step 2.e | If Type(settings.prettyIndent) is Number i. Let XML.prettyIndent = settings.prettyIndent | `prettyIndent` is an `int`. Non-integer ECMA-262 Numbers are outside the record. The initial value 2 is an integer. |
+| §13.4.3.10 steps 5–6 | Let objProto = V.[[Prototype]]. while (objProto is not null) | `HasInstance` is true for XML and for XMLList. The ECMA-262 prototype walk is not re-encoded. |
+| §13.4.4.5 step 1 | Return the result of calling the [[Get]] method of x with argument ToAttributeName("*") | `ToAttributeName("*")` is `QName(Some(""), "*")`. `attributes()` passes `AttrQuery("*", None)` and returns every attribute. |
+| §13.4.4.32 step 5 | Let n be a QName object created as if by calling the function QName(P) | A canonical index calls `[[Replace]]`. `"*"` and an already-built QName are accepted. Any other string stays residue. No match returns `x`. |
+| §13.4.4.35 steps 3 and 6 | Let n be a new QName created if by calling the constructor new QName(name). Let ns be a new Namespace created as if by calling the constructor new Namespace(n.prefix, n.uri) | The QName and `"*"` cases still read `n.prefix`. `[[Prefix]]` is not a field. No `setName` function. |
+| §10.1.1 step 3 and §10.1.2 step 2 | Else a. Return ToXMLString(x) | `ToString` on complex XML, and `ToStringList` on a list that does not have simple content, concatenate the subset serialiser. `ToXMLStringSpec` remains the §10.2 function. |
+| `[[Prefix]]` notes | NOTE implementations that preserve prefixes in qualified names may also set q.[[Prefix]] to undefined | `QName` stays `(uri: Option<string>, localName)`. The same note on §13.2.2 step 3.b, §13.3.2 step 7, §13.3.5.4 steps 3 and 4, and §9.1.1.13 steps 2.f and 2.g is not applied. |
+| Other numeric spellings | If ToString(ToUint32(s)) == ToString(s), throw a TypeError exception | The test is `IsNonNegativeIntString`: digits, no leading zero except `"0"`. `1.0`, `0x10`, `1e2`, and leading zeros stay residue. `child` accepts only that canonical form. |
+| ToString and ToPrimitive of Boolean, Number, and ordinary Object | Boolean Return ToString(input argument). Number Return ToString(input argument). Object Apply the following steps: 1. Let p be the result of calling ToPrimitive(input argument, hint String) | These rows sit on §10.2, §10.3, §10.4, §10.5, and §10.6, which are container headings and not units. The throw rows and the rows whose operand is already a string, XML, or XMLList are the covered reading. |
+| Annex A | The semantics of the domNode method are implementation dependent. | `domNodeList` is the same. `xpath` evaluates an XPath expression under the W3C XPath Recommendation. Annex A is not a unit. The FontoXPath query backend and the E5X query syntax are outside ECMA-357. |
+| `E4xMutations.dfy` lines 1071 and 1492 | assume {:axiom} Acyclic(store'); | The two axioms stay, on `InsertChildWellFormed` and `ReplaceChildWellFormed`. `HeapOps.dfy` has none. |
 
 Printed defects recorded in `Internal.dfy`:
 
