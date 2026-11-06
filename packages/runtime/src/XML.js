@@ -151,7 +151,8 @@ const XML_MEMBERS = new Set([
  *
  * @ecma357 §9.1.1.1 [[Get]](P) and §9.1.1.6 [[HasProperty]](P) are internal methods.
  *   E4X spells them as property access. `set` and `deleteProperty` are [[Put]] and
- *   [[Delete]] (§9.1.1.2–3), which have no Dafny proof, so they throw.
+ *   [[Delete]] (§9.1.1.2–3). Those operations are proved and are not wired up yet,
+ *   so the traps throw.
  *
  * @proof dafny/Core.dfy#Get
  * @proof-status proven
@@ -170,12 +171,12 @@ const xmlProxyHandler = {
   },
   set() {
     throw new TypeError(
-      'E5X: property assignment is [[Put]] (ECMA-357 §9.1.1.2) and has no Dafny proof.'
+      'E5X: property assignment ([[Put]], ECMA-357 §9.1.1.2) is not available yet.'
     );
   },
   deleteProperty() {
     throw new TypeError(
-      'E5X: property deletion is [[Delete]] (ECMA-357 §9.1.1.3) and has no Dafny proof.'
+      'E5X: property deletion ([[Delete]], ECMA-357 §9.1.1.3) is not available yet.'
     );
   }
 };
@@ -193,13 +194,23 @@ class XML {
    *   The datatype is immutable and has no parent pointer. This wrapper is the
    *   DOM refinement of that datatype: node identity is the DOM node, and
    *   [[Parent]] is `node.parentNode`.
-   * @param {Node} node
+   * A string is §13.4.1: ToXMLFromString with the default namespace "".
+   * null and undefined are the empty string, which is an empty text node.
+   * Boolean, Number, and ordinary objects throw.
+   *
+   * @param {Node|string|null|undefined} value
    */
-  constructor(node) {
-    if (!node || typeof node.nodeType !== 'number') {
-      throw new TypeError('E5X XML: constructor requires a DOM Node.');
+  constructor(value) {
+    if (value && typeof value.nodeType === 'number') {
+      this[DOM_NODE] = value;
+      return new Proxy(this, xmlProxyHandler);
     }
-    this[DOM_NODE] = node;
+    if (value === null || value === undefined) value = '';
+    if (typeof value !== 'string') {
+      throw new TypeError('E5X: XML constructor expects a DOM Node or a string.');
+    }
+    const { xmlNodeFromString } = require('./fromString');
+    this[DOM_NODE] = xmlNodeFromString(value);
     return new Proxy(this, xmlProxyHandler);
   }
 

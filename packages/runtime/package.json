@@ -1,11 +1,11 @@
 {
   "name": "@e5x/runtime",
   "version": "0.1.0",
-  "description": "E5X runtime — DOM-backed XML/XMLList, QName/Namespace, and FontoXPath integration",
+  "description": "E5X runtime — DOM-backed XML and XMLList, QName, and Namespace",
   "private": false,
   "main": "src/index.js",
   "scripts": {
-    "test": "echo 'No unit tests yet (oracle conformance tests live in oracle/test/)' && exit 0",
+    "test": "mocha test/**/*.test.js",
     "lint": "echo 'No lint yet' && exit 0"
   },
   "license": "MIT"

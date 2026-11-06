@@ -214,19 +214,17 @@ describe('@e5x/babel-plugin — declaration kind', () => {
 // ---------------------------------------------------------------------------
 // Append-child (E4X mutation pattern)
 // ---------------------------------------------------------------------------
-describe('@e5x/babel-plugin — append-child patterns', () => {
-  it('transforms x += <item/> to x = x.appendChild(_e5xEl(...))', () => {
-    // let x = <list/>; x += <item/>;
-    // → let x = _e5xEl("list", null); x = x.appendChild(_e5xEl("item", null));
+describe('@e5x/babel-plugin — addition stays JavaScript', () => {
+  it('leaves x += <item/> as += of the element call', () => {
     const result = code('let x = <list/>; x += <item/>;');
-    assert.match(result, /x\s*=\s*x\.appendChild\(/);
-    assert.match(result, /_e5xEl\("item"/);
+    assert.notInclude(result, 'appendChild');
+    assert.match(result, /x\s*\+=\s*_e5xEl\("item"/);
   });
 
-  it('transforms x = x + <item/> to x = x.appendChild(_e5xEl(...))', () => {
+  it('leaves x = x + <item/> as addition of the element call', () => {
     const result = code('let x = <list/>; x = x + <item/>;');
-    assert.match(result, /x\.appendChild\(/);
-    assert.match(result, /_e5xEl\("item"/);
+    assert.notInclude(result, 'appendChild');
+    assert.match(result, /x\s*\+\s*_e5xEl\("item"/);
   });
 });
 

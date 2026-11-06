@@ -331,37 +331,7 @@ function replaceAtPath(path, expression, t) {
     return;
   }
 
-  // ── x += <item/> ──────────────────────────────────────────────────────────
-  // E4X append semantics: mutate the left-hand XMLList by appending the new node.
-  // → x = x.appendChild(createElement('item', null))
-  if (t.isAssignmentExpression(parent.node) && parent.node.operator === '+=') {
-    parent.replaceWith(
-      t.assignmentExpression(
-        '=',
-        t.cloneNode(parent.node.left),
-        t.callExpression(
-          t.memberExpression(t.cloneNode(parent.node.left), t.identifier('appendChild')),
-          [expression]
-        )
-      )
-    );
-    return;
-  }
-
-  // ── x = x + <item/> ───────────────────────────────────────────────────────
-  // The BinaryExpression `x + <item/>` signals E4X append.
-  // → x.appendChild(createElement('item', null))
-  // The parent AssignmentExpression `x = ...` then becomes `x = x.appendChild(...)`.
-  if (t.isBinaryExpression(parent.node) && parent.node.operator === '+') {
-    parent.replaceWith(
-      t.callExpression(
-        t.memberExpression(t.cloneNode(parent.node.left), t.identifier('appendChild')),
-        [expression]
-      )
-    );
-    return;
-  }
-
+  // `+` and `+=` stay ordinary JavaScript until appendChild and [[Put]] exist.
   path.replaceWith(expression);
 }
 

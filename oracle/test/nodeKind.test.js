@@ -35,7 +35,8 @@ const oracle = require('../e4x-core.js');
 const { E4XTypes } = oracle;
 
 // ── DOM runtime ─────────────────────────────────────────────────────────────
-const { XML, VALID_NODE_KINDS } = require('../../packages/runtime/src/index');
+const { XML, VALID_NODE_KINDS, setDOMParser } = require('../../packages/runtime/src/index');
+const { DOMParser } = require('linkedom');
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -115,6 +116,7 @@ describe('nodeKind() — oracle conformance', () => {
   let document;
   before(() => {
     ({ document } = parseHTML('<!DOCTYPE html><html></html>'));
+    setDOMParser(DOMParser);
   });
 
   // ── Per-kind tests ──────────────────────────────────────────────────────────
@@ -178,10 +180,16 @@ describe('nodeKind() — oracle conformance', () => {
         'E5X: DOM nodeType 9 has no E4X [[Class]] mapping');
     });
 
-    it('Rejects non-DOM arguments to XML constructor', () => {
-      assert.throws(() => new XML(null), TypeError, 'constructor requires a DOM Node');
-      assert.throws(() => new XML('string'), TypeError, 'constructor requires a DOM Node');
-      assert.throws(() => new XML({}), TypeError, 'constructor requires a DOM Node');
+    it('parses a string and rejects an ordinary object', () => {
+      const empty = new XML(null);
+      assert.strictEqual(empty.nodeKind(), 'text');
+      assert.strictEqual(empty.toString(), '');
+      // A string with no markup is one text child of the §10.3.1 wrapper.
+      const text = new XML('string');
+      assert.strictEqual(text.nodeKind(), 'text');
+      assert.strictEqual(text.toString(), 'string');
+      assert.throws(() => new XML('<not'), TypeError, 'not well-formed');
+      assert.throws(() => new XML({}), TypeError, 'DOM Node or a string');
     });
 
   });

@@ -16,7 +16,8 @@ const XMLLIST_MEMBERS = new Set([
 
 /**
  * Read-only property trap for XMLList. String keys go through [[Get]].
- * Assignment and deletion are [[Put]] / [[Delete]] and throw.
+ * Assignment and deletion are [[Put]] / [[Delete]]. Those operations are
+ * proved and are not wired up yet, so the traps throw.
  *
  * @ecma357 §9.2.1.1 XMLList.[[Get]](P)
  * @proof dafny/E4XListPrototype.dfy#Get
@@ -36,12 +37,12 @@ const xmlListProxyHandler = {
   },
   set() {
     throw new TypeError(
-      'E5X: property assignment is XMLList.[[Put]] (ECMA-357 §9.2.1.2) and has no Dafny proof.'
+      'E5X: property assignment (XMLList.[[Put]], ECMA-357 §9.2.1.2) is not available yet.'
     );
   },
   deleteProperty() {
     throw new TypeError(
-      'E5X: property deletion is XMLList.[[Delete]] (ECMA-357 §9.2.1.3) and has no Dafny proof.'
+      'E5X: property deletion (XMLList.[[Delete]], ECMA-357 §9.2.1.3) is not available yet.'
     );
   }
 };
@@ -60,7 +61,11 @@ const xmlListProxyHandler = {
  */
 class XMLList {
   /**
-   * @param {import('./XML').XML[]} items — ordered array of XML objects
+   * An array is the sequence itself. A string is §13.5.1 ToXMLListFromString.
+   * null is the empty string, which is an empty list. Boolean, Number, and
+   * ordinary objects throw.
+   *
+   * @param {import('./XML').XML[]|string|null|undefined} items
    *
    * @ecma357 §9.2 The XMLList Type
    * @proof dafny/Types.dfy#XMLList
@@ -68,11 +73,17 @@ class XMLList {
    *   `type XMLList = seq<XMLNode>` is the abstract sequence. This object is
    *   that sequence plus the Proxy that dispatches [[Get]]. [[TargetObject]] and
    *   [[TargetProperty]] are not stored: write-through assignment is [[Put]],
-   *   which is unproved.
+   *   which is not wired up yet. The string form is ToXMLListFromString.
    */
   constructor(items = []) {
+    if (typeof items === 'string' || items === null) {
+      const { listNodesFromString } = require('./fromString');
+      const { XML } = require('./XML');
+      const nodes = listNodesFromString(items === null ? '' : items);
+      items = nodes.map((node) => new XML(node));
+    }
     if (!Array.isArray(items)) {
-      throw new TypeError('E5X XMLList: constructor requires an array of XML objects');
+      throw new TypeError('E5X: XMLList constructor expects an array of XML objects or a string.');
     }
     this[LIST_ITEMS] = items;
     return new Proxy(this, xmlListProxyHandler);

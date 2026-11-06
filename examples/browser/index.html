@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>E5X order</title>
+</head>
+<body>
+  <p id="out"></p>
+  <script src="./e5x.js"></script>
+  <script>
+    const name = 'Tea';
+    const order = E5X.xml`<order id="1"><item>${name}</item></order>`;
+    const text = order.item.toString();
+    const out = document.getElementById('out');
+    out.textContent = text;
+    if (text !== 'Tea') throw new Error('expected Tea, got ' + text);
+  </script>
+</body>
+</html>

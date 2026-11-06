@@ -20,7 +20,7 @@ The Dafny checkpoint and the Phase 4 scoreboard are the current Dafny record. Th
 | Dafny — XDM reference model | Types, `WellFormed`, accessors, `DepthBound` | ✅ Proved, including `DepthBound` |
 | Dafny — E4X mutations | `AddNamespaceBinding` and `DeleteChild` proved. `InsertChild` / `ReplaceChild` prove `WellFormed_NoDepth`. `Acyclic(store')` is still `assume {:axiom}` | ✅ Gate passes. Two axioms remain |
 | Babel plugin | E4X literal → `createElement` / `createList` from `@e5x/runtime` | ✅ |
-| Runtime | DOM refinement of the proved surface in `packages/runtime` | ✅ Read path, serialisation, namespace bindings, child-list mutations, constructors, read-only property trap |
+| Runtime | DOM refinement of the proved surface in `packages/runtime` | ✅ Read path, serialisation, namespace bindings, child-list mutations, constructors, read-only property trap. XML and XMLList literals via `xml` / `xmlList` tagged templates and string constructors |
 | Query backend (FontoXPath) | XPath 3.1 / XQuery 3.1 integration | 🔲 Not started. No Dafny proof |
 | E5X query syntax | `query from … where … return` / `xquery` tagged template | 🔲 Not started. No Dafny proof |
 
