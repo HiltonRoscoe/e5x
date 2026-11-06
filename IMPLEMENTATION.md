@@ -1,7 +1,7 @@
 # Implementation Status
 
 Working project name: **E5X** (E4X with modern DX and XQuery annex).
-Last updated: 2026-11-05
+Last updated: 2026-11-06
 
 The overview is the current status. Older phase notes further down describe the original roadmap and are superseded where they disagree with this table.
 
@@ -15,6 +15,7 @@ The overview is the current status. Older phase notes further down describe the 
 | Dafny — read-only E4X | Immutable tree, `[[Get]]`, `[[HasProperty]]`, prototype methods, XMLList aggregation, `ToXMLString`, `ToString`, `QNameToString`, `CreateElement` / `CreateList` | ✅ Verified with the `dafny:verify` gate |
 | Dafny — further internal methods | `[[DeepCopy]]`, `[[Descendants]]`, `[[Equals]]`, `[[DeleteByIndex]]`, `[[Append]]` item update, `[[ResolveValue]]` on XML, `[[DefaultValue]]`, `normalize` | ✅ `dafny/Internal.dfy`. See the clause table below |
 | Dafny — names, namespaces, settings | Spec escapes, settings record, Namespace and QName constructors for the cases whose callees exist, `[[GetNamespace]]`, `[[AddInScopeNamespace]]`, `removeNamespace`, `setLocalName`, `setNamespace`, §10.2 `ToXMLString`, §10.3.1 / §10.4.1 string rows, in-scope rows of §10.3–§10.6 | ✅ `dafny/Serialise.dfy`, `dafny/Settings.dfy`, `dafny/Names.dfy`, `dafny/ToXml.dfy`, `dafny/Convert.dfy`. Boolean, Number, and Object `ToString` rows stay out |
+| Dafny — Phase 2 lexical forms, expressions, and statements | §8.1–§8.3, §11.1.1–§11.1.5, §11.2.3, §11.2.4, §12.1, §12.2, §12.3 | ✅ `dafny/Phase2.dfy`. Scope chain, `with`, CallMethod, and Boolean/Number/Object `ToString` stay out |
 | Dafny — XDM reference model | Types, `WellFormed`, accessors, `DepthBound` | ✅ Proved, including `DepthBound` |
 | Dafny — E4X mutations | `AddNamespaceBinding` and `DeleteChild` proved. `InsertChild` / `ReplaceChild` prove `WellFormed_NoDepth`. `Acyclic(store')` is still `assume {:axiom}` | ✅ Gate passes. Two axioms remain |
 | Babel plugin | E4X literal → `createElement` / `createList` from `@e5x/runtime` | ✅ |
@@ -71,8 +72,14 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §13.5.4.2 `attribute`, §13.5.4.12 `hasOwnProperty`, §13.5.4.19 `propertyIsEnumerable` | `ToAttributeName` then list `[[Get]]`. `hasOwnProperty` is `[[HasProperty]]`. A numeric key is enumerable when its index is in range | `Internal.dfy`. The attribute argument is already a string. Step 2 of `hasOwnProperty` finds no expando property. |
 | §13.4.4.6 `child`, §13.5.4.4 `child` | A canonical digit string indexes `[[Get]](x, "*")` | `Internal.dfy` `ChildIndex` and `ChildIndexList`. `NumericKey` on the XML value is not this step. An empty indexed get is the empty list from step 1.c. Other spellings of `propertyName` stay out. |
 | §13.5.4.16 `normalize` | Merge adjacent text in the list, drop empty text, and normalize element items | `Internal.dfy` `NormalizeList`. The spec mutates the list. The result is a new list. |
-| §11 except the equality, typeof, and addition cases above, §12, §13.4.4 methods that call `[[Put]]` / `[[Insert]]` | Expression and statement algorithms | Not started |
-| §8 lexical grammar | XML initialiser grammar | Not started |
+| §8.1 context keywords, §8.2 punctuators | `each`, `xml`, and `namespace` remain identifiers. `..`, `@`, and `::` use longest match | `Phase2.dfy`. The ECMA-262 IdentifierName, ReservedWord, and punctuator tables are not rebuilt |
+| §8.3 XML initialiser input elements | Tag and content goal symbols, markup, text, holes, and `XMLName` | `Phase2.dfy`. `XMLName` is the Fifth Edition `Name` in `XmlNames.dfy`. A backslash is not an escape. Brace matching does not treat quotes as string delimiters. `ParsePI` rejects an `xml` target |
+| §11.1.1 attribute identifier, §11.1.2 qualified identifier, §11.1.3 wildcard | `@` names, `ns::local`, and `anyname` | `Phase2.dfy`. `@*` is `ToAttributeName("*")`. A qualified QName keeps its uri. `anyname` as a namespace is null. A raw string namespace and a null-uri QName namespace stay residue |
+| §11.1.4 XML initialiser, §11.1.5 XMLList initialiser | Concatenate, then `ToXMLFromString` or `ToXMLListFromString` | `Phase2.dfy`. The default namespace is the context string. Content holes use the subset `ToXMLString`. An attribute-value hole is wrapped in double quotes. The end tag is `XMLTagName`. `{name}={value}` is not a production |
+| §11.2.3 descendant accessor, §11.2.4 filter | `[[Descendants]]` after `ToXMLName`, and `[[Append]]` of matches | `Phase2.dfy`. A residue string does not become a `ChildQuery`. `@*` is `AttrQuery("*", Some(""))`. The filter predicate is a closed set of tests. `with` is not modeled |
+| §12.1 `default xml namespace` | `new Namespace("", s)` on the context record | `Phase2.dfy` `DefaultXmlNamespace`. An empty prefix is `NamespaceTwo(Some(""), s)`. The scope chain is not walked |
+| §12.2 `for-in`, §12.3 `for-each-in` | Numeric names or values of an XML or XMLList | `Phase2.dfy`. XML becomes a one-item list, so the name is `"0"` and the value is the node. Children are not enumerated. Completion records stay out |
+| §11.2.1 property access, §11.2.2 `CallMethod`, §11.6.3 compound assignment, §13.4.4 methods that call `[[Put]]` / `[[Insert]]` | Scope chain, `ToObject`, and mutation | Not started |
 
 Printed defects recorded in `Internal.dfy`:
 
@@ -82,6 +89,10 @@ Printed defects recorded in `Internal.dfy`:
 - §9.2.1.9 step 2.b says `for i = 0 to [[Length]]`. §7.1.3 includes the end index. That property is missing, `[[Get]]` yields `undefined`, and §11.5.1 step 3.d makes `undefined == undefined`. The model compares `0 .. Length-1`.
 - §10.1.2 step 1.b.i writes `x[i]`, and step 2 writes `ToXMLString(x)`. The parameter is `list`. `ToStringList` reads `list`.
 - §11.4.1 steps 5.b and 5.c write `x` and `y`. Steps 2 and 4 bind `left` and `right`. `XmlAddition` appends `left`, then `right`.
+- §11.1.4’s element semantics name the end tag `XMLTagContent`. The syntax production is `XMLTagName`. `AssembleElementAt` follows the syntax.
+- §11.1.4’s attribute-value steps omit quotes around `EscapeAttributeValue`. The overview assigns `id="5"`. `HoleAttr` writes one pair of double quotes. A literal attribute value already includes its quotes.
+- §11.1.4 prints `XMLAttributes : XMLAttributeopt XMLAttributes`, which does not terminate when the attribute is absent. `AssembleAttributes` reads a sequence of attributes. A spread hole does not continue into another attribute.
+- §8.3 `XMLPI` allows the characters of an `xml` target. `MarkupRaw` uses `ParsePI`, which rejects that target, so the failure is lexical.
 
 Printed defects recorded in `Serialise.dfy` for §10.2.1. Both editions print the indent loops the same way (`references/ECMA-357.pdf`, June 2004, the closing-indent loop).
 

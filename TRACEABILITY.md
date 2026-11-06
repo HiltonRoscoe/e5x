@@ -410,6 +410,16 @@ lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
 `anyname`, `AttributeNameToString`, `ToXMLDispatch`, `ToXMLListDispatch`,
 `ToAttributeNameDispatch`, `ToXMLNameString`, `ToXMLName`
 
+### Phase2.dfy
+`ContextKeywordSpelling`, `IsContextKeyword`, `ContextKeywordIsIdentifier`,
+`MatchE4XPunctuator`, `XmlName`, `ReadTagElement`, `ReadContentElement`,
+`BalancedHoleEnd`, `MarkupRaw`, `AssembleXml`, `AssembleXmlList`,
+`XmlInitialiser`, `XmlListInitialiser`, `InitialXmlContext`,
+`DefaultXmlNamespace`, `AttributeFromSelector`, `AttributeFromQualified`,
+`AttributeFromExpression`, `QualifiedIdentifier`, `WildcardIdentifier`,
+`DescendantsByIdent`, `DescendantsByProperty`, `FilterAccessor`, `ForIn`,
+`ForEach`
+
 `scripts/traceability-check.mjs` rewrites `traceability-matrix.json` (gitignored) from the JSDoc tags on each run. That file is the machine-readable inventory. The names above are the Dafny declarations those tags may cite.
 
 ---
