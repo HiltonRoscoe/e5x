@@ -13,7 +13,7 @@ const XMLLIST_MEMBERS = new Set([
   'processingInstructions', 'hasComplexContent', 'hasSimpleContent',
   'descendants', 'attribute', 'child', 'parent', 'contains', 'copy',
   'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
-  '_get', '_hasProperty', 'toString', 'valueOf', 'toArray', 'constructor'
+  '_get', '_hasProperty', 'toString', 'toXMLString', 'valueOf', 'toArray', 'constructor'
 ]);
 
 /**
@@ -504,6 +504,7 @@ class XMLList {
    * @returns {string}
    */
   toString() {
+    const { toXMLString: serialiseNode } = require('./Serialise');
     const items = this[LIST_ITEMS];
     if (this.hasSimpleContent()) {
       let s = '';
@@ -515,8 +516,22 @@ class XMLList {
       return s;
     }
     let s = '';
-    for (const item of items) s += item.toXMLString();
+    for (const item of items) s += serialiseNode(item.domNode);
     return s;
+  }
+
+  /**
+   * @ecma357 §13.5.4.22 XMLList.prototype.toXMLString()
+   * @proof dafny/Serialise.dfy#ToXMLStringList
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @returns {string}
+   */
+  toXMLString() {
+    const { toXMLStringList } = require('./specstring');
+    const { settings } = require('./settings');
+    const nodes = this[LIST_ITEMS].map(item => item.domNode);
+    return toXMLStringList(nodes, [], settings());
   }
 
   /**

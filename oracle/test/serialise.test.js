@@ -157,12 +157,12 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
     });
 
     it('DOM runtime: toXMLString() === EscapeText(nodeValue)', () => {
-      assert.strictEqual(new XML(domText).toXMLString(), 'hello &amp; &lt;world>');
+      assert.strictEqual(serialiseNode(domText), 'hello &amp; &lt;world>');
     });
 
     it('Refinement: oracle === DOM runtime', () => {
       assert.strictEqual(oStr(S.ToXMLString(dafnyText)),
-                         new XML(domText).toXMLString());
+                         serialiseNode(domText));
     });
   });
 
@@ -177,16 +177,16 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
     });
 
     it('DOM runtime: toXMLString() === <!-- value -->', () => {
-      assert.strictEqual(new XML(domComment).toXMLString(), '<!-- a note -->');
+      assert.strictEqual(serialiseNode(domComment), '<!-- a note -->');
     });
 
     it('Refinement: oracle === DOM runtime', () => {
       assert.strictEqual(oStr(S.ToXMLString(dafnyComment)),
-                         new XML(domComment).toXMLString());
+                         serialiseNode(domComment));
     });
 
     it('SerialiseNonEmpty: |ToXMLString(comment)| >= 7 (<!-- + content + -->)', () => {
-      assert.isAtLeast(new XML(domComment).toXMLString().length, 7);
+      assert.isAtLeast(serialiseNode(domComment).length, 7);
     });
   });
 
@@ -209,18 +209,18 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
     });
 
     it('DOM runtime: toXMLString() starts with <? ends with ?>', () => {
-      const result = new XML(domPI).toXMLString();
+      const result = serialiseNode(domPI);
       assert.isTrue(result.startsWith('<?'));
       assert.isTrue(result.endsWith('?>'));
     });
 
     it('Refinement: oracle === DOM runtime', () => {
       assert.strictEqual(oStr(S.ToXMLString(dafnyPI)),
-                         new XML(domPI).toXMLString());
+                         serialiseNode(domPI));
     });
 
     it('SerialiseNonEmpty: |ToXMLString(PI)| >= 4', () => {
-      assert.isAtLeast(new XML(domPI).toXMLString().length, 4);
+      assert.isAtLeast(serialiseNode(domPI).length, 4);
     });
   });
 
@@ -247,28 +247,28 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
     });
 
     it('DOM runtime: toXMLString() matches same string', () => {
-      assert.strictEqual(new XML(domElemNoNs).toXMLString(),
+      assert.strictEqual(serialiseNode(domElemNoNs),
                          '<div id="x">hello<p></p></div>');
     });
 
     it('Refinement: oracle === DOM runtime', () => {
       assert.strictEqual(oStr(S.ToXMLString(dafnyElem)),
-                         new XML(domElemNoNs).toXMLString());
+                         serialiseNode(domElemNoNs));
     });
 
     it('SerialiseElementHasAngleBrackets: starts with < ends with >', () => {
-      const result = new XML(domElemNoNs).toXMLString();
+      const result = serialiseNode(domElemNoNs);
       assert.strictEqual(result[0], '<');
       assert.strictEqual(result[result.length - 1], '>');
     });
 
     it('SerialiseNonEmpty: |ToXMLString(element)| >= 5', () => {
-      assert.isAtLeast(new XML(domElemNoNs).toXMLString().length, 5);
+      assert.isAtLeast(serialiseNode(domElemNoNs).length, 5);
     });
 
     it('Empty element: <empty></empty>', () => {
       const domEmpty = h.mockElement([], [], 'empty');
-      assert.strictEqual(new XML(domEmpty).toXMLString(), '<empty></empty>');
+      assert.strictEqual(serialiseNode(domEmpty), '<empty></empty>');
     });
   });
 
@@ -277,13 +277,13 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
     it('DOM runtime: attr.toXMLString() === localName="value"', () => {
       const attr = document.createAttribute('href');
       attr.value = 'http://example.com';
-      assert.strictEqual(new XML(attr).toXMLString(), 'href="http://example.com"');
+      assert.strictEqual(serialiseNode(attr), 'href="http://example.com"');
     });
 
     it('DOM runtime: attr value is escaped', () => {
       const attr = document.createAttribute('title');
       attr.value = 'a & b';
-      assert.strictEqual(new XML(attr).toXMLString(), 'title="a &amp; b"');
+      assert.strictEqual(serialiseNode(attr), 'title="a &amp; b"');
     });
   });
 
@@ -292,44 +292,26 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
 // ═════════════════════════════════════════════════════════════════════════════
 // valueOf() — Prototype.dfy#valueOf
 // ═════════════════════════════════════════════════════════════════════════════
-describe('valueOf() — Prototype.dfy#valueOf', () => {
+describe('valueOf() — §13.4.4.40 returns the XML value', () => {
 
-  // DOM runtime tests only (oracle valueOf takes BigNumber fuel which is complex
-  // to construct; the DOM mapping is straightforward and testable directly).
-
-  it('Text node valueOf() === nodeValue', () => {
-    const t = document.createTextNode('hello');
-    assert.strictEqual(new XML(t).valueOf(), 'hello');
+  it('valueOf() returns the same XML object', () => {
+    const xml = new XML(document.createTextNode('hello'));
+    assert.strictEqual(xml.valueOf(), xml);
   });
 
-  it('Attribute valueOf() === value', () => {
+  it('simple content toString() is the string-value', () => {
+    assert.strictEqual(new XML(document.createTextNode('hello')).toString(), 'hello');
     const a = document.createAttribute('id');
     a.value = 'abc';
-    assert.strictEqual(new XML(a).valueOf(), 'abc');
-  });
-
-  it('Comment valueOf() === data', () => {
-    const c = document.createComment('a note');
-    assert.strictEqual(new XML(c).valueOf(), 'a note');
-  });
-
-  it('PI valueOf() === data', () => {
-    const pi = h.mockPI('xml-stylesheet', 'type="text/css"');
-    assert.strictEqual(new XML(pi).valueOf(), 'type="text/css"');
-  });
-
-  it('Element with text children: valueOf() === textContent', () => {
+    assert.strictEqual(new XML(a).toString(), 'abc');
     const el = document.createElement('div');
     el.appendChild(document.createTextNode('hello'));
     el.appendChild(document.createComment('ignored comment'));
     el.appendChild(document.createTextNode(' world'));
-    // DOM textContent = "hello world" (comments excluded)
-    assert.strictEqual(new XML(el).valueOf(), 'hello world');
-  });
-
-  it('Empty element: valueOf() === ""', () => {
-    const el = document.createElement('div');
-    assert.strictEqual(new XML(el).valueOf(), '');
+    assert.strictEqual(new XML(el).toString(), 'hello world');
+    assert.strictEqual(new XML(document.createElement('div')).toString(), '');
+    assert.strictEqual(new XML(document.createComment('a note')).toString(), '<!--a note-->');
+    assert.strictEqual(new XML(h.mockPI('xml-stylesheet', 'type="text/css"')).toString(), '<?xml-stylesheet type="text/css"?>');
   });
 
 });
@@ -339,38 +321,36 @@ describe('valueOf() — Prototype.dfy#valueOf', () => {
 // ═════════════════════════════════════════════════════════════════════════════
 describe('toString() — ECMA-357 §13.4.4.33', () => {
 
-  it('Simple-content (text node): toString() === valueOf()', () => {
+  it('Simple-content (text node): toString() is the raw string-value', () => {
     const t = document.createTextNode('hello & world');
     const xml = new XML(t);
-    assert.strictEqual(xml.toString(), xml.valueOf());
-    assert.strictEqual(xml.toString(), 'hello & world');  // valueOf: raw, not escaped
+    assert.strictEqual(xml.toString(), 'hello & world');
   });
 
-  it('Simple-content (attr): toString() === valueOf()', () => {
+  it('Simple-content (attr): toString() is the raw value', () => {
     const a = document.createAttribute('id');
     a.value = 'x';
     const xml = new XML(a);
     assert.strictEqual(xml.toString(), 'x');
   });
 
-  it('Complex-content (element with child element): toString() === toXMLString()', () => {
+  it('Complex-content toString() is the subset serialiser', () => {
     const el = h.mockElement(
-      [h.mockElement([], [], 'child')],  // has element child → complex
+      [h.mockElement([], [], 'child')],
       [],
       'parent'
     );
     const xml = new XML(el);
     assert.isTrue(xml.hasComplexContent());
-    assert.strictEqual(xml.toString(), xml.toXMLString());
+    assert.strictEqual(xml.toString(), serialiseNode(el));
     assert.strictEqual(xml.toString(), '<parent><child></child></parent>');
   });
 
-  it('Comment: neither simple nor complex; toString() === toXMLString()', () => {
+  it('Comment toString() is the subset serialiser', () => {
     const c = document.createComment('note');
     const xml = new XML(c);
     assert.isFalse(xml.hasSimpleContent());
     assert.isFalse(xml.hasComplexContent());
-    // For non-simple content, toString() falls back to toXMLString()
     assert.strictEqual(xml.toString(), '<!--note-->');
   });
 

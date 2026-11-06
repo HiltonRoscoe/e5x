@@ -12,13 +12,16 @@
  * Literals: Initialiser.dfy (xml, xmlList) and ToXml.dfy (string constructors).
  */
 const { XML, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS,
-        escapeText, escapeAttr, serialiseNode } = require('./XML');
+        escapeText, escapeAttr, serialiseNode,
+        settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+      } = require('./XML');
 const { QName } = require('./QName');
 const { XMLList } = require('./XMLList');
 const { Namespace, NoNamespace } = require('./Namespace');
 const { createElement, createList, setOwnerDocument } = require('./construct');
 const { xml, xmlList } = require('./template');
 const { setDOMParser } = require('./fromString');
+const { isXMLName } = require('./xmlname');
 
 module.exports = {
   XML, QName, XMLList, Namespace, NoNamespace,
@@ -26,5 +29,6 @@ module.exports = {
   escapeText, escapeAttr, serialiseNode,
   DOM_NODE_KIND, VALID_NODE_KINDS,
   createElement, createList, setOwnerDocument,
-  xml, xmlList, setDOMParser
+  xml, xmlList, setDOMParser, isXMLName,
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
 };

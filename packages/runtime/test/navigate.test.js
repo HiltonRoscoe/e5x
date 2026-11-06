@@ -21,7 +21,7 @@ const oracle = require('../../../oracle/e4x-core.js');
 const h = require('../../../oracle/test/helpers');
 const {
   xml, XML, XMLList, QName, Namespace,
-  setDOMParser, setOwnerDocument, createElement
+  setDOMParser, setOwnerDocument, createElement, serialiseNode
 } = require('../src/index');
 
 const {
@@ -72,7 +72,7 @@ function fingerRuntime(xmlNode) {
   return {
     kind,
     local: xmlNode.localName(),
-    value: kind === 'element' ? '' : xmlNode.valueOf()
+    value: kind === 'element' ? '' : xmlNode.toString()
   };
 }
 
@@ -87,6 +87,8 @@ describe('navigation', () => {
     const { document } = parseHTML('<!DOCTYPE html><html></html>');
     setOwnerDocument(document);
     setDOMParser(DOMParser);
+    XML.setDefaultNamespace('');
+    XML.setSettings();
   });
 
   it('matches the oracle descendant, attribute, and child walks', () => {
@@ -195,11 +197,11 @@ describe('navigation', () => {
   it('copies a parented node into a template and into createElement', () => {
     const order = new XML(SOURCE);
     const item = order.child('0').item(0);
-    item.addNamespace(new Namespace('urn:x', 'p'));
+    item.addNamespace(new Namespace('p', 'urn:x'));
 
     const copied = item.copy();
     const node = oracleNode('<item>Tea</item>');
-    assert.strictEqual(copied.toXMLString(), h.dafnyStr(S.ToXMLString(I.Copy(node))));
+    assert.strictEqual(serialiseNode(copied.domNode), h.dafnyStr(S.ToXMLString(I.Copy(node))));
     assert.strictEqual(copied.parent(), null);
     assert.notStrictEqual(copied.domNode, item.domNode);
     assert.strictEqual(item.parent().localName(), 'order');

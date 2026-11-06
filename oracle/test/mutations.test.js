@@ -17,7 +17,7 @@ const { assert } = require('chai');
 const { parseHTML } = require('linkedom');
 const BigNumber = require('bignumber.js');
 const oracle = require('../node-model.js');
-const { XML } = require('../../packages/runtime/src/index');
+const { XML, serialiseNode } = require('../../packages/runtime/src/index');
 const { Namespace } = require('../../packages/runtime/src/Namespace');
 
 const { _dafny, Xdm, E4xMutations } = oracle;
@@ -103,13 +103,13 @@ describe('AddNamespaceBinding — E4xMutations.dfy#AddNamespaceBinding', () => {
     el.setAttribute('id', 'isbn');
     el.appendChild(document.createElement('title'));
     const xml = new XML(el);
-    const before = xml.toXMLString();
+    const before = serialiseNode(xml.domNode);
     const attrCount = xml.attributes().length();
     const childCount = xml.children().length();
 
-    xml.addNamespace(new Namespace('urn:ex', 'ex'));
-    xml.addNamespace(new Namespace('urn:ex2', 'ex'));
-    xml.addNamespace(new Namespace('urn:other', 'o'));
+    xml.addNamespace(new Namespace('ex', 'urn:ex'));
+    xml.addNamespace(new Namespace('ex', 'urn:ex2'));
+    xml.addNamespace(new Namespace('o', 'urn:other'));
 
     const byPrefix = new Map(xml.inScopeNamespaces().map(ns => [ns.prefix, ns.uri]));
     assert.strictEqual(byPrefix.size, 2);
@@ -118,20 +118,20 @@ describe('AddNamespaceBinding — E4xMutations.dfy#AddNamespaceBinding', () => {
     assert.strictEqual(xml.attributes().length(), attrCount);
     assert.strictEqual(xml.attributes().item(0).localName(), 'id');
     assert.strictEqual(xml.children().length(), childCount);
-    assert.strictEqual(xml.toXMLString(), before);
-    assert.strictEqual(xml.children().item(0).inScopeNamespaces().length, 0);
+    assert.strictEqual(serialiseNode(xml.domNode), before);
+    assert.strictEqual(xml.children().item(0).inScopeNamespaces().length, 2);
   });
 
   it('DOM: addNamespace on a text node throws', () => {
     const { document } = parseHTML('<!DOCTYPE html><html></html>');
     const xml = new XML(document.createTextNode('a'));
-    assert.throws(() => xml.addNamespace(new Namespace('urn:ex', 'ex')), TypeError);
+    assert.throws(() => xml.addNamespace(new Namespace('ex', 'urn:ex')), TypeError);
   });
 
   it('DOM: a null prefix is rejected', () => {
     const { document } = parseHTML('<!DOCTYPE html><html></html>');
     const xml = new XML(document.createElement('book'));
-    assert.throws(() => xml.addNamespace(new Namespace('urn:ex', null)), TypeError);
+    assert.throws(() => xml.addNamespace(new Namespace('urn:ex')), TypeError);
   });
 });
 

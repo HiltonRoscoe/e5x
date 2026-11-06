@@ -1,6 +1,6 @@
 'use strict';
 
-const { QName } = require('./QName');
+const { makeQName } = require('./QName');
 const { escapeText, escapeAttr, toXMLString: serialiseNode } = require('./Serialise');
 
 /**
@@ -15,6 +15,26 @@ const { escapeText, escapeAttr, toXMLString: serialiseNode } = require('./Serial
 function asList(items) {
   const { XMLList } = require('./XMLList');
   return new XMLList(items);
+}
+
+/**
+ * String-value used by toString on simple content.
+ * Prototype.dfy#valueOf is this helper. §13.4.4.40 valueOf returns the node.
+ *
+ * @param {Node} node
+ * @returns {string}
+ */
+function stringValue(node) {
+  switch (node.nodeType) {
+    case 1: return node.textContent || '';
+    case 2: return node.value || '';
+    case 3:
+    case 4: return node.nodeValue || '';
+    case 7:
+    case 8: return node.data || '';
+    default:
+      throw new TypeError('E5X: cannot read the string-value of nodeType ' + node.nodeType + '.');
+  }
 }
 
 /**
@@ -142,7 +162,9 @@ const XML_MEMBERS = new Set([
   'domNode', 'nodeKind', 'length', 'localName', 'name', 'children', 'attributes',
   'elements', 'text', 'comments', 'processingInstructions', 'hasComplexContent',
   'hasSimpleContent', 'valueOf', 'toXMLString', 'toString', '_get', '_hasProperty',
-  'addNamespace', 'inScopeNamespaces', 'removeChildAt', 'insertChildAt', 'replaceChildAt',
+  'addNamespace', 'inScopeNamespaces', 'namespace', 'namespaceDeclarations',
+  'removeNamespace', 'setLocalName', 'setNamespace',
+  'removeChildAt', 'insertChildAt', 'replaceChildAt',
   'descendants', 'attribute', 'child', 'childIndex', 'parent', 'contains', 'copy',
   'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
   'constructor'
@@ -171,7 +193,11 @@ const xmlProxyHandler = {
     // String key → proved [[Get]]. Receiver is the proxy the caller holds.
     return target._get.call(receiver, prop);
   },
-  set() {
+  set(target, prop, value) {
+    if (prop === DOM_NODE) {
+      target[DOM_NODE] = value;
+      return true;
+    }
     throw new TypeError(
       'E5X: property assignment ([[Put]], ECMA-357 §9.1.1.2) is not available yet.'
     );
@@ -322,9 +348,9 @@ class XML {
    * @proof dafny/Prototype.dfy#name
    *   function name(x: XMLNode): Option<QName> { x.name }
    *   DOM refinement:
-   *     Element   → new QName(node.namespaceURI || null, node.localName)
-   *     Attribute → new QName(node.namespaceURI || null, node.localName)
-   *     PI        → new QName(null, node.target)   (PIs have no namespace per §9.1)
+   *     Element   → QName(elementUri, localName). null is None. A string, including "", is Some.
+   *     Attribute → QName(attributeUri, localName)
+   *     PI        → QName(null, target)
    *     Text/Comment → null
    *
    * @proof-status proven
@@ -333,11 +359,16 @@ class XML {
    */
   name() {
     switch (this[DOM_NODE].nodeType) {
-      case 1: // Element
-      case 2: // Attribute
-        return new QName(this[DOM_NODE].namespaceURI || null, this[DOM_NODE].localName);
+      case 1: { // Element
+        const { elementUri } = require('./nameuri');
+        return makeQName(elementUri(this[DOM_NODE]), this[DOM_NODE].localName);
+      }
+      case 2: { // Attribute
+        const { attributeUri } = require('./nameuri');
+        return makeQName(attributeUri(this[DOM_NODE]), this[DOM_NODE].localName);
+      }
       case 7: // ProcessingInstruction — no namespace, target = localName
-        return new QName(null, this[DOM_NODE].target);
+        return makeQName(null, this[DOM_NODE].target);
       case 3: // Text
       case 4: // CDATA → text
       case 8: // Comment
@@ -851,63 +882,37 @@ class XML {
     }
   }
 
-  // ===========================================================================
-  // §13.4.4 (string-value) — XML.prototype.valueOf()
-  // ===========================================================================
   /**
-   * Returns the primitive string value of this XML node.
-   *   Text/CDATA/Comment/PI/Attribute  → the stored data string directly.
-   *   Element                           → concatenation of all Text-node
-   *                                       values in the descendant subtree.
+   * Returns this XML value.
    *
-   * @ecma357 §13.4.4 (string-value, used by toString() for simple-content)
-   *
-   * @proof dafny/Prototype.dfy#valueOf
-   *   function valueOf(x: XMLNode, fuel: nat): string
-   *     ensures x.kind == Text => valueOf(x, fuel) == x.value  (etc.)
-   *   DOM refinement:
-   *     Text/CDATA: node.nodeValue
-   *     Attribute:  node.value
-   *     Comment/PI: node.data
-   *     Element:    node.textContent  (concatenates all descendant text nodes;
-   *                 DOM excludes comment/PI data, matching Dafny TextValueSeq)
-   *
+   * @ecma357 §13.4.4.40 XML.prototype.valueOf()
+   *   The step returns this XML object. The string-value helper used by
+   *   toString is stringValue, proved as Prototype.dfy#valueOf.
+   *   XMLList.prototype.valueOf is the proved "return the receiver" step.
+   * @proof dafny/E4XListPrototype.dfy#valueOf
    * @proof-status proven
-   * @oracle-test oracle/test/serialise.test.js
-   * @returns {string}
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @returns {XML}
    */
   valueOf() {
-    switch (this[DOM_NODE].nodeType) {
-      case 1:  return this[DOM_NODE].textContent || '';    // Element: text subtree
-      case 2:  return this[DOM_NODE].value       || '';    // Attribute
-      case 3:  // Text
-      case 4:  return this[DOM_NODE].nodeValue   || '';    // CDATA → text
-      case 7:  return this[DOM_NODE].data        || '';    // PI
-      case 8:  return this[DOM_NODE].data        || '';    // Comment
-      default: throw new TypeError(`E5X: cannot call valueOf() on nodeType ${this[DOM_NODE].nodeType}`);
-    }
+    return this;
   }
 
-  // ===========================================================================
-  // §10.1 — XML.prototype.toXMLString()
-  // ===========================================================================
   /**
-   * Serialises this XML object to its XML string representation.
+   * Spec serialiser: ancestor declarations, prettyIndent, and settings.
+   * A null uri on an element or attribute throws. toString of complex
+   * content keeps the subset serialiser.
    *
-   * @ecma357 §10.1 (ToXMLString)
-   *
-   * @proof dafny/Serialise.dfy#ToXMLString
-   *   Structural invariants proved (see Serialise.dfy):
-   *     SerialiseNonEmpty — |ToXMLString(x)| > 0 for non-Text nodes
-   *     SerialiseComment  — Comment output is "<!--" + value + "-->"
-   *     SerialiseElementHasAngleBrackets — Element starts "<" ends ">"
-   *
+   * @ecma357 §13.4.4.39 XML.prototype.toXMLString(), §10.2.1
+   * @proof dafny/Serialise.dfy#ToXMLStringSpec
    * @proof-status proven
-   * @oracle-test oracle/test/serialise.test.js
+   * @oracle-test packages/runtime/test/pretty.test.js
    * @returns {string}
    */
   toXMLString() {
-    return serialiseNode(this[DOM_NODE]);
+    const { toXMLStringSpec } = require('./specstring');
+    const { settings } = require('./settings');
+    return toXMLStringSpec(this[DOM_NODE], [], 0, settings());
   }
 
   // ===========================================================================
@@ -947,19 +952,16 @@ class XML {
   get [Symbol.toStringTag]() { return 'XML'; }
 
   /**
-   * ECMA-357 §13.4.4.33 toString():
-   * If hasSimpleContent() → valueOf() (the text value).
-   * Otherwise → toXMLString() (the full serialisation).
+   * Simple content returns the string-value. Other nodes return the subset
+   * serialiser. The public toXMLString is §10.2 and is not this method.
    *
    * @ecma357 §13.4.4.33 XML.prototype.toString()
    * @proof dafny/Serialise.dfy#ToString
-   *   `ToString(x, fuel)` is `valueOf` when `hasSimpleContent`, else `ToXMLString`.
-   *   The DOM refinement uses `textContent`, which is the fuel-unbounded reading
-   *   already documented on `valueOf`.
    * @proof-status proven
+   * @oracle-test oracle/test/serialise.test.js
    */
   toString() {
-    return this.hasSimpleContent() ? this.valueOf() : this.toXMLString();
+    return this.hasSimpleContent() ? stringValue(this[DOM_NODE]) : serialiseNode(this[DOM_NODE]);
   }
 
   // ===========================================================================
@@ -1012,21 +1014,85 @@ class XML {
   }
 
   /**
-   * Bindings stored on this element. Empty for non-elements.
+   * Namespaces visible from this node. The walk starts here and follows
+   * the parent. The first namespace of each prefix is kept. The local
+   * binding store is still the WeakMap; this method is the §13.4.4.17 walk.
    *
-   * @ecma357 §9.1 [[InScopeNamespaces]]
-   * @proof dafny/E4xMutations.dfy#LocalNsBindings
-   *   Element → `nsBind`. Every other kind → `{}`.
-   *   Not `ComputedNsBindings`: ancestors are not consulted.
+   * @ecma357 §13.4.4.17 XML.prototype.inScopeNamespaces()
+   * @proof dafny/Heap.dfy#InScopeNamespacesOf
    * @proof-status proven
-   * @oracle-test oracle/test/mutations.test.js
+   * @oracle-test packages/runtime/test/pretty.test.js
    * @returns {import('./Namespace').Namespace[]}
    */
   inScopeNamespaces() {
-    const { Namespace } = require('./Namespace');
-    const { getBindings } = require('./nsbind');
-    if (this[DOM_NODE].nodeType !== 1) return [];
-    return getBindings(this[DOM_NODE]).map(b => new Namespace(b.uri, b.prefix));
+    return require('./nsops').inScopeNamespaces(this[DOM_NODE]);
+  }
+
+  /**
+   * @ecma357 §13.4.4.23 XML.prototype.namespace ([prefix])
+   * @proof dafny/Heap.dfy#NamespaceOfOmitted
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @param {string} [prefix]
+   * @returns {import('./Namespace').Namespace|null|undefined}
+   */
+  namespace(prefix) {
+    return require('./nsops').namespaceOf(this[DOM_NODE], prefix);
+  }
+
+  /**
+   * @ecma357 §13.4.4.24 XML.prototype.namespaceDeclarations()
+   * @proof dafny/Heap.dfy#NamespaceDeclarationsOf
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @returns {import('./Namespace').Namespace[]}
+   */
+  namespaceDeclarations() {
+    return require('./nsops').namespaceDeclarations(this[DOM_NODE]);
+  }
+
+  /**
+   * @ecma357 §13.4.4.31 XML.prototype.removeNamespace (namespace)
+   * @proof dafny/Names.dfy#RemoveNamespace
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @param {import('./Namespace').Namespace|string|QName} namespace
+   * @returns {XML}
+   */
+  removeNamespace(namespace) {
+    require('./nsops').removeNamespace(this[DOM_NODE], namespace);
+    return this;
+  }
+
+  /**
+   * @ecma357 §13.4.4.34 XML.prototype.setLocalName (name)
+   * @proof dafny/Names.dfy#SetLocalName
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @param {string|QName} name
+   * @returns {XML}
+   */
+  setLocalName(name) {
+    const next = require('./nsops').setLocalName(this[DOM_NODE], name);
+    if (next !== this[DOM_NODE]) this[DOM_NODE] = next;
+    return this;
+  }
+
+  /**
+   * An attribute stops after the name update. An element also records the
+   * namespace when its prefix is defined.
+   *
+   * @ecma357 §13.4.4.36 XML.prototype.setNamespace (ns)
+   * @proof dafny/Names.dfy#SetNamespace
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @param {import('./Namespace').Namespace|string|QName} ns
+   * @returns {XML}
+   */
+  setNamespace(ns) {
+    const next = require('./nsops').setNamespace(this[DOM_NODE], ns);
+    if (next !== this[DOM_NODE]) this[DOM_NODE] = next;
+    return this;
   }
 
   // ===========================================================================
@@ -1164,9 +1230,18 @@ class XML {
   }
 }
 
+const {
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+} = require('./settings');
+XML.settings = settings;
+XML.setSettings = setSettings;
+XML.defaultSettings = defaultSettings;
+XML.setDefaultNamespace = setDefaultNamespace;
+XML.getDefaultNamespace = getDefaultNamespace;
+
 module.exports = {
   XML, domNodeKind, parsePropertyKey,
   DOM_NODE_KIND, VALID_NODE_KINDS,
-  // Serialise helpers re-exported for convenience
-  escapeText, escapeAttr, serialiseNode
+  escapeText, escapeAttr, serialiseNode,
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
 };

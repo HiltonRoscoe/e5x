@@ -14,7 +14,7 @@ const plugin = require('../../packages/babel-plugin/src/index');
 const oracle = require('../e4x-core.js');
 const h = require('./helpers');
 const {
-  createElement, createList, setOwnerDocument, XML
+  createElement, createList, setOwnerDocument, XML, serialiseNode
 } = require('../../packages/runtime/src/index');
 
 const { _dafny, E4XTypes, E4XSerialise, E4XConstruct } = oracle;
@@ -37,7 +37,7 @@ describe('createElement — Construct.dfy#CreateElement', () => {
   it('DOM toXMLString matches ToXMLString(CreateElement(...))', () => {
     const xml = createElement('item', { id: 'a' }, 'hi');
     const oracleString = h.dafnyStr(S.ToXMLString(oracleItem()));
-    assert.strictEqual(xml.toXMLString(), oracleString);
+    assert.strictEqual(serialiseNode(xml.domNode), oracleString);
     assert.strictEqual(xml.nodeKind(), 'element');
     assert.strictEqual(xml.attributes().length(), 1);
     assert.strictEqual(xml.attributes().item(0).localName(), 'id');
@@ -62,7 +62,7 @@ describe('createElement — Construct.dfy#CreateElement', () => {
       sourceType: 'script'
     });
     const produced = new Function('require', `${code}\nreturn x;`)(require);
-    assert.strictEqual(produced.toXMLString(), '<item id="a">hi</item>');
+    assert.strictEqual(serialiseNode(produced.domNode), '<item id="a">hi</item>');
     assert.ok(produced instanceof XML);
   });
 });
@@ -73,7 +73,7 @@ describe('createList — Construct.dfy#CreateList', () => {
     const list = createList('hi', el);
     assert.strictEqual(list.length(), 2);
     assert.strictEqual(list.item(0).nodeKind(), 'text');
-    assert.strictEqual(list.item(0).valueOf(), 'hi');
+    assert.strictEqual(list.item(0).toString(), 'hi');
     assert.strictEqual(list.item(1).domNode, el.domNode);
     const wrapped = C.CreateList(_dafny.Seq.of(
       E4XTypes.__default.MakeText(ds('hi')),

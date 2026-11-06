@@ -7,11 +7,10 @@
  * @proof dafny/Types.dfy#Namespace
  *   `datatype Namespace = Namespace(uri: string, prefix: Option<string>)`.
  *   `null` prefix is `None`. A string prefix, including `""`, is `Some`.
- *   `NoNamespace` is `Namespace("", Some(""))`, the default namespace, not a
- *   null prefix.
  * @proof-status axiomatized
- *   The datatype is the layout. There is no separate method proof.
- *   `toString` is intentionally absent: it is not a Dafny function.
+ *   The datatype is the layout. The constructor below is the proved
+ *   §13.2.2 dispatch. `toString` is NamespacePrototypeToString and is not
+ *   a separate method here; callers read `uri`.
  */
 class Namespace {
   /** @type {string} */
@@ -20,22 +19,78 @@ class Namespace {
   #prefix;
 
   /**
-   * @param {string} uri
-   * @param {string|null} [prefix=null]  `null` is Option.None. `""` is the default namespace.
+   * @param {string|Namespace|import('./QName').QName|symbol} [a]
+   * @param {string|{uri: string, prefix: string|null}} [b]
    *
    * @ecma357 §13.2.2 Namespace constructor
-   * @proof dafny/Types.dfy#Namespace
-   * @proof-status axiomatized
+   * @proof dafny/Names.dfy#NamespaceZero
+   * @proof-status proven
+   *   No arguments is NamespaceZero. One Namespace is NamespaceCopy.
+   *   One string is NamespaceFromUriString. One QName whose uri is not
+   *   null is NamespaceFromQName; a null uri throws. Two strings are
+   *   NamespaceTwo. An empty uri with a non-empty prefix throws.
    */
-  constructor(uri, prefix = null) {
-    if (typeof uri !== 'string') {
-      throw new TypeError('E5X Namespace: uri must be a string');
+  constructor(a, b) {
+    if (a === BUILD) {
+      this.#uri = b.uri;
+      this.#prefix = b.prefix;
+      return;
     }
-    if (prefix !== null && typeof prefix !== 'string') {
-      throw new TypeError('E5X Namespace: prefix must be a string or null');
+    const argc = arguments.length;
+    if (argc === 0) {
+      this.#uri = '';
+      this.#prefix = '';
+      return;
     }
-    this.#uri = uri;
-    this.#prefix = prefix;
+    if (argc === 1) {
+      if (a instanceof Namespace) {
+        this.#uri = a.uri;
+        this.#prefix = a.prefix;
+        return;
+      }
+      if (typeof a === 'string') {
+        this.#uri = a;
+        this.#prefix = a === '' ? '' : null;
+        return;
+      }
+      const { QName } = require('./QName');
+      if (a instanceof QName) {
+        if (a.uri === null) {
+          throw new TypeError(
+            'E5X: new Namespace(qname) requires a uri. A null uri is §13.2.2 step 3.c and is not defined.'
+          );
+        }
+        this.#uri = a.uri;
+        this.#prefix = null;
+        return;
+      }
+      throw new TypeError('E5X: Namespace accepts no arguments, a string, a Namespace, or a QName.');
+    }
+    if (argc === 2) {
+      if (typeof a !== 'string' || typeof b !== 'string') {
+        throw new TypeError('E5X: new Namespace(prefix, uri) requires two strings.');
+      }
+      if (b === '' && a !== '') {
+        throw new TypeError(
+          'E5X: new Namespace(prefix, "") rejects a non-empty prefix (§13.2.2 step 4.c.ii).'
+        );
+      }
+      if (b === '') {
+        this.#uri = '';
+        this.#prefix = '';
+        return;
+      }
+      const { isNCName } = require('./xmlname');
+      if (isNCName(a)) {
+        this.#uri = b;
+        this.#prefix = a;
+        return;
+      }
+      this.#uri = b;
+      this.#prefix = null;
+      return;
+    }
+    throw new TypeError('E5X: Namespace accepts at most two arguments.');
   }
 
   /**
@@ -48,8 +103,7 @@ class Namespace {
   /**
    * @proof dafny/Types.dfy#Namespace
    * @proof-status axiomatized
-   *   `null` means `None` (no prefix stored). `""` means `Some("")`, which
-   *   Xdm.dfy uses as the default-namespace prefix.
+   *   `null` means `None`. `""` means `Some("")`.
    * @returns {string|null}
    */
   get prefix() { return this.#prefix; }
@@ -62,6 +116,22 @@ class Namespace {
   get [Symbol.toStringTag]() { return 'Namespace'; }
 }
 
+const BUILD = Symbol('namespace-build');
+
+/**
+ * Layout builder for a uri and a prefix the public constructor would
+ * rewrite. `null` prefix is None. `""` is Some("").
+ *
+ * @proof dafny/Types.dfy#Namespace
+ * @proof-status axiomatized
+ * @param {string} uri
+ * @param {string|null} prefix
+ * @returns {Namespace}
+ */
+function makeNamespace(uri, prefix) {
+  return new Namespace(BUILD, { uri, prefix });
+}
+
 /**
  * The no-namespace namespace: empty URI and empty prefix (`Some("")`).
  *
@@ -69,6 +139,6 @@ class Namespace {
  * @proof-status proven
  * @type {Namespace}
  */
-const NoNamespace = new Namespace('', '');
+const NoNamespace = new Namespace();
 
-module.exports = { Namespace, NoNamespace };
+module.exports = { Namespace, NoNamespace, makeNamespace };

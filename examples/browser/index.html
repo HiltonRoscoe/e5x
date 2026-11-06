@@ -6,6 +6,7 @@
 </head>
 <body>
   <p id="out"></p>
+  <pre id="doc"></pre>
   <script src="./e5x.js"></script>
   <script>
     const name = 'Tea';
@@ -17,6 +18,16 @@
     if (text !== 'Tea' || filtered !== 'Tea') {
       throw new Error('expected Tea, got ' + text + ' / ' + filtered);
     }
+    E5X.XML.setDefaultNamespace('urn:order');
+    E5X.XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
+    const named = E5X.xml`<order><item>${name}</item></order>`;
+    const printed = named.toXMLString();
+    if (named.namespace().uri !== 'urn:order') throw new Error('namespace ' + named.namespace());
+    if (named.valueOf() !== named) throw new Error('valueOf');
+    if (printed.indexOf('urn:order') < 0 || printed.indexOf('\n  <item>Tea</item>\n') < 0) {
+      throw new Error(printed);
+    }
+    document.getElementById('doc').textContent = printed;
   </script>
 </body>
 </html>

@@ -1,25 +1,18 @@
 'use strict';
 
+const BUILD = Symbol('qname-build');
+
 /**
  * QName — qualified XML name  (ECMA-357 §13.3)
  *
- * @ecma357 §13.3.2  QName constructor
- *   "new QName(uri, localName)" — ECMA-357 2nd Ed., December 2005.
- *
- * @proof dafny/Types.dfy#QName
- *   The Dafny datatype `datatype QName = QName(uri: Option<string>, localName: string)`
- *   is the formal counterpart of this class.  The datatype is used (not proved) in
- *   Types.dfy, Core.dfy, and Prototype.dfy as a carrier for name information.
- *   The Dafny compilation includes QName as an ADT; there are no separately-proved
- *   methods on QName (toString() is specified only in the ECMA-357 prose).
- *
- * @proof-status axiomatized
- *   The QName data layout (uri, localName) is axiomatically faithful to Types.dfy.
- *
- * @proof-gap The class layout is the datatype. `toString` is `QNameToString`,
- *   the brace encoding. ECMA-357 §13.3.4.2 is `QNamePrototypeToString`
- *   (`*::localName`, `localName`, or `uri::localName`). The runtime method
- *   is not that clause. Only `null` (`None`) omits the braces.
+ * @ecma357 §13.3.2 QName constructor
+ * @proof dafny/Names.dfy#QNameConstruct
+ * @proof-status proven
+ *   The proved shapes are `new QName("*")`, `new QName(qname)`,
+ *   `new QName(null, name)`, and `new QName(namespace, name)`.
+ *   `new QName()` and `new QName(name)` for a name other than `"*"` call
+ *   GetDefaultNamespace and throw. A string namespace is not a proved argument.
+ *   `toString` remains the brace encoding, QNameToString.
  */
 class QName {
   /** @type {string|null} */
@@ -28,46 +21,81 @@ class QName {
   #localName;
 
   /**
-   * @param {string|null} uri      Namespace URI, or `null` for the no-namespace namespace.
-   * @param {string}      localName  The local part of the name.
+   * @param {string|null|Namespace|QName|symbol} [a]
+   * @param {string|QName|{uri: string|null, localName: string}} [b]
    *
    * @ecma357 §13.3.2 QName constructor
-   * @proof dafny/Types.dfy#QName
-   * @proof-status axiomatized
-   *   The datatype is the layout. There is no separate constructor method.
-   *   `null` uri is `Option.None`. A string uri, including `""`, is `Some`.
+   * @proof dafny/Names.dfy#QNameConstruct
+   * @proof-status proven
    */
-  constructor(uri, localName) {
-    if (typeof localName !== 'string') {
-      throw new TypeError('E5X QName: localName must be a string');
+  constructor(a, b) {
+    if (a === BUILD) {
+      this.#uri = b.uri;
+      this.#localName = b.localName;
+      return;
     }
-    if (uri !== null && typeof uri !== 'string') {
-      throw new TypeError('E5X QName: uri must be a string or null');
+    const argc = arguments.length;
+    if (argc === 0) {
+      throw new TypeError(
+        'E5X: new QName() calls GetDefaultNamespace (§12.1.1), which is not defined. new QName("*") is the proved name.'
+      );
     }
-    this.#uri = uri;
-    this.#localName = localName;
+    if (argc === 1) {
+      if (a instanceof QName) {
+        this.#uri = a.uri;
+        this.#localName = a.localName;
+        return;
+      }
+      if (a === '*') {
+        this.#uri = null;
+        this.#localName = '*';
+        return;
+      }
+      if (typeof a === 'string') {
+        throw new TypeError(
+          'E5X: new QName(name) for a name other than "*" calls GetDefaultNamespace (§12.1.1), which is not defined.'
+        );
+      }
+      throw new TypeError('E5X: QName accepts "*", a QName, null, or a Namespace.');
+    }
+    if (argc === 2) {
+      let local;
+      if (typeof b === 'string') local = b;
+      else if (b instanceof QName) local = b.localName;
+      else throw new TypeError('E5X: QName name must be a string or a QName.');
+      if (a === null) {
+        this.#uri = null;
+        this.#localName = local;
+        return;
+      }
+      const { Namespace } = require('./Namespace');
+      if (a instanceof Namespace) {
+        this.#uri = a.uri;
+        this.#localName = local;
+        return;
+      }
+      throw new TypeError(
+        'E5X: QName namespace must be null or a Namespace. A string namespace is not a proved constructor argument.'
+      );
+    }
+    throw new TypeError('E5X: QName accepts at most two arguments.');
   }
 
   /**
    * Namespace URI, or `null` when this name is in no namespace.
-   * Maps to the `uri: Option<string>` field of Types.dfy#QName:
-   *   None  → null
-   *   Some(u) → u
+   * `null` is Option.None. A string, including `""`, is Some.
    *
    * @proof dafny/Types.dfy#QName
    * @proof-status axiomatized
-   *   Field projection of the datatype. No separate lemma.
    * @returns {string|null}
    */
   get uri() { return this.#uri; }
 
   /**
-   * Local part of the name (the XML NCName).
-   * Maps to the `localName: string` field of Types.dfy#QName.
+   * Local part of the name.
    *
    * @proof dafny/Types.dfy#QName
    * @proof-status axiomatized
-   *   Field projection of the datatype. No separate lemma.
    * @returns {string}
    */
   get localName() { return this.#localName; }
@@ -76,9 +104,8 @@ class QName {
    * Brace encoding: `null` returns `localName`, and a string uri returns
    * `"{" + uri + "}" + localName`, including when uri is empty.
    *
-   * ECMA-357 §13.3.4.2 is `QNamePrototypeToString` in Types.dfy:
-   * null uri returns `"*::" + localName`, `""` returns `localName`, and any
-   * other uri returns `uri + "::" + localName`. This method is not that clause.
+   * ECMA-357 §13.3.4.2 is `QNamePrototypeToString` in Types.dfy.
+   * This method is not that clause.
    *
    * @proof dafny/Types.dfy#QNameToString
    * @proof-status proven
@@ -98,4 +125,17 @@ class QName {
   get [Symbol.toStringTag]() { return 'QName'; }
 }
 
-module.exports = { QName };
+/**
+ * Layout builder. `null` uri is None. A string uri, including `""`, is Some.
+ *
+ * @proof dafny/Types.dfy#QName
+ * @proof-status axiomatized
+ * @param {string|null} uri
+ * @param {string} localName
+ * @returns {QName}
+ */
+function makeQName(uri, localName) {
+  return new QName(BUILD, { uri, localName });
+}
+
+module.exports = { QName, makeQName };

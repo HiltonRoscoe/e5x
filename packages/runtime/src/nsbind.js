@@ -8,9 +8,10 @@
  * (XDM dm:namespace-bindings) is a different function and is not used here.
  *
  * Deviation from the DOM: an xmlns attribute would add an attribute node and
- * would change ToXMLString. AddNamespaceBinding's postcondition keeps attrIds,
- * childIds, and every other node unchanged, and the proved serialiser ignores
- * nsBind. A WeakMap keyed by element identity is that set.
+ * would change attrIds. AddNamespaceBinding's postcondition keeps attrIds,
+ * childIds, and every other node unchanged. The subset serialiser ignores
+ * nsBind. ToXMLStringSpec reads these bindings when it emits xmlns. A WeakMap
+ * keyed by element identity is that set.
  *
  * @proof dafny/E4xMutations.dfy#LocalNsBindings
  * @proof-status proven
@@ -52,4 +53,41 @@ function addBinding(node, prefix, uri) {
   map.set(prefix, { prefix, uri });
 }
 
-module.exports = { getBindings, addBinding };
+/**
+ * Delete the binding with this prefix. AddInScopeNamespace removes the
+ * last binding with that prefix when its uri differs, then appends, so
+ * the prefix moves to the end of the set.
+ *
+ * @proof dafny/Names.dfy#AddInScopeNamespace
+ * @proof-status proven
+ * @param {Node} node
+ * @param {string} prefix
+ */
+function removeBinding(node, prefix) {
+  const map = bindings.get(node);
+  if (!map) return;
+  map.delete(prefix);
+}
+
+/**
+ * Drop the earliest binding that matches `pred`.
+ * RemoveNamespace drops one in-scope namespace, then recurses into
+ * element children.
+ *
+ * @proof dafny/Names.dfy#RemoveNamespace
+ * @proof-status proven
+ * @param {Node} node
+ * @param {(binding: {prefix: string, uri: string}) => boolean} pred
+ */
+function dropFirstBinding(node, pred) {
+  const map = bindings.get(node);
+  if (!map) return;
+  for (const [prefix, binding] of map) {
+    if (pred(binding)) {
+      map.delete(prefix);
+      return;
+    }
+  }
+}
+
+module.exports = { getBindings, addBinding, removeBinding, dropFirstBinding };

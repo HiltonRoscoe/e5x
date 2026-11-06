@@ -377,8 +377,15 @@ function containsList(list, value) {
 
 function copyBindings(src, dst) {
   const { getBindings, addBinding } = require('./nsbind');
-  if (src.nodeType !== 1) return;
+  const { copyNameUri } = require('./nameuri');
+  copyNameUri(src, dst);
+  if (src.nodeType !== 1 || dst.nodeType !== 1) return;
   for (const binding of getBindings(src)) addBinding(dst, binding.prefix, binding.uri);
+  const srcAttrs = src.attributes ? Array.from(src.attributes) : [];
+  const dstAttrs = dst.attributes ? Array.from(dst.attributes) : [];
+  for (let i = 0; i < srcAttrs.length && i < dstAttrs.length; i++) {
+    copyNameUri(srcAttrs[i], dstAttrs[i]);
+  }
   const srcKids = src.childNodes;
   const dstKids = dst.childNodes;
   for (let i = 0; i < srcKids.length; i++) copyBindings(srcKids[i], dstKids[i]);

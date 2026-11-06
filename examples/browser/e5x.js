@@ -37,11 +37,10 @@
  * @proof dafny/Types.dfy#Namespace
  *   `datatype Namespace = Namespace(uri: string, prefix: Option<string>)`.
  *   `null` prefix is `None`. A string prefix, including `""`, is `Some`.
- *   `NoNamespace` is `Namespace("", Some(""))`, the default namespace, not a
- *   null prefix.
  * @proof-status axiomatized
- *   The datatype is the layout. There is no separate method proof.
- *   `toString` is intentionally absent: it is not a Dafny function.
+ *   The datatype is the layout. The constructor below is the proved
+ *   §13.2.2 dispatch. `toString` is NamespacePrototypeToString and is not
+ *   a separate method here; callers read `uri`.
  */
 class Namespace {
   /** @type {string} */
@@ -50,22 +49,78 @@ class Namespace {
   #prefix;
 
   /**
-   * @param {string} uri
-   * @param {string|null} [prefix=null]  `null` is Option.None. `""` is the default namespace.
+   * @param {string|Namespace|import('./QName').QName|symbol} [a]
+   * @param {string|{uri: string, prefix: string|null}} [b]
    *
    * @ecma357 §13.2.2 Namespace constructor
-   * @proof dafny/Types.dfy#Namespace
-   * @proof-status axiomatized
+   * @proof dafny/Names.dfy#NamespaceZero
+   * @proof-status proven
+   *   No arguments is NamespaceZero. One Namespace is NamespaceCopy.
+   *   One string is NamespaceFromUriString. One QName whose uri is not
+   *   null is NamespaceFromQName; a null uri throws. Two strings are
+   *   NamespaceTwo. An empty uri with a non-empty prefix throws.
    */
-  constructor(uri, prefix = null) {
-    if (typeof uri !== 'string') {
-      throw new TypeError('E5X Namespace: uri must be a string');
+  constructor(a, b) {
+    if (a === BUILD) {
+      this.#uri = b.uri;
+      this.#prefix = b.prefix;
+      return;
     }
-    if (prefix !== null && typeof prefix !== 'string') {
-      throw new TypeError('E5X Namespace: prefix must be a string or null');
+    const argc = arguments.length;
+    if (argc === 0) {
+      this.#uri = '';
+      this.#prefix = '';
+      return;
     }
-    this.#uri = uri;
-    this.#prefix = prefix;
+    if (argc === 1) {
+      if (a instanceof Namespace) {
+        this.#uri = a.uri;
+        this.#prefix = a.prefix;
+        return;
+      }
+      if (typeof a === 'string') {
+        this.#uri = a;
+        this.#prefix = a === '' ? '' : null;
+        return;
+      }
+      const { QName } = require('./QName');
+      if (a instanceof QName) {
+        if (a.uri === null) {
+          throw new TypeError(
+            'E5X: new Namespace(qname) requires a uri. A null uri is §13.2.2 step 3.c and is not defined.'
+          );
+        }
+        this.#uri = a.uri;
+        this.#prefix = null;
+        return;
+      }
+      throw new TypeError('E5X: Namespace accepts no arguments, a string, a Namespace, or a QName.');
+    }
+    if (argc === 2) {
+      if (typeof a !== 'string' || typeof b !== 'string') {
+        throw new TypeError('E5X: new Namespace(prefix, uri) requires two strings.');
+      }
+      if (b === '' && a !== '') {
+        throw new TypeError(
+          'E5X: new Namespace(prefix, "") rejects a non-empty prefix (§13.2.2 step 4.c.ii).'
+        );
+      }
+      if (b === '') {
+        this.#uri = '';
+        this.#prefix = '';
+        return;
+      }
+      const { isNCName } = require('./xmlname');
+      if (isNCName(a)) {
+        this.#uri = b;
+        this.#prefix = a;
+        return;
+      }
+      this.#uri = b;
+      this.#prefix = null;
+      return;
+    }
+    throw new TypeError('E5X: Namespace accepts at most two arguments.');
   }
 
   /**
@@ -78,8 +133,7 @@ class Namespace {
   /**
    * @proof dafny/Types.dfy#Namespace
    * @proof-status axiomatized
-   *   `null` means `None` (no prefix stored). `""` means `Some("")`, which
-   *   Xdm.dfy uses as the default-namespace prefix.
+   *   `null` means `None`. `""` means `Some("")`.
    * @returns {string|null}
    */
   get prefix() { return this.#prefix; }
@@ -92,6 +146,22 @@ class Namespace {
   get [Symbol.toStringTag]() { return 'Namespace'; }
 }
 
+const BUILD = Symbol('namespace-build');
+
+/**
+ * Layout builder for a uri and a prefix the public constructor would
+ * rewrite. `null` prefix is None. `""` is Some("").
+ *
+ * @proof dafny/Types.dfy#Namespace
+ * @proof-status axiomatized
+ * @param {string} uri
+ * @param {string|null} prefix
+ * @returns {Namespace}
+ */
+function makeNamespace(uri, prefix) {
+  return new Namespace(BUILD, { uri, prefix });
+}
+
 /**
  * The no-namespace namespace: empty URI and empty prefix (`Some("")`).
  *
@@ -99,34 +169,27 @@ class Namespace {
  * @proof-status proven
  * @type {Namespace}
  */
-const NoNamespace = new Namespace('', '');
+const NoNamespace = new Namespace();
 
-module.exports = { Namespace, NoNamespace };
+module.exports = { Namespace, NoNamespace, makeNamespace };
 
 };
 factories["QName.js"] = function (require, module, exports) {
 'use strict';
 
+const BUILD = Symbol('qname-build');
+
 /**
  * QName — qualified XML name  (ECMA-357 §13.3)
  *
- * @ecma357 §13.3.2  QName constructor
- *   "new QName(uri, localName)" — ECMA-357 2nd Ed., December 2005.
- *
- * @proof dafny/Types.dfy#QName
- *   The Dafny datatype `datatype QName = QName(uri: Option<string>, localName: string)`
- *   is the formal counterpart of this class.  The datatype is used (not proved) in
- *   Types.dfy, Core.dfy, and Prototype.dfy as a carrier for name information.
- *   The Dafny compilation includes QName as an ADT; there are no separately-proved
- *   methods on QName (toString() is specified only in the ECMA-357 prose).
- *
- * @proof-status axiomatized
- *   The QName data layout (uri, localName) is axiomatically faithful to Types.dfy.
- *
- * @proof-gap The class layout is the datatype. `toString` is `QNameToString`,
- *   the brace encoding. ECMA-357 §13.3.4.2 is `QNamePrototypeToString`
- *   (`*::localName`, `localName`, or `uri::localName`). The runtime method
- *   is not that clause. Only `null` (`None`) omits the braces.
+ * @ecma357 §13.3.2 QName constructor
+ * @proof dafny/Names.dfy#QNameConstruct
+ * @proof-status proven
+ *   The proved shapes are `new QName("*")`, `new QName(qname)`,
+ *   `new QName(null, name)`, and `new QName(namespace, name)`.
+ *   `new QName()` and `new QName(name)` for a name other than `"*"` call
+ *   GetDefaultNamespace and throw. A string namespace is not a proved argument.
+ *   `toString` remains the brace encoding, QNameToString.
  */
 class QName {
   /** @type {string|null} */
@@ -135,46 +198,81 @@ class QName {
   #localName;
 
   /**
-   * @param {string|null} uri      Namespace URI, or `null` for the no-namespace namespace.
-   * @param {string}      localName  The local part of the name.
+   * @param {string|null|Namespace|QName|symbol} [a]
+   * @param {string|QName|{uri: string|null, localName: string}} [b]
    *
    * @ecma357 §13.3.2 QName constructor
-   * @proof dafny/Types.dfy#QName
-   * @proof-status axiomatized
-   *   The datatype is the layout. There is no separate constructor method.
-   *   `null` uri is `Option.None`. A string uri, including `""`, is `Some`.
+   * @proof dafny/Names.dfy#QNameConstruct
+   * @proof-status proven
    */
-  constructor(uri, localName) {
-    if (typeof localName !== 'string') {
-      throw new TypeError('E5X QName: localName must be a string');
+  constructor(a, b) {
+    if (a === BUILD) {
+      this.#uri = b.uri;
+      this.#localName = b.localName;
+      return;
     }
-    if (uri !== null && typeof uri !== 'string') {
-      throw new TypeError('E5X QName: uri must be a string or null');
+    const argc = arguments.length;
+    if (argc === 0) {
+      throw new TypeError(
+        'E5X: new QName() calls GetDefaultNamespace (§12.1.1), which is not defined. new QName("*") is the proved name.'
+      );
     }
-    this.#uri = uri;
-    this.#localName = localName;
+    if (argc === 1) {
+      if (a instanceof QName) {
+        this.#uri = a.uri;
+        this.#localName = a.localName;
+        return;
+      }
+      if (a === '*') {
+        this.#uri = null;
+        this.#localName = '*';
+        return;
+      }
+      if (typeof a === 'string') {
+        throw new TypeError(
+          'E5X: new QName(name) for a name other than "*" calls GetDefaultNamespace (§12.1.1), which is not defined.'
+        );
+      }
+      throw new TypeError('E5X: QName accepts "*", a QName, null, or a Namespace.');
+    }
+    if (argc === 2) {
+      let local;
+      if (typeof b === 'string') local = b;
+      else if (b instanceof QName) local = b.localName;
+      else throw new TypeError('E5X: QName name must be a string or a QName.');
+      if (a === null) {
+        this.#uri = null;
+        this.#localName = local;
+        return;
+      }
+      const { Namespace } = require('./Namespace');
+      if (a instanceof Namespace) {
+        this.#uri = a.uri;
+        this.#localName = local;
+        return;
+      }
+      throw new TypeError(
+        'E5X: QName namespace must be null or a Namespace. A string namespace is not a proved constructor argument.'
+      );
+    }
+    throw new TypeError('E5X: QName accepts at most two arguments.');
   }
 
   /**
    * Namespace URI, or `null` when this name is in no namespace.
-   * Maps to the `uri: Option<string>` field of Types.dfy#QName:
-   *   None  → null
-   *   Some(u) → u
+   * `null` is Option.None. A string, including `""`, is Some.
    *
    * @proof dafny/Types.dfy#QName
    * @proof-status axiomatized
-   *   Field projection of the datatype. No separate lemma.
    * @returns {string|null}
    */
   get uri() { return this.#uri; }
 
   /**
-   * Local part of the name (the XML NCName).
-   * Maps to the `localName: string` field of Types.dfy#QName.
+   * Local part of the name.
    *
    * @proof dafny/Types.dfy#QName
    * @proof-status axiomatized
-   *   Field projection of the datatype. No separate lemma.
    * @returns {string}
    */
   get localName() { return this.#localName; }
@@ -183,9 +281,8 @@ class QName {
    * Brace encoding: `null` returns `localName`, and a string uri returns
    * `"{" + uri + "}" + localName`, including when uri is empty.
    *
-   * ECMA-357 §13.3.4.2 is `QNamePrototypeToString` in Types.dfy:
-   * null uri returns `"*::" + localName`, `""` returns `localName`, and any
-   * other uri returns `uri + "::" + localName`. This method is not that clause.
+   * ECMA-357 §13.3.4.2 is `QNamePrototypeToString` in Types.dfy.
+   * This method is not that clause.
    *
    * @proof dafny/Types.dfy#QNameToString
    * @proof-status proven
@@ -205,7 +302,20 @@ class QName {
   get [Symbol.toStringTag]() { return 'QName'; }
 }
 
-module.exports = { QName };
+/**
+ * Layout builder. `null` uri is None. A string uri, including `""`, is Some.
+ *
+ * @proof dafny/Types.dfy#QName
+ * @proof-status axiomatized
+ * @param {string|null} uri
+ * @param {string} localName
+ * @returns {QName}
+ */
+function makeQName(uri, localName) {
+  return new QName(BUILD, { uri, localName });
+}
+
+module.exports = { QName, makeQName };
 
 };
 factories["Serialise.js"] = function (require, module, exports) {
@@ -331,7 +441,7 @@ module.exports = { escapeText, escapeAttr, toXMLString };
 factories["XML.js"] = function (require, module, exports) {
 'use strict';
 
-const { QName } = require('./QName');
+const { makeQName } = require('./QName');
 const { escapeText, escapeAttr, toXMLString: serialiseNode } = require('./Serialise');
 
 /**
@@ -346,6 +456,26 @@ const { escapeText, escapeAttr, toXMLString: serialiseNode } = require('./Serial
 function asList(items) {
   const { XMLList } = require('./XMLList');
   return new XMLList(items);
+}
+
+/**
+ * String-value used by toString on simple content.
+ * Prototype.dfy#valueOf is this helper. §13.4.4.40 valueOf returns the node.
+ *
+ * @param {Node} node
+ * @returns {string}
+ */
+function stringValue(node) {
+  switch (node.nodeType) {
+    case 1: return node.textContent || '';
+    case 2: return node.value || '';
+    case 3:
+    case 4: return node.nodeValue || '';
+    case 7:
+    case 8: return node.data || '';
+    default:
+      throw new TypeError('E5X: cannot read the string-value of nodeType ' + node.nodeType + '.');
+  }
 }
 
 /**
@@ -473,7 +603,9 @@ const XML_MEMBERS = new Set([
   'domNode', 'nodeKind', 'length', 'localName', 'name', 'children', 'attributes',
   'elements', 'text', 'comments', 'processingInstructions', 'hasComplexContent',
   'hasSimpleContent', 'valueOf', 'toXMLString', 'toString', '_get', '_hasProperty',
-  'addNamespace', 'inScopeNamespaces', 'removeChildAt', 'insertChildAt', 'replaceChildAt',
+  'addNamespace', 'inScopeNamespaces', 'namespace', 'namespaceDeclarations',
+  'removeNamespace', 'setLocalName', 'setNamespace',
+  'removeChildAt', 'insertChildAt', 'replaceChildAt',
   'descendants', 'attribute', 'child', 'childIndex', 'parent', 'contains', 'copy',
   'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
   'constructor'
@@ -502,7 +634,11 @@ const xmlProxyHandler = {
     // String key → proved [[Get]]. Receiver is the proxy the caller holds.
     return target._get.call(receiver, prop);
   },
-  set() {
+  set(target, prop, value) {
+    if (prop === DOM_NODE) {
+      target[DOM_NODE] = value;
+      return true;
+    }
     throw new TypeError(
       'E5X: property assignment ([[Put]], ECMA-357 §9.1.1.2) is not available yet.'
     );
@@ -653,9 +789,9 @@ class XML {
    * @proof dafny/Prototype.dfy#name
    *   function name(x: XMLNode): Option<QName> { x.name }
    *   DOM refinement:
-   *     Element   → new QName(node.namespaceURI || null, node.localName)
-   *     Attribute → new QName(node.namespaceURI || null, node.localName)
-   *     PI        → new QName(null, node.target)   (PIs have no namespace per §9.1)
+   *     Element   → QName(elementUri, localName). null is None. A string, including "", is Some.
+   *     Attribute → QName(attributeUri, localName)
+   *     PI        → QName(null, target)
    *     Text/Comment → null
    *
    * @proof-status proven
@@ -664,11 +800,16 @@ class XML {
    */
   name() {
     switch (this[DOM_NODE].nodeType) {
-      case 1: // Element
-      case 2: // Attribute
-        return new QName(this[DOM_NODE].namespaceURI || null, this[DOM_NODE].localName);
+      case 1: { // Element
+        const { elementUri } = require('./nameuri');
+        return makeQName(elementUri(this[DOM_NODE]), this[DOM_NODE].localName);
+      }
+      case 2: { // Attribute
+        const { attributeUri } = require('./nameuri');
+        return makeQName(attributeUri(this[DOM_NODE]), this[DOM_NODE].localName);
+      }
       case 7: // ProcessingInstruction — no namespace, target = localName
-        return new QName(null, this[DOM_NODE].target);
+        return makeQName(null, this[DOM_NODE].target);
       case 3: // Text
       case 4: // CDATA → text
       case 8: // Comment
@@ -1182,63 +1323,37 @@ class XML {
     }
   }
 
-  // ===========================================================================
-  // §13.4.4 (string-value) — XML.prototype.valueOf()
-  // ===========================================================================
   /**
-   * Returns the primitive string value of this XML node.
-   *   Text/CDATA/Comment/PI/Attribute  → the stored data string directly.
-   *   Element                           → concatenation of all Text-node
-   *                                       values in the descendant subtree.
+   * Returns this XML value.
    *
-   * @ecma357 §13.4.4 (string-value, used by toString() for simple-content)
-   *
-   * @proof dafny/Prototype.dfy#valueOf
-   *   function valueOf(x: XMLNode, fuel: nat): string
-   *     ensures x.kind == Text => valueOf(x, fuel) == x.value  (etc.)
-   *   DOM refinement:
-   *     Text/CDATA: node.nodeValue
-   *     Attribute:  node.value
-   *     Comment/PI: node.data
-   *     Element:    node.textContent  (concatenates all descendant text nodes;
-   *                 DOM excludes comment/PI data, matching Dafny TextValueSeq)
-   *
+   * @ecma357 §13.4.4.40 XML.prototype.valueOf()
+   *   The step returns this XML object. The string-value helper used by
+   *   toString is stringValue, proved as Prototype.dfy#valueOf.
+   *   XMLList.prototype.valueOf is the proved "return the receiver" step.
+   * @proof dafny/E4XListPrototype.dfy#valueOf
    * @proof-status proven
-   * @oracle-test oracle/test/serialise.test.js
-   * @returns {string}
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @returns {XML}
    */
   valueOf() {
-    switch (this[DOM_NODE].nodeType) {
-      case 1:  return this[DOM_NODE].textContent || '';    // Element: text subtree
-      case 2:  return this[DOM_NODE].value       || '';    // Attribute
-      case 3:  // Text
-      case 4:  return this[DOM_NODE].nodeValue   || '';    // CDATA → text
-      case 7:  return this[DOM_NODE].data        || '';    // PI
-      case 8:  return this[DOM_NODE].data        || '';    // Comment
-      default: throw new TypeError(`E5X: cannot call valueOf() on nodeType ${this[DOM_NODE].nodeType}`);
-    }
+    return this;
   }
 
-  // ===========================================================================
-  // §10.1 — XML.prototype.toXMLString()
-  // ===========================================================================
   /**
-   * Serialises this XML object to its XML string representation.
+   * Spec serialiser: ancestor declarations, prettyIndent, and settings.
+   * A null uri on an element or attribute throws. toString of complex
+   * content keeps the subset serialiser.
    *
-   * @ecma357 §10.1 (ToXMLString)
-   *
-   * @proof dafny/Serialise.dfy#ToXMLString
-   *   Structural invariants proved (see Serialise.dfy):
-   *     SerialiseNonEmpty — |ToXMLString(x)| > 0 for non-Text nodes
-   *     SerialiseComment  — Comment output is "<!--" + value + "-->"
-   *     SerialiseElementHasAngleBrackets — Element starts "<" ends ">"
-   *
+   * @ecma357 §13.4.4.39 XML.prototype.toXMLString(), §10.2.1
+   * @proof dafny/Serialise.dfy#ToXMLStringSpec
    * @proof-status proven
-   * @oracle-test oracle/test/serialise.test.js
+   * @oracle-test packages/runtime/test/pretty.test.js
    * @returns {string}
    */
   toXMLString() {
-    return serialiseNode(this[DOM_NODE]);
+    const { toXMLStringSpec } = require('./specstring');
+    const { settings } = require('./settings');
+    return toXMLStringSpec(this[DOM_NODE], [], 0, settings());
   }
 
   // ===========================================================================
@@ -1278,19 +1393,16 @@ class XML {
   get [Symbol.toStringTag]() { return 'XML'; }
 
   /**
-   * ECMA-357 §13.4.4.33 toString():
-   * If hasSimpleContent() → valueOf() (the text value).
-   * Otherwise → toXMLString() (the full serialisation).
+   * Simple content returns the string-value. Other nodes return the subset
+   * serialiser. The public toXMLString is §10.2 and is not this method.
    *
    * @ecma357 §13.4.4.33 XML.prototype.toString()
    * @proof dafny/Serialise.dfy#ToString
-   *   `ToString(x, fuel)` is `valueOf` when `hasSimpleContent`, else `ToXMLString`.
-   *   The DOM refinement uses `textContent`, which is the fuel-unbounded reading
-   *   already documented on `valueOf`.
    * @proof-status proven
+   * @oracle-test oracle/test/serialise.test.js
    */
   toString() {
-    return this.hasSimpleContent() ? this.valueOf() : this.toXMLString();
+    return this.hasSimpleContent() ? stringValue(this[DOM_NODE]) : serialiseNode(this[DOM_NODE]);
   }
 
   // ===========================================================================
@@ -1343,21 +1455,85 @@ class XML {
   }
 
   /**
-   * Bindings stored on this element. Empty for non-elements.
+   * Namespaces visible from this node. The walk starts here and follows
+   * the parent. The first namespace of each prefix is kept. The local
+   * binding store is still the WeakMap; this method is the §13.4.4.17 walk.
    *
-   * @ecma357 §9.1 [[InScopeNamespaces]]
-   * @proof dafny/E4xMutations.dfy#LocalNsBindings
-   *   Element → `nsBind`. Every other kind → `{}`.
-   *   Not `ComputedNsBindings`: ancestors are not consulted.
+   * @ecma357 §13.4.4.17 XML.prototype.inScopeNamespaces()
+   * @proof dafny/Heap.dfy#InScopeNamespacesOf
    * @proof-status proven
-   * @oracle-test oracle/test/mutations.test.js
+   * @oracle-test packages/runtime/test/pretty.test.js
    * @returns {import('./Namespace').Namespace[]}
    */
   inScopeNamespaces() {
-    const { Namespace } = require('./Namespace');
-    const { getBindings } = require('./nsbind');
-    if (this[DOM_NODE].nodeType !== 1) return [];
-    return getBindings(this[DOM_NODE]).map(b => new Namespace(b.uri, b.prefix));
+    return require('./nsops').inScopeNamespaces(this[DOM_NODE]);
+  }
+
+  /**
+   * @ecma357 §13.4.4.23 XML.prototype.namespace ([prefix])
+   * @proof dafny/Heap.dfy#NamespaceOfOmitted
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @param {string} [prefix]
+   * @returns {import('./Namespace').Namespace|null|undefined}
+   */
+  namespace(prefix) {
+    return require('./nsops').namespaceOf(this[DOM_NODE], prefix);
+  }
+
+  /**
+   * @ecma357 §13.4.4.24 XML.prototype.namespaceDeclarations()
+   * @proof dafny/Heap.dfy#NamespaceDeclarationsOf
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @returns {import('./Namespace').Namespace[]}
+   */
+  namespaceDeclarations() {
+    return require('./nsops').namespaceDeclarations(this[DOM_NODE]);
+  }
+
+  /**
+   * @ecma357 §13.4.4.31 XML.prototype.removeNamespace (namespace)
+   * @proof dafny/Names.dfy#RemoveNamespace
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @param {import('./Namespace').Namespace|string|QName} namespace
+   * @returns {XML}
+   */
+  removeNamespace(namespace) {
+    require('./nsops').removeNamespace(this[DOM_NODE], namespace);
+    return this;
+  }
+
+  /**
+   * @ecma357 §13.4.4.34 XML.prototype.setLocalName (name)
+   * @proof dafny/Names.dfy#SetLocalName
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @param {string|QName} name
+   * @returns {XML}
+   */
+  setLocalName(name) {
+    const next = require('./nsops').setLocalName(this[DOM_NODE], name);
+    if (next !== this[DOM_NODE]) this[DOM_NODE] = next;
+    return this;
+  }
+
+  /**
+   * An attribute stops after the name update. An element also records the
+   * namespace when its prefix is defined.
+   *
+   * @ecma357 §13.4.4.36 XML.prototype.setNamespace (ns)
+   * @proof dafny/Names.dfy#SetNamespace
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @param {import('./Namespace').Namespace|string|QName} ns
+   * @returns {XML}
+   */
+  setNamespace(ns) {
+    const next = require('./nsops').setNamespace(this[DOM_NODE], ns);
+    if (next !== this[DOM_NODE]) this[DOM_NODE] = next;
+    return this;
   }
 
   // ===========================================================================
@@ -1495,11 +1671,20 @@ class XML {
   }
 }
 
+const {
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+} = require('./settings');
+XML.settings = settings;
+XML.setSettings = setSettings;
+XML.defaultSettings = defaultSettings;
+XML.setDefaultNamespace = setDefaultNamespace;
+XML.getDefaultNamespace = getDefaultNamespace;
+
 module.exports = {
   XML, domNodeKind, parsePropertyKey,
   DOM_NODE_KIND, VALID_NODE_KINDS,
-  // Serialise helpers re-exported for convenience
-  escapeText, escapeAttr, serialiseNode
+  escapeText, escapeAttr, serialiseNode,
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
 };
 
 };
@@ -1519,7 +1704,7 @@ const XMLLIST_MEMBERS = new Set([
   'processingInstructions', 'hasComplexContent', 'hasSimpleContent',
   'descendants', 'attribute', 'child', 'parent', 'contains', 'copy',
   'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
-  '_get', '_hasProperty', 'toString', 'valueOf', 'toArray', 'constructor'
+  '_get', '_hasProperty', 'toString', 'toXMLString', 'valueOf', 'toArray', 'constructor'
 ]);
 
 /**
@@ -2010,6 +2195,7 @@ class XMLList {
    * @returns {string}
    */
   toString() {
+    const { toXMLString: serialiseNode } = require('./Serialise');
     const items = this[LIST_ITEMS];
     if (this.hasSimpleContent()) {
       let s = '';
@@ -2021,8 +2207,22 @@ class XMLList {
       return s;
     }
     let s = '';
-    for (const item of items) s += item.toXMLString();
+    for (const item of items) s += serialiseNode(item.domNode);
     return s;
+  }
+
+  /**
+   * @ecma357 §13.5.4.22 XMLList.prototype.toXMLString()
+   * @proof dafny/Serialise.dfy#ToXMLStringList
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/pretty.test.js
+   * @returns {string}
+   */
+  toXMLString() {
+    const { toXMLStringList } = require('./specstring');
+    const { settings } = require('./settings');
+    const nodes = this[LIST_ITEMS].map(item => item.domNode);
+    return toXMLStringList(nodes, [], settings());
   }
 
   /**
@@ -2061,24 +2261,8 @@ factories["assemble.js"] = function (require, module, exports) {
 // by joining the raw parts with "{}".
 
 const FAIL = { ok: false };
-
-function escapeElementValue(s) {
-  return s.replace(/[<>&]/g, (ch) => (ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : '&amp;'));
-}
-
-function escapeAttributeValue(s) {
-  return s.replace(/["<&\n\r\t]/g, (ch) => {
-    switch (ch) {
-      case '"': return '&quot;';
-      case '<': return '&lt;';
-      case '&': return '&amp;';
-      case '\n': return '&#xA;';
-      case '\r': return '&#xD;';
-      case '\t': return '&#x9;';
-      default: return ch;
-    }
-  });
-}
+const { toXMLString: serialiseNode } = require('./Serialise');
+const { escapeElementValue, escapeAttributeValue } = require('./specstring');
 
 function isChar(cp) {
   const n = cp.codePointAt(0);
@@ -2246,9 +2430,9 @@ function holeToString(hole) {
 function holeToXMLString(hole) {
   if (typeof hole === 'string') return escapeElementValue(hole);
   if (hole && typeof hole.toArray === 'function') {
-    return hole.toArray().map((item) => item.toXMLString()).join('');
+    return hole.toArray().map((item) => serialiseNode(item.domNode)).join('');
   }
-  if (hole && typeof hole.toXMLString === 'function') return hole.toXMLString();
+  if (hole && hole.domNode) return serialiseNode(hole.domNode);
   return null;
 }
 
@@ -2575,15 +2759,20 @@ factories["fromString.js"] = function (require, module, exports) {
 'use strict';
 
 // String conversion for the XML and XMLList constructors.
-// §10.3.1 and §10.4.1 wrap the string in <parent xmlns='...'>, parse it,
-// and unwrap the children. The default namespace string is "" until
-// XML.setDefaultNamespace exists. Default settings drop comments,
-// processing instructions, and whitespace-only text.
+// §10.3.1 and §10.4.1 wrap the string in <parent xmlns='defaultNamespace'>,
+// parse it, and unwrap the children. The uri is not escaped. A quote in
+// the uri makes the wrapper ill-formed and the parse fails.
+// ignoreComments, ignoreProcessingInstructions, and ignoreWhitespace come
+// from the settings cell. linkedom does not apply xmlns, so each element
+// records the default namespace from that wrapper.
 //
 // The fragment must pass AssembleXmlList before the host parser sees it.
 // A lenient DOMParser would otherwise repair a mismatched tag.
 
 const { assembleXmlList } = require('./assemble');
+const { getDefaultNamespace, settings } = require('./settings');
+const { setNameUri } = require('./nameuri');
+const { addBinding } = require('./nsbind');
 
 /** @type {Function|null} */
 let DOMParserImpl = null;
@@ -2614,7 +2803,31 @@ function resolveDOMParser() {
 }
 
 function parentString(s) {
-  return "<parent xmlns=''>" + s + '</parent>';
+  return "<parent xmlns='" + getDefaultNamespace().uri + "'>" + s + '</parent>';
+}
+
+function stamp(node, inherited) {
+  if (node.nodeType !== 1) return;
+  let uri = inherited;
+  if (typeof node.hasAttribute === 'function' && node.hasAttribute('xmlns')) {
+    const declared = node.getAttribute('xmlns');
+    uri = declared === '' ? null : declared;
+    node.removeAttribute('xmlns');
+  }
+  const prefixed = [];
+  if (node.attributes) {
+    for (const attr of Array.from(node.attributes)) {
+      const raw = attr.name || attr.nodeName || '';
+      if (raw.startsWith('xmlns:')) {
+        prefixed.push({ prefix: raw.slice(6), uri: attr.value });
+        node.removeAttribute(raw);
+      }
+    }
+  }
+  setNameUri(node, uri);
+  if (uri !== null) addBinding(node, '', uri);
+  for (const decl of prefixed) addBinding(node, decl.prefix, decl.uri);
+  for (const child of Array.from(node.childNodes)) stamp(child, uri);
 }
 
 function isXmlWhitespace(s) {
@@ -2623,11 +2836,14 @@ function isXmlWhitespace(s) {
 
 function prune(node) {
   if (node.nodeType !== 1) return;
+  const opts = settings();
   for (const child of Array.from(node.childNodes)) {
-    if (child.nodeType === 8 || child.nodeType === 7) {
+    if (child.nodeType === 8 && opts.ignoreComments) {
+      node.removeChild(child);
+    } else if (child.nodeType === 7 && opts.ignoreProcessingInstructions) {
       node.removeChild(child);
     } else if ((child.nodeType === 3 || child.nodeType === 4) &&
-               isXmlWhitespace(child.nodeValue || '')) {
+               opts.ignoreWhitespace && isXmlWhitespace(child.nodeValue || '')) {
       node.removeChild(child);
     } else if (child.nodeType === 1) {
       prune(child);
@@ -2658,6 +2874,11 @@ function parseParent(s) {
   if (parseFailed(doc, root)) {
     throw new TypeError('E5X: XML literal is not well-formed.');
   }
+  // The wrapper is ParentString: xmlns is the default-namespace cell.
+  // An empty uri is None. A host that drops the xmlns attribute still
+  // starts the walk from that cell; a real xmlns attribute replaces it.
+  const fallback = getDefaultNamespace().uri;
+  stamp(root, fallback === '' ? null : fallback);
   prune(root);
   return root;
 }
@@ -2712,13 +2933,16 @@ factories["index.js"] = function (require, module, exports) {
  * Literals: Initialiser.dfy (xml, xmlList) and ToXml.dfy (string constructors).
  */
 const { XML, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS,
-        escapeText, escapeAttr, serialiseNode } = require('./XML');
+        escapeText, escapeAttr, serialiseNode,
+        settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+      } = require('./XML');
 const { QName } = require('./QName');
 const { XMLList } = require('./XMLList');
 const { Namespace, NoNamespace } = require('./Namespace');
 const { createElement, createList, setOwnerDocument } = require('./construct');
 const { xml, xmlList } = require('./template');
 const { setDOMParser } = require('./fromString');
+const { isXMLName } = require('./xmlname');
 
 module.exports = {
   XML, QName, XMLList, Namespace, NoNamespace,
@@ -2726,7 +2950,99 @@ module.exports = {
   escapeText, escapeAttr, serialiseNode,
   DOM_NODE_KIND, VALID_NODE_KINDS,
   createElement, createList, setOwnerDocument,
-  xml, xmlList, setDOMParser
+  xml, xmlList, setDOMParser, isXMLName,
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+};
+
+};
+factories["nameuri.js"] = function (require, module, exports) {
+'use strict';
+
+// E4X [[Name]].uri for a DOM node.
+// null is None. A string, including "", is Some.
+// A parsed document stores the uri here because linkedom's element
+// namespaceURI is the XHTML namespace for every element. A host that
+// already records the XML namespace is overridden by the same stamp,
+// which follows the xmlns declarations on the wrapper.
+
+/** @type {WeakMap<Node, string|null>} */
+const uris = new WeakMap();
+
+/**
+ * @proof dafny/Types.dfy#QName
+ * @proof-status axiomatized
+ *   Host store for [[Name]].uri. null is None. A string, including "", is Some.
+ * @param {Node} node
+ * @returns {boolean}
+ */
+function hasNameUri(node) {
+  return uris.has(node);
+}
+
+/**
+ * @proof dafny/Types.dfy#QName
+ * @proof-status axiomatized
+ * @param {Node} node
+ * @returns {string|null|undefined}
+ */
+function getNameUri(node) {
+  return uris.get(node);
+}
+
+/**
+ * @proof dafny/Types.dfy#QName
+ * @proof-status axiomatized
+ * @param {Node} node
+ * @param {string|null} uri
+ */
+function setNameUri(node, uri) {
+  uris.set(node, uri);
+}
+
+/**
+ * @param {Node} node
+ * @returns {string|null}
+ */
+function readDomUri(node) {
+  const actual = node.namespaceURI;
+  if (actual == null) return null;
+  return actual;
+}
+
+/**
+ * @proof dafny/Types.dfy#QName
+ * @proof-status axiomatized
+ * @param {Node} node
+ * @returns {string|null}
+ */
+function elementUri(node) {
+  if (uris.has(node)) return uris.get(node);
+  return readDomUri(node);
+}
+
+/**
+ * @proof dafny/Types.dfy#QName
+ * @proof-status axiomatized
+ * @param {Node} node
+ * @returns {string|null}
+ */
+function attributeUri(node) {
+  if (uris.has(node)) return uris.get(node);
+  return readDomUri(node);
+}
+
+/**
+ * @proof dafny/Types.dfy#QName
+ * @proof-status axiomatized
+ * @param {Node} src
+ * @param {Node} dst
+ */
+function copyNameUri(src, dst) {
+  if (uris.has(src)) uris.set(dst, uris.get(src));
+}
+
+module.exports = {
+  hasNameUri, getNameUri, setNameUri, elementUri, attributeUri, copyNameUri
 };
 
 };
@@ -3110,8 +3426,15 @@ function containsList(list, value) {
 
 function copyBindings(src, dst) {
   const { getBindings, addBinding } = require('./nsbind');
-  if (src.nodeType !== 1) return;
+  const { copyNameUri } = require('./nameuri');
+  copyNameUri(src, dst);
+  if (src.nodeType !== 1 || dst.nodeType !== 1) return;
   for (const binding of getBindings(src)) addBinding(dst, binding.prefix, binding.uri);
+  const srcAttrs = src.attributes ? Array.from(src.attributes) : [];
+  const dstAttrs = dst.attributes ? Array.from(dst.attributes) : [];
+  for (let i = 0; i < srcAttrs.length && i < dstAttrs.length; i++) {
+    copyNameUri(srcAttrs[i], dstAttrs[i]);
+  }
   const srcKids = src.childNodes;
   const dstKids = dst.childNodes;
   for (let i = 0; i < srcKids.length; i++) copyBindings(srcKids[i], dstKids[i]);
@@ -3319,9 +3642,10 @@ factories["nsbind.js"] = function (require, module, exports) {
  * (XDM dm:namespace-bindings) is a different function and is not used here.
  *
  * Deviation from the DOM: an xmlns attribute would add an attribute node and
- * would change ToXMLString. AddNamespaceBinding's postcondition keeps attrIds,
- * childIds, and every other node unchanged, and the proved serialiser ignores
- * nsBind. A WeakMap keyed by element identity is that set.
+ * would change attrIds. AddNamespaceBinding's postcondition keeps attrIds,
+ * childIds, and every other node unchanged. The subset serialiser ignores
+ * nsBind. ToXMLStringSpec reads these bindings when it emits xmlns. A WeakMap
+ * keyed by element identity is that set.
  *
  * @proof dafny/E4xMutations.dfy#LocalNsBindings
  * @proof-status proven
@@ -3363,7 +3687,780 @@ function addBinding(node, prefix, uri) {
   map.set(prefix, { prefix, uri });
 }
 
-module.exports = { getBindings, addBinding };
+/**
+ * Delete the binding with this prefix. AddInScopeNamespace removes the
+ * last binding with that prefix when its uri differs, then appends, so
+ * the prefix moves to the end of the set.
+ *
+ * @proof dafny/Names.dfy#AddInScopeNamespace
+ * @proof-status proven
+ * @param {Node} node
+ * @param {string} prefix
+ */
+function removeBinding(node, prefix) {
+  const map = bindings.get(node);
+  if (!map) return;
+  map.delete(prefix);
+}
+
+/**
+ * Drop the earliest binding that matches `pred`.
+ * RemoveNamespace drops one in-scope namespace, then recurses into
+ * element children.
+ *
+ * @proof dafny/Names.dfy#RemoveNamespace
+ * @proof-status proven
+ * @param {Node} node
+ * @param {(binding: {prefix: string, uri: string}) => boolean} pred
+ */
+function dropFirstBinding(node, pred) {
+  const map = bindings.get(node);
+  if (!map) return;
+  for (const [prefix, binding] of map) {
+    if (pred(binding)) {
+      map.delete(prefix);
+      return;
+    }
+  }
+}
+
+module.exports = { getBindings, addBinding, removeBinding, dropFirstBinding };
+
+};
+factories["nsops.js"] = function (require, module, exports) {
+'use strict';
+
+// Parent-aware namespace methods. Heap.dfy walks [[Parent]]. An attribute's
+// parent is its owner element. Names.dfy#RemoveNamespace, SetLocalName, and
+// SetNamespace are the updates. An attribute setNamespace stops after the
+// name change. A null uri throws, which is [[GetNamespace]] step 1.
+
+const { makeNamespace } = require('./Namespace');
+const { QName } = require('./QName');
+const { getBindings, addBinding, removeBinding, dropFirstBinding } = require('./nsbind');
+const { elementUri, attributeUri, setNameUri, hasNameUri, getNameUri } = require('./nameuri');
+
+function parentElement(node) {
+  if (node.nodeType === 2) return node.ownerElement || null;
+  const parent = node.parentNode;
+  if (!parent || parent.nodeType !== 1) return null;
+  return parent;
+}
+
+function asRecords(node) {
+  if (node.nodeType !== 1) return [];
+  return getBindings(node).map(b => ({ uri: b.uri, prefix: b.prefix }));
+}
+
+function visibleFrom(acc, records) {
+  for (const ns of records) {
+    if (!acc.some(item => item.prefix === ns.prefix)) acc.push(ns);
+  }
+  return acc;
+}
+
+function inScopeWalk(node, acc) {
+  visibleFrom(acc, asRecords(node));
+  const parent = parentElement(node);
+  if (!parent) return acc;
+  return inScopeWalk(parent, acc);
+}
+
+function toNamespace(record) {
+  return makeNamespace(record.uri, record.prefix);
+}
+
+/**
+ * @ecma357 §13.4.4.17 XML.prototype.inScopeNamespaces()
+ * @proof dafny/Heap.dfy#InScopeNamespacesOf
+ * @proof-status proven
+ * @param {Node} node
+ * @returns {import('./Namespace').Namespace[]}
+ */
+function inScopeNamespaces(node) {
+  return inScopeWalk(node, []).map(toNamespace);
+}
+
+function ancestorNamespaces(node) {
+  const parent = parentElement(node);
+  if (!parent) return [];
+  return inScopeWalk(parent, []);
+}
+
+/**
+ * @ecma357 §13.4.4.24 XML.prototype.namespaceDeclarations()
+ * @proof dafny/Heap.dfy#NamespaceDeclarationsOf
+ * @proof-status proven
+ * @param {Node} node
+ * @returns {import('./Namespace').Namespace[]}
+ */
+function namespaceDeclarations(node) {
+  if (node.nodeType !== 1) return [];
+  const ancestors = ancestorNamespaces(node);
+  const own = asRecords(node);
+  const kept = [];
+  for (const ns of own) {
+    const seen = ancestors.some(item => item.prefix === ns.prefix && item.uri === ns.uri);
+    if (!seen) kept.push(ns);
+  }
+  return kept.map(toNamespace);
+}
+
+function namespaceFromUri(s) {
+  if (s === '') return { uri: '', prefix: '' };
+  return { uri: s, prefix: null };
+}
+
+function getNamespace(uri, records) {
+  for (const ns of records) {
+    if (ns.uri === uri) return ns;
+  }
+  return namespaceFromUri(uri);
+}
+
+function nodeUri(node) {
+  if (node.nodeType === 1) return elementUri(node);
+  if (node.nodeType === 2) return attributeUri(node);
+  return null;
+}
+
+/**
+ * @ecma357 §13.4.4.23 XML.prototype.namespace ([prefix])
+ * @proof dafny/Heap.dfy#NamespaceOfOmitted
+ * @proof-status proven
+ * @param {Node} node
+ * @param {string} [prefix]
+ * @returns {import('./Namespace').Namespace|null|undefined}
+ */
+function namespaceOf(node, prefix) {
+  const kind = node.nodeType;
+  if (prefix === undefined) {
+    if (kind === 3 || kind === 4 || kind === 8 || kind === 7) return null;
+    if (kind !== 1 && kind !== 2) {
+      throw new TypeError('E5X: namespace() does not support nodeType ' + kind + '.');
+    }
+    const uri = nodeUri(node);
+    if (uri === null) {
+      throw new TypeError('E5X: namespace() requires a namespace uri (§13.3.5.4).');
+    }
+    const found = getNamespace(uri, inScopeWalk(node, []));
+    return toNamespace(found);
+  }
+  if (typeof prefix !== 'string') {
+    throw new TypeError('E5X: namespace(prefix) expects a string.');
+  }
+  const found = inScopeWalk(node, []).find(ns => ns.prefix === prefix);
+  if (!found) return undefined;
+  return toNamespace(found);
+}
+
+function asNamespace(value) {
+  const { Namespace } = require('./Namespace');
+  if (value instanceof Namespace) return { uri: value.uri, prefix: value.prefix };
+  if (typeof value === 'string') return namespaceFromUri(value);
+  if (value instanceof QName) {
+    if (value.uri === null) {
+      throw new TypeError('E5X: a QName namespace argument requires a uri.');
+    }
+    return { uri: value.uri, prefix: null };
+  }
+  throw new TypeError('E5X: expected a Namespace, a string, or a QName with a uri.');
+}
+
+function assertResolved(node) {
+  if (node.nodeType !== 1) return;
+  if (elementUri(node) === null) {
+    throw new TypeError('E5X: removeNamespace requires a namespace uri on the element.');
+  }
+  for (const attr of Array.from(node.attributes || [])) {
+    if (attributeUri(attr) === null) {
+      throw new TypeError('E5X: removeNamespace requires a namespace uri on every attribute.');
+    }
+  }
+  for (const child of Array.from(node.childNodes || [])) {
+    if (child.nodeType === 1) assertResolved(child);
+  }
+}
+
+function removeAt(node, ns) {
+  if (node.nodeType !== 1) return;
+  assertResolved(node);
+  const nameUri = elementUri(node);
+  if (getNamespace(nameUri, asRecords(node)).uri === ns.uri) return;
+  for (const attr of Array.from(node.attributes || [])) {
+    if (attributeUri(attr) === ns.uri) return;
+  }
+  if (ns.prefix === null) dropFirstBinding(node, b => b.uri === ns.uri);
+  else dropFirstBinding(node, b => b.uri === ns.uri && b.prefix === ns.prefix);
+  for (const child of Array.from(node.childNodes || [])) {
+    if (child.nodeType === 1) removeAt(child, ns);
+  }
+}
+
+/**
+ * @ecma357 §13.4.4.31 XML.prototype.removeNamespace (namespace)
+ * @proof dafny/Names.dfy#RemoveNamespace
+ * @proof-status proven
+ * @param {Node} node
+ * @param {import('./Namespace').Namespace|string|QName} value
+ */
+function removeNamespace(node, value) {
+  removeAt(node, asNamespace(value));
+}
+
+function localNameOf(node) {
+  if (node.nodeType === 7) return node.target;
+  return node.localName;
+}
+
+function replaceNode(node, localName, uri) {
+  const doc = node.ownerDocument;
+  if (node.nodeType === 1) {
+    const created = doc.createElement(localName);
+    for (const attr of Array.from(node.attributes || [])) {
+      const createdAttr = doc.createAttribute(attr.localName || attr.name);
+      createdAttr.value = attr.value;
+      created.setAttributeNode(createdAttr);
+      if (hasNameUri(attr)) setNameUri(createdAttr, getNameUri(attr));
+    }
+    while (node.firstChild) created.appendChild(node.firstChild);
+    for (const binding of getBindings(node)) addBinding(created, binding.prefix, binding.uri);
+    setNameUri(created, uri);
+    if (node.parentNode) node.parentNode.replaceChild(created, node);
+    return created;
+  }
+  if (node.nodeType === 2) {
+    const created = doc.createAttribute(localName);
+    created.value = node.value;
+    setNameUri(created, uri);
+    const owner = node.ownerElement;
+    if (owner) {
+      owner.removeAttributeNode(node);
+      owner.setAttributeNode(created);
+    }
+    return created;
+  }
+  if (node.nodeType === 7) {
+    const created = doc.createProcessingInstruction(localName, node.data || '');
+    if (node.parentNode) node.parentNode.replaceChild(created, node);
+    return created;
+  }
+  return node;
+}
+
+/**
+ * @ecma357 §13.4.4.34 XML.prototype.setLocalName (name)
+ * @proof dafny/Names.dfy#SetLocalName
+ * @proof-status proven
+ * @param {Node} node
+ * @param {string|QName} name
+ * @returns {Node}
+ */
+function setLocalName(node, name) {
+  let local;
+  if (typeof name === 'string') local = name;
+  else if (name instanceof QName) local = name.localName;
+  else throw new TypeError('E5X: setLocalName expects a string or a QName.');
+  const kind = node.nodeType;
+  if (kind === 3 || kind === 4 || kind === 8) return node;
+  if (kind !== 1 && kind !== 2 && kind !== 7) return node;
+  if (kind === 7 && !node.target) return node;
+  if (localNameOf(node) === local) return node;
+  const uri = kind === 7 ? null : nodeUri(node);
+  return replaceNode(node, local, uri);
+}
+
+function addInScope(node, ns) {
+  if (node.nodeType !== 1) return;
+  if (ns.prefix === null) return;
+  if (ns.prefix === '' && elementUri(node) === '') return;
+  const existing = asRecords(node).filter(item => item.prefix === ns.prefix);
+  const last = existing[existing.length - 1];
+  if (last && last.uri !== ns.uri) removeBinding(node, ns.prefix);
+  if (!last || last.uri !== ns.uri) addBinding(node, ns.prefix, ns.uri);
+}
+
+/**
+ * @ecma357 §13.4.4.36 XML.prototype.setNamespace (ns)
+ * @proof dafny/Names.dfy#SetNamespace
+ * @proof-status proven
+ * @param {Node} node
+ * @param {import('./Namespace').Namespace|string|QName} value
+ * @returns {Node}
+ */
+function setNamespace(node, value) {
+  const kind = node.nodeType;
+  if (kind === 3 || kind === 4 || kind === 8 || kind === 7) return node;
+  if (kind !== 1 && kind !== 2) return node;
+  const ns = asNamespace(value);
+  const local = localNameOf(node);
+  let renamed = node;
+  if (nodeUri(node) !== ns.uri) renamed = replaceNode(node, local, ns.uri);
+  else setNameUri(renamed, ns.uri);
+  if (renamed.nodeType === 2) return renamed;
+  addInScope(renamed, ns);
+  return renamed;
+}
+
+module.exports = {
+  inScopeNamespaces, namespaceDeclarations, namespaceOf, removeNamespace, setLocalName, setNamespace
+};
+
+};
+factories["settings.js"] = function (require, module, exports) {
+'use strict';
+
+// One settings record and one default-namespace cell.
+// setSettings(null | undefined | omitted) restores DefaultSettings.
+// A non-object leaves the record. An object copies a property only when
+// its type matches. prettyIndent accepts an integer, including negatives.
+// A non-integer Number is outside the record and is rejected.
+//
+// The default namespace is DefaultXmlNamespace: new Namespace("", s),
+// which is NamespaceTwo(Some(""), s). There is no scope-chain walk.
+
+const { Namespace, makeNamespace } = require('./Namespace');
+
+const DEFAULTS = Object.freeze({
+  ignoreComments: true,
+  ignoreProcessingInstructions: true,
+  ignoreWhitespace: true,
+  prettyPrinting: true,
+  prettyIndent: 2
+});
+
+let current = {
+  ignoreComments: true,
+  ignoreProcessingInstructions: true,
+  ignoreWhitespace: true,
+  prettyPrinting: true,
+  prettyIndent: 2
+};
+
+/** @type {Namespace} */
+let defaultNamespace = new Namespace();
+
+function copySettings(s) {
+  return {
+    ignoreComments: s.ignoreComments,
+    ignoreProcessingInstructions: s.ignoreProcessingInstructions,
+    ignoreWhitespace: s.ignoreWhitespace,
+    prettyPrinting: s.prettyPrinting,
+    prettyIndent: s.prettyIndent
+  };
+}
+
+/**
+ * @ecma357 §13.4.3.9 XML.defaultSettings()
+ * @proof dafny/Settings.dfy#DefaultSettings
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/pretty.test.js
+ * @returns {{ignoreComments: boolean, ignoreProcessingInstructions: boolean, ignoreWhitespace: boolean, prettyPrinting: boolean, prettyIndent: number}}
+ */
+function defaultSettings() {
+  return copySettings(DEFAULTS);
+}
+
+/**
+ * @ecma357 §13.4.3.7 XML.settings()
+ * @proof dafny/Settings.dfy#Settings
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/pretty.test.js
+ * @returns {{ignoreComments: boolean, ignoreProcessingInstructions: boolean, ignoreWhitespace: boolean, prettyPrinting: boolean, prettyIndent: number}}
+ */
+function settings() {
+  return copySettings(current);
+}
+
+/**
+ * @ecma357 §13.4.3.8 XML.setSettings ([settings])
+ * @proof dafny/Settings.dfy#SetSettings
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/pretty.test.js
+ * @param {object|null|undefined} [arg]
+ */
+function setSettings(arg) {
+  if (arguments.length === 0 || arg === null || arg === undefined) {
+    current = copySettings(DEFAULTS);
+    return;
+  }
+  if (typeof arg !== 'object') return;
+  const next = copySettings(current);
+  for (const key of [
+    'ignoreComments',
+    'ignoreProcessingInstructions',
+    'ignoreWhitespace',
+    'prettyPrinting'
+  ]) {
+    if (Object.prototype.hasOwnProperty.call(arg, key) && typeof arg[key] === 'boolean') {
+      next[key] = arg[key];
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(arg, 'prettyIndent') &&
+      typeof arg.prettyIndent === 'number') {
+    if (!Number.isInteger(arg.prettyIndent)) {
+      throw new TypeError('E5X: prettyIndent must be an integer.');
+    }
+    next.prettyIndent = arg.prettyIndent;
+  }
+  current = next;
+}
+
+/**
+ * @ecma357 §12.1 default xml namespace
+ * @proof dafny/Statements.dfy#DefaultXmlNamespace
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/pretty.test.js
+ * @param {string} s
+ * @returns {Namespace}
+ */
+function setDefaultNamespace(s) {
+  if (typeof s !== 'string') {
+    throw new TypeError('E5X: setDefaultNamespace requires a string.');
+  }
+  // NamespaceTwo(Some(""), s). An empty uri keeps prefix "". A non-empty
+  // uri fails IsXmlName("") and stores prefix None.
+  if (s === '') defaultNamespace = makeNamespace('', '');
+  else defaultNamespace = makeNamespace(s, null);
+  return defaultNamespace;
+}
+
+/**
+ * The namespace cell written by setDefaultNamespace. This is not §12.1.1.
+ *
+ * @ecma357 §12.1 default xml namespace
+ * @proof dafny/Statements.dfy#DefaultXmlNamespace
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/pretty.test.js
+ * @returns {Namespace}
+ */
+function getDefaultNamespace() {
+  return defaultNamespace;
+}
+
+module.exports = {
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+};
+
+};
+factories["specstring.js"] = function (require, module, exports) {
+'use strict';
+
+// §10.2.1 ToXMLStringSpec and §10.2.2 ToXMLStringList.
+// The subset serialiser stays in Serialise.js and is what toString uses
+// for complex content. Ancestor namespaces are the caller's list.
+// An omitted ancestor set is empty and an omitted indent is 0.
+// Step 15 looks up an attribute in ancestors only. The xmlns snapshot is
+// the declaration list from steps 10 and 11, before step 15.
+// Closing indent is level + 1 spaces when level >= 0 (§7.1.3).
+
+const { getBindings } = require('./nsbind');
+const { elementUri, attributeUri } = require('./nameuri');
+
+/**
+ * @proof dafny/Serialise.dfy#EscapeElementValue
+ * @proof-status proven
+ * @param {string} s
+ * @returns {string}
+ */
+function escapeElementValue(s) {
+  return s.replace(/[<>&]/g, (ch) => (ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : '&amp;'));
+}
+
+/**
+ * @proof dafny/Serialise.dfy#EscapeAttributeValue
+ * @proof-status proven
+ * @param {string} s
+ * @returns {string}
+ */
+function escapeAttributeValue(s) {
+  return s.replace(/["<&\n\r\t]/g, (ch) => {
+    switch (ch) {
+      case '"': return '&quot;';
+      case '<': return '&lt;';
+      case '&': return '&amp;';
+      case '\n': return '&#xA;';
+      case '\r': return '&#xD;';
+      case '\t': return '&#x9;';
+      default: return ch;
+    }
+  });
+}
+
+function isXmlWhitespace(c) {
+  return c === ' ' || c === '\t' || c === '\n' || c === '\r';
+}
+
+function trimXmlWhitespace(s) {
+  let i = 0;
+  let j = s.length;
+  while (i < j && isXmlWhitespace(s[i])) i += 1;
+  while (j > i && isXmlWhitespace(s[j - 1])) j -= 1;
+  return s.slice(i, j);
+}
+
+function spaces(n) {
+  if (n <= 0) return '';
+  return ' '.repeat(n);
+}
+
+function openingCount(level) {
+  return level <= 0 ? 0 : level;
+}
+
+function closingCount(level) {
+  return level < 0 ? 0 : level + 1;
+}
+
+function prefixUsed(nss, prefix) {
+  for (const ns of nss) {
+    if (ns.prefix === prefix) return true;
+  }
+  return false;
+}
+
+function natToDec(n) {
+  return String(n);
+}
+
+function freshNumbered(used, k) {
+  const candidate = 'n' + natToDec(k);
+  if (k === used.length || !prefixUsed(used, candidate)) return candidate;
+  return freshNumbered(used, k + 1);
+}
+
+function freshPrefix(used) {
+  if (!prefixUsed(used, '')) return '';
+  return freshNumbered(used, 0);
+}
+
+function sameBinding(a, b) {
+  return a.uri === b.uri && a.prefix === b.prefix;
+}
+
+function bindingPresent(ns, nss) {
+  for (const item of nss) {
+    if (sameBinding(ns, item)) return true;
+  }
+  return false;
+}
+
+function namespaceFromUri(s) {
+  if (s === '') return { uri: '', prefix: '' };
+  return { uri: s, prefix: null };
+}
+
+function getNamespace(uri, inScope) {
+  for (const ns of inScope) {
+    if (ns.uri === uri) return ns;
+  }
+  return namespaceFromUri(uri);
+}
+
+function ensureDeclared(uri, ancestors, decls) {
+  const found = getNamespace(uri, ancestors.concat(decls));
+  if (found.prefix !== null) return { ns: found, decls };
+  const created = { uri: found.uri, prefix: freshPrefix(ancestors.concat(decls)) };
+  return { ns: created, decls: decls.concat([created]) };
+}
+
+function qualName(ns, localName) {
+  if (ns.prefix !== null && ns.prefix !== '') return ns.prefix + ':' + localName;
+  return localName;
+}
+
+function ownNamespaces(node) {
+  if (node.nodeType !== 1) return [];
+  return getBindings(node).map(b => ({ uri: b.uri, prefix: b.prefix }));
+}
+
+function newDeclarations(inScope, ancestors) {
+  const out = [];
+  for (const ns of inScope) {
+    if (!bindingPresent(ns, ancestors)) out.push(ns);
+  }
+  return out;
+}
+
+function attrList(node) {
+  if (!node.attributes) return [];
+  return Array.from(node.attributes);
+}
+
+function domChildren(node) {
+  if (!node.childNodes) return [];
+  return Array.from(node.childNodes);
+}
+
+function notSerializable(message) {
+  throw new TypeError('E5X: ' + message);
+}
+
+function checkElement(node) {
+  if (elementUri(node) === null) {
+    notSerializable('toXMLString requires a namespace uri on every element (§10.2.1).');
+  }
+  for (const attr of attrList(node)) {
+    if (attributeUri(attr) === null) {
+      notSerializable('toXMLString requires a namespace uri on every attribute (§10.2.1).');
+    }
+  }
+  for (const child of domChildren(node)) checkSerializable(child);
+}
+
+function checkSerializable(node) {
+  switch (node.nodeType) {
+    case 1:
+      checkElement(node);
+      return;
+    case 7:
+      if (!node.target) notSerializable('toXMLString requires a processing-instruction target.');
+      return;
+    case 2:
+    case 3:
+    case 4:
+    case 8:
+      return;
+    default:
+      notSerializable('toXMLString does not support nodeType ' + node.nodeType + '.');
+  }
+}
+
+function textValue(node) {
+  return node.nodeValue || node.data || '';
+}
+
+function accumulateAttrDecls(attrs, ancestors, decls) {
+  let next = decls;
+  for (const attr of attrs) {
+    const step = ensureDeclared(attributeUri(attr), ancestors, next);
+    next = step.decls;
+  }
+  return next;
+}
+
+function emitOneAttr(attr, decls, ancestors) {
+  const uri = attributeUri(attr);
+  const ans0 = getNamespace(uri, ancestors);
+  let ans;
+  let next = decls;
+  if (ans0.prefix !== null) {
+    ans = ans0;
+  } else {
+    ans = { uri: ans0.uri, prefix: freshPrefix(ancestors.concat(decls)) };
+    if (!bindingPresent(ans, ancestors.concat(decls))) next = decls.concat([ans]);
+  }
+  const spelled = qualName(ans, attr.localName || attr.name);
+  const text = ' ' + spelled + '="' + escapeAttributeValue(attr.value || '') + '"';
+  return { text, decls: next };
+}
+
+function emitAttrs(attrs, decls, ancestors) {
+  let text = '';
+  let next = decls;
+  for (const attr of attrs) {
+    const step = emitOneAttr(attr, next, ancestors);
+    text += step.text;
+    next = step.decls;
+  }
+  return { text, decls: next };
+}
+
+function emitXmlns(ns, live, ancestors) {
+  const prefix = ns.prefix !== null ? ns.prefix : freshPrefix(ancestors.concat(live));
+  const head = prefix === '' ? ' xmlns="' : ' xmlns:' + prefix + '="';
+  return head + escapeAttributeValue(ns.uri) + '"';
+}
+
+function emitNsList(snapshot, live, ancestors) {
+  let text = '';
+  for (const ns of snapshot) text += emitXmlns(ns, live, ancestors);
+  return text;
+}
+
+/**
+ * @ecma357 §10.2.1 ToXMLString, §13.4.4.39 XML.prototype.toXMLString()
+ * @proof dafny/Serialise.dfy#ToXMLStringSpec
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/pretty.test.js
+ * @param {Node} node
+ * @param {{uri: string, prefix: string|null}[]} ancestors
+ * @param {number} indent
+ * @param {{prettyPrinting: boolean, prettyIndent: number}} opts
+ * @returns {string}
+ */
+function toXMLStringSpec(node, ancestors, indent, opts) {
+  checkSerializable(node);
+  const lead = opts.prettyPrinting ? spaces(openingCount(indent)) : '';
+  switch (node.nodeType) {
+    case 3:
+    case 4: {
+      const value = textValue(node);
+      if (opts.prettyPrinting) return lead + escapeElementValue(trimXmlWhitespace(value));
+      return escapeElementValue(value);
+    }
+    case 2:
+      return lead + escapeAttributeValue(node.value || '');
+    case 8:
+      return lead + '<!--' + (node.data || node.nodeValue || '') + '-->';
+    case 7:
+      return lead + '<?' + node.target + ' ' + (node.data || '') + '?>';
+    case 1: {
+      const uri = elementUri(node);
+      const decls0 = newDeclarations(ownNamespaces(node), ancestors);
+      const named = ensureDeclared(uri, ancestors, decls0);
+      const attrs = attrList(node);
+      const decls1 = accumulateAttrDecls(attrs, ancestors, named.decls);
+      const emitted = emitAttrs(attrs, decls1, ancestors);
+      const open = lead + '<' + qualName(named.ns, node.localName) + emitted.text +
+        emitNsList(decls1, emitted.decls, ancestors);
+      const kids = domChildren(node);
+      if (kids.length === 0) return open + '/>';
+      const first = kids[0];
+      const indentChildren = kids.length > 1 || (first.nodeType !== 3 && first.nodeType !== 4);
+      const breakLines = opts.prettyPrinting && indentChildren;
+      const next = breakLines ? indent + opts.prettyIndent : 0;
+      const body = emitKids(kids, ancestors.concat(decls1), next, opts, breakLines);
+      const closeLead = breakLines ? '\n' + spaces(closingCount(indent)) : '';
+      const spelled = qualName(named.ns, node.localName);
+      return open + '>' + body + closeLead + '</' + spelled + '>';
+    }
+    default:
+      notSerializable('toXMLString does not support nodeType ' + node.nodeType + '.');
+  }
+}
+
+function emitKids(kids, ancestors, indent, opts, breakLines) {
+  let text = '';
+  for (const kid of kids) {
+    if (breakLines) text += '\n';
+    text += toXMLStringSpec(kid, ancestors, indent, opts);
+  }
+  return text;
+}
+
+/**
+ * @ecma357 §10.2.2 ToXMLString on XMLList, §13.5.4.22
+ * @proof dafny/Serialise.dfy#ToXMLStringList
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/pretty.test.js
+ * @param {Node[]} nodes
+ * @param {{uri: string, prefix: string|null}[]} ancestors
+ * @param {{prettyPrinting: boolean, prettyIndent: number}} opts
+ * @returns {string}
+ */
+function toXMLStringList(nodes, ancestors, opts) {
+  let text = '';
+  for (let i = 0; i < nodes.length; i++) {
+    if (opts.prettyPrinting && i !== 0) text += '\n';
+    text += toXMLStringSpec(nodes[i], ancestors, 0, opts);
+  }
+  return text;
+}
+
+module.exports = {
+  escapeElementValue, escapeAttributeValue, toXMLStringSpec, toXMLStringList
+};
 
 };
 factories["template.js"] = function (require, module, exports) {
@@ -3444,6 +4541,67 @@ function xmlList(strings, ...values) {
 }
 
 module.exports = { xml, xmlList };
+
+};
+factories["xmlname.js"] = function (require, module, exports) {
+'use strict';
+
+// XML 1.0 Fifth Edition NameStartChar / NameChar, minus ":" (NCName).
+// The ranges match dafny/XmlNames.dfy.
+
+function codePoint(cp) {
+  return cp.codePointAt(0);
+}
+
+function isNameStart(cp) {
+  const n = codePoint(cp);
+  return cp === ':' || (cp >= 'A' && cp <= 'Z') || cp === '_' || (cp >= 'a' && cp <= 'z') ||
+    (n >= 0xC0 && n <= 0xD6) || (n >= 0xD8 && n <= 0xF6) || (n >= 0xF8 && n <= 0x2FF) ||
+    (n >= 0x370 && n <= 0x37D) || (n >= 0x37F && n <= 0x1FFF) ||
+    (n >= 0x200C && n <= 0x200D) || (n >= 0x2070 && n <= 0x218F) ||
+    (n >= 0x2C00 && n <= 0x2FEF) || (n >= 0x3001 && n <= 0xD7FF) ||
+    (n >= 0xF900 && n <= 0xFDCF) || (n >= 0xFDF0 && n <= 0xFFFD) ||
+    (n >= 0x10000 && n <= 0xEFFFF);
+}
+
+function isNameChar(cp) {
+  const n = codePoint(cp);
+  return isNameStart(cp) || cp === '-' || cp === '.' || (cp >= '0' && cp <= '9') ||
+    n === 0xB7 || (n >= 0x0300 && n <= 0x036F) || (n >= 0x203F && n <= 0x2040);
+}
+
+/**
+ * @proof dafny/XmlNames.dfy#NCName
+ * @proof-status proven
+ * @param {string} s
+ * @returns {boolean}
+ */
+function isNCName(s) {
+  if (typeof s !== 'string' || s.length === 0) return false;
+  const chars = Array.from(s);
+  if (chars[0] === ':' || !isNameStart(chars[0])) return false;
+  for (let i = 1; i < chars.length; i++) {
+    if (chars[i] === ':' || !isNameChar(chars[i])) return false;
+  }
+  return true;
+}
+
+/**
+ * @ecma357 §13.1.2.1 isXMLName (value)
+ * @proof dafny/Names.dfy#IsXmlName
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/pretty.test.js
+ * @param {string|import('./QName').QName} value
+ * @returns {boolean}
+ */
+function isXMLName(value) {
+  const { QName } = require('./QName');
+  if (typeof value === 'string') return isNCName(value);
+  if (value instanceof QName) return isNCName(value.localName);
+  throw new TypeError('E5X: isXMLName expects a string or a QName.');
+}
+
+module.exports = { isNCName, isXMLName };
 
 };
   global.E5X = req('index.js');

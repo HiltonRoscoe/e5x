@@ -42,7 +42,7 @@ describe('XML property trap — Core.dfy#Get', () => {
     // elements() filters each item's element children. The <title> child
     // itself is xml.elements('title'), and its text is one more step.
     assert.strictEqual(xml.elements('title').length(), 1);
-    assert.strictEqual(xml.elements('title').text().item(0).valueOf(), 'E5X');
+    assert.strictEqual(xml.elements('title').text().item(0).toString(), 'E5X');
   });
 
   it('assignment throws', () => {

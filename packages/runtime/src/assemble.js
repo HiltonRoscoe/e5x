@@ -7,24 +7,8 @@
 // by joining the raw parts with "{}".
 
 const FAIL = { ok: false };
-
-function escapeElementValue(s) {
-  return s.replace(/[<>&]/g, (ch) => (ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : '&amp;'));
-}
-
-function escapeAttributeValue(s) {
-  return s.replace(/["<&\n\r\t]/g, (ch) => {
-    switch (ch) {
-      case '"': return '&quot;';
-      case '<': return '&lt;';
-      case '&': return '&amp;';
-      case '\n': return '&#xA;';
-      case '\r': return '&#xD;';
-      case '\t': return '&#x9;';
-      default: return ch;
-    }
-  });
-}
+const { toXMLString: serialiseNode } = require('./Serialise');
+const { escapeElementValue, escapeAttributeValue } = require('./specstring');
 
 function isChar(cp) {
   const n = cp.codePointAt(0);
@@ -192,9 +176,9 @@ function holeToString(hole) {
 function holeToXMLString(hole) {
   if (typeof hole === 'string') return escapeElementValue(hole);
   if (hole && typeof hole.toArray === 'function') {
-    return hole.toArray().map((item) => item.toXMLString()).join('');
+    return hole.toArray().map((item) => serialiseNode(item.domNode)).join('');
   }
-  if (hole && typeof hole.toXMLString === 'function') return hole.toXMLString();
+  if (hole && hole.domNode) return serialiseNode(hole.domNode);
   return null;
 }
 

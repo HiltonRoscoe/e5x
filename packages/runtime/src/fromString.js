@@ -1,15 +1,20 @@
 'use strict';
 
 // String conversion for the XML and XMLList constructors.
-// §10.3.1 and §10.4.1 wrap the string in <parent xmlns='...'>, parse it,
-// and unwrap the children. The default namespace string is "" until
-// XML.setDefaultNamespace exists. Default settings drop comments,
-// processing instructions, and whitespace-only text.
+// §10.3.1 and §10.4.1 wrap the string in <parent xmlns='defaultNamespace'>,
+// parse it, and unwrap the children. The uri is not escaped. A quote in
+// the uri makes the wrapper ill-formed and the parse fails.
+// ignoreComments, ignoreProcessingInstructions, and ignoreWhitespace come
+// from the settings cell. linkedom does not apply xmlns, so each element
+// records the default namespace from that wrapper.
 //
 // The fragment must pass AssembleXmlList before the host parser sees it.
 // A lenient DOMParser would otherwise repair a mismatched tag.
 
 const { assembleXmlList } = require('./assemble');
+const { getDefaultNamespace, settings } = require('./settings');
+const { setNameUri } = require('./nameuri');
+const { addBinding } = require('./nsbind');
 
 /** @type {Function|null} */
 let DOMParserImpl = null;
@@ -40,7 +45,31 @@ function resolveDOMParser() {
 }
 
 function parentString(s) {
-  return "<parent xmlns=''>" + s + '</parent>';
+  return "<parent xmlns='" + getDefaultNamespace().uri + "'>" + s + '</parent>';
+}
+
+function stamp(node, inherited) {
+  if (node.nodeType !== 1) return;
+  let uri = inherited;
+  if (typeof node.hasAttribute === 'function' && node.hasAttribute('xmlns')) {
+    const declared = node.getAttribute('xmlns');
+    uri = declared === '' ? null : declared;
+    node.removeAttribute('xmlns');
+  }
+  const prefixed = [];
+  if (node.attributes) {
+    for (const attr of Array.from(node.attributes)) {
+      const raw = attr.name || attr.nodeName || '';
+      if (raw.startsWith('xmlns:')) {
+        prefixed.push({ prefix: raw.slice(6), uri: attr.value });
+        node.removeAttribute(raw);
+      }
+    }
+  }
+  setNameUri(node, uri);
+  if (uri !== null) addBinding(node, '', uri);
+  for (const decl of prefixed) addBinding(node, decl.prefix, decl.uri);
+  for (const child of Array.from(node.childNodes)) stamp(child, uri);
 }
 
 function isXmlWhitespace(s) {
@@ -49,11 +78,14 @@ function isXmlWhitespace(s) {
 
 function prune(node) {
   if (node.nodeType !== 1) return;
+  const opts = settings();
   for (const child of Array.from(node.childNodes)) {
-    if (child.nodeType === 8 || child.nodeType === 7) {
+    if (child.nodeType === 8 && opts.ignoreComments) {
+      node.removeChild(child);
+    } else if (child.nodeType === 7 && opts.ignoreProcessingInstructions) {
       node.removeChild(child);
     } else if ((child.nodeType === 3 || child.nodeType === 4) &&
-               isXmlWhitespace(child.nodeValue || '')) {
+               opts.ignoreWhitespace && isXmlWhitespace(child.nodeValue || '')) {
       node.removeChild(child);
     } else if (child.nodeType === 1) {
       prune(child);
@@ -84,6 +116,11 @@ function parseParent(s) {
   if (parseFailed(doc, root)) {
     throw new TypeError('E5X: XML literal is not well-formed.');
   }
+  // The wrapper is ParentString: xmlns is the default-namespace cell.
+  // An empty uri is None. A host that drops the xmlns attribute still
+  // starts the walk from that cell; a real xmlns attribute replaces it.
+  const fallback = getDefaultNamespace().uri;
+  stamp(root, fallback === '' ? null : fallback);
   prune(root);
   return root;
 }

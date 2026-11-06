@@ -18,7 +18,7 @@ const oracle = require('../../../oracle/e4x-core.js');
 const h = require('../../../oracle/test/helpers');
 const { assembleXml, assembleXmlList } = require('../src/assemble');
 const {
-  xml, xmlList, XML, XMLList, setDOMParser
+  xml, xmlList, XML, XMLList, setDOMParser, serialiseNode
 } = require('../src/index');
 
 const { _dafny, E4XInitialiser, E4XToXml, E4XSerialise, E4XSettings } = oracle;
@@ -53,6 +53,8 @@ function oracleXmlString(source) {
 describe('XML literals', () => {
   before(() => {
     setDOMParser(DOMParser);
+    XML.setDefaultNamespace('');
+    XML.setSettings();
   });
 
   it('assembles the order fixture the way AssembleXml does', () => {
@@ -64,21 +66,21 @@ describe('XML literals', () => {
     const name = 'Tea';
     const order = xml`<order id="1"><item>${name}</item></order>`;
     assert.strictEqual(order.item.toString(), 'Tea');
-    assert.strictEqual(order.toXMLString(), oracleXmlString('<order id="1"><item>Tea</item></order>'));
+    assert.strictEqual(serialiseNode(order.domNode), oracleXmlString('<order id="1"><item>Tea</item></order>'));
     assert.ok(order instanceof XML);
   });
 
   it('parses the same document from a string', () => {
     const order = new XML('<order id="1"><item>Tea</item></order>');
     assert.strictEqual(order.item.toString(), 'Tea');
-    assert.strictEqual(order.toXMLString(), '<order id="1"><item>Tea</item></order>');
+    assert.strictEqual(serialiseNode(order.domNode), '<order id="1"><item>Tea</item></order>');
   });
 
   it('quotes an attribute hole and escapes its value', () => {
     const source = '<order id={}/>';
     assert.strictEqual(assembleXml(source, ['a&b']), asmText(source, [holeStr('a&b')]));
     const order = xml`<order id=${'a&b'}/>`;
-    assert.strictEqual(order.toXMLString(), oracleXmlString(assembleXml(source, ['a&b'])));
+    assert.strictEqual(serialiseNode(order.domNode), oracleXmlString(assembleXml(source, ['a&b'])));
   });
 
   it('keeps a backslash in raw template text', () => {
@@ -88,7 +90,7 @@ describe('XML literals', () => {
 
   it('drops a comment under the default settings and returns one element', () => {
     const node = xml`<a><!--c--><b/></a>`;
-    assert.strictEqual(node.toXMLString(), oracleXmlString('<a><!--c--><b/></a>'));
+    assert.strictEqual(serialiseNode(node.domNode), oracleXmlString('<a><!--c--><b/></a>'));
   });
 
   it('rejects a hole that is not a string, XML, or XMLList', () => {
@@ -106,7 +108,7 @@ describe('XML literals', () => {
     const item = xml`<item>${'Tea'}</item>`;
     const order = xml`<order>${item}</order>`;
     assert.strictEqual(order.item.toString(), 'Tea');
-    assert.strictEqual(order.toXMLString(), '<order><item>Tea</item></order>');
+    assert.strictEqual(serialiseNode(order.domNode), '<order><item>Tea</item></order>');
   });
 
   it('builds an XMLList from <>...</>', () => {
@@ -116,7 +118,7 @@ describe('XML literals', () => {
     assert.ok(list instanceof XMLList);
     assert.strictEqual(list.length(), 2);
     assert.strictEqual(list[0].toString(), 'Tea');
-    assert.strictEqual(list.item(1).toXMLString(), '<b></b>');
+    assert.strictEqual(serialiseNode(list.item(1).domNode), '<b></b>');
   });
 
   it('treats null and undefined as the empty string', () => {
@@ -132,7 +134,9 @@ describe('XML literals', () => {
     const script = path.join(__dirname, '..', '..', '..', 'examples', 'node', 'order.mjs');
     const run = spawnSync(process.execPath, [script], { encoding: 'utf8' });
     assert.strictEqual(run.status, 0, run.stderr);
-    assert.strictEqual(run.stdout.trim(), 'Tea');
+    assert.ok(run.stdout.includes('Tea'), run.stdout);
+    assert.ok(run.stdout.includes('urn:order'), run.stdout);
+    assert.ok(run.stdout.includes('\n  <item>Tea</item>\n'), run.stdout);
   });
 
   it('runs the browser page script against the bundled runtime', () => {
@@ -156,9 +160,14 @@ describe('XML literals', () => {
       const inline = html.split('<script>')[1].split('</script>')[0];
       vm.runInThisContext(inline);
       assert.strictEqual(document.getElementById('out').textContent, 'Tea');
+      const printed = document.getElementById('doc').textContent;
+      assert.ok(printed.includes('urn:order'), printed);
+      assert.ok(printed.includes('Tea'), printed);
     } finally {
       globalThis.DOMParser = previousParser;
       globalThis.document = previousDocument;
+      XML.setDefaultNamespace('');
+      XML.setSettings();
     }
   });
 });
