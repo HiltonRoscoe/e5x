@@ -10,10 +10,13 @@
   <script>
     const name = 'Tea';
     const order = E5X.xml`<order id="1"><item>${name}</item></order>`;
-    const text = order.item.toString();
+    const text = order.descendants(new E5X.QName(null, 'item')).toString();
+    const filtered = order.children().filter({ localName: 'item' }).toString();
     const out = document.getElementById('out');
     out.textContent = text;
-    if (text !== 'Tea') throw new Error('expected Tea, got ' + text);
+    if (text !== 'Tea' || filtered !== 'Tea') {
+      throw new Error('expected Tea, got ' + text + ' / ' + filtered);
+    }
   </script>
 </body>
 </html>

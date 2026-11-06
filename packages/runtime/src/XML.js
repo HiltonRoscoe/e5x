@@ -143,6 +143,8 @@ const XML_MEMBERS = new Set([
   'elements', 'text', 'comments', 'processingInstructions', 'hasComplexContent',
   'hasSimpleContent', 'valueOf', 'toXMLString', 'toString', '_get', '_hasProperty',
   'addNamespace', 'inScopeNamespaces', 'removeChildAt', 'insertChildAt', 'replaceChildAt',
+  'descendants', 'attribute', 'child', 'childIndex', 'parent', 'contains', 'copy',
+  'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
   'constructor'
 ]);
 
@@ -602,6 +604,167 @@ class XML {
       default:
         throw new TypeError(`E5X: cannot call hasSimpleContent() on nodeType ${this[DOM_NODE].nodeType}`);
     }
+  }
+
+  /**
+   * Descendants of this XML value. An omitted name or "*" walks every descendant.
+   * "@name" selects attributes whose namespace is empty. A QName selects elements
+   * by that name. A canonical integer throws. Any other string is left unqueried.
+   *
+   * @ecma357 §13.4.4.12 XML.prototype.descendants ([name])
+   * @proof dafny/Accessors.dfy#DescendantsByIdent
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string|import('./QName').QName} [name]
+   * @returns {import('./XMLList').XMLList}
+   */
+  descendants(name) {
+    return require('./navigate').descendantsOf(this, name);
+  }
+
+  /**
+   * Direct attributes whose uri is "" and whose local name is `attributeName`.
+   * "*" selects every attribute with that empty uri. A parsed attribute in no
+   * namespace has a null uri, so attributes() and "@name" return it.
+   *
+   * @ecma357 §13.4.4.4 XML.prototype.attribute (attributeName)
+   * @proof dafny/Prototype.dfy#attribute
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} attributeName
+   * @returns {import('./XMLList').XMLList}
+   */
+  attribute(attributeName) {
+    return require('./navigate').attributeByName(this, attributeName);
+  }
+
+  /**
+   * The child at a canonical index ("0", "1", …). The result is a list of
+   * length 0 or 1. Other spellings of `propertyName` throw.
+   *
+   * @ecma357 §13.4.4.6 XML.prototype.child (propertyName)
+   * @proof dafny/Internal.dfy#ChildIndex
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {import('./XMLList').XMLList}
+   */
+  child(propertyName) {
+    return require('./navigate').childByIndex(this, propertyName);
+  }
+
+  /**
+   * Position of this node among its parent's children, or -1 when this node
+   * is a root or an attribute.
+   *
+   * @ecma357 §13.4.4.7 XML.prototype.childIndex()
+   * @proof dafny/Heap.dfy#ChildIndex
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {number}
+   */
+  childIndex() {
+    return require('./navigate').childIndexOf(this);
+  }
+
+  /**
+   * The parent element, or null when this node has no parent. An attribute's
+   * parent is its owner element.
+   *
+   * @ecma357 §13.4.4.27 XML.prototype.parent()
+   * @proof dafny/Heap.dfy#ParentOf
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {XML|null}
+   */
+  parent() {
+    return require('./navigate').parentOfXml(this);
+  }
+
+  /**
+   * Equality with an XML value, a one-item XMLList, or a string when this
+   * node has simple content.
+   *
+   * @ecma357 §13.4.4.10 XML.prototype.contains (value)
+   * @proof dafny/Internal.dfy#Contains
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string|XML|import('./XMLList').XMLList} value
+   * @returns {boolean}
+   */
+  contains(value) {
+    return require('./navigate').containsValue(this, value);
+  }
+
+  /**
+   * A deep copy whose parent is null. Namespace bindings stored on elements
+   * are copied with the tree.
+   *
+   * @ecma357 §13.4.4.11 XML.prototype.copy()
+   * @proof dafny/Internal.dfy#Copy
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {XML}
+   */
+  copy() {
+    return require('./navigate').copyXml(this);
+  }
+
+  /**
+   * True when [[HasProperty]](P) holds. An XML value has no expando properties.
+   *
+   * @ecma357 §13.4.4.14 XML.prototype.hasOwnProperty (P)
+   * @proof dafny/Internal.dfy#HasOwnPropertyInstance
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {boolean}
+   */
+  hasOwnProperty(propertyName) {
+    return require('./navigate').hasOwnXml(this, propertyName);
+  }
+
+  /**
+   * True only for the property name "0".
+   *
+   * @ecma357 §13.4.4.30 XML.prototype.propertyIsEnumerable (P)
+   * @proof dafny/Internal.dfy#PropertyIsEnumerable
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {boolean}
+   */
+  propertyIsEnumerable(propertyName) {
+    return require('./navigate').enumerableXml(propertyName);
+  }
+
+  /**
+   * Keep this XML value when the closed test holds. The value is filtered as
+   * a one-item list. A general callback is rejected.
+   *
+   * @ecma357 §11.2.4 XML filtering predicate operator
+   * @proof dafny/Accessors.dfy#FilterAccessor
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {{ true?: true, false?: true, kind?: string, localName?: string }} test
+   * @returns {import('./XMLList').XMLList}
+   */
+  filter(test) {
+    return require('./navigate').filterXml(this, test);
+  }
+
+  /**
+   * The for-in names of this XML value. The value is a one-item list, so the
+   * only name is "0". Child names come from children().
+   *
+   * @ecma357 §12.2 The for-in Statement
+   * @proof dafny/Statements.dfy#ForIn
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {string[]}
+   */
+  propertyNames() {
+    return require('./navigate').propertyNamesXml();
   }
 
   // ===========================================================================

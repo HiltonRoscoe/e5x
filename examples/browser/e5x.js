@@ -474,6 +474,8 @@ const XML_MEMBERS = new Set([
   'elements', 'text', 'comments', 'processingInstructions', 'hasComplexContent',
   'hasSimpleContent', 'valueOf', 'toXMLString', 'toString', '_get', '_hasProperty',
   'addNamespace', 'inScopeNamespaces', 'removeChildAt', 'insertChildAt', 'replaceChildAt',
+  'descendants', 'attribute', 'child', 'childIndex', 'parent', 'contains', 'copy',
+  'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
   'constructor'
 ]);
 
@@ -935,6 +937,167 @@ class XML {
     }
   }
 
+  /**
+   * Descendants of this XML value. An omitted name or "*" walks every descendant.
+   * "@name" selects attributes whose namespace is empty. A QName selects elements
+   * by that name. A canonical integer throws. Any other string is left unqueried.
+   *
+   * @ecma357 §13.4.4.12 XML.prototype.descendants ([name])
+   * @proof dafny/Accessors.dfy#DescendantsByIdent
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string|import('./QName').QName} [name]
+   * @returns {import('./XMLList').XMLList}
+   */
+  descendants(name) {
+    return require('./navigate').descendantsOf(this, name);
+  }
+
+  /**
+   * Direct attributes whose uri is "" and whose local name is `attributeName`.
+   * "*" selects every attribute with that empty uri. A parsed attribute in no
+   * namespace has a null uri, so attributes() and "@name" return it.
+   *
+   * @ecma357 §13.4.4.4 XML.prototype.attribute (attributeName)
+   * @proof dafny/Prototype.dfy#attribute
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} attributeName
+   * @returns {import('./XMLList').XMLList}
+   */
+  attribute(attributeName) {
+    return require('./navigate').attributeByName(this, attributeName);
+  }
+
+  /**
+   * The child at a canonical index ("0", "1", …). The result is a list of
+   * length 0 or 1. Other spellings of `propertyName` throw.
+   *
+   * @ecma357 §13.4.4.6 XML.prototype.child (propertyName)
+   * @proof dafny/Internal.dfy#ChildIndex
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {import('./XMLList').XMLList}
+   */
+  child(propertyName) {
+    return require('./navigate').childByIndex(this, propertyName);
+  }
+
+  /**
+   * Position of this node among its parent's children, or -1 when this node
+   * is a root or an attribute.
+   *
+   * @ecma357 §13.4.4.7 XML.prototype.childIndex()
+   * @proof dafny/Heap.dfy#ChildIndex
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {number}
+   */
+  childIndex() {
+    return require('./navigate').childIndexOf(this);
+  }
+
+  /**
+   * The parent element, or null when this node has no parent. An attribute's
+   * parent is its owner element.
+   *
+   * @ecma357 §13.4.4.27 XML.prototype.parent()
+   * @proof dafny/Heap.dfy#ParentOf
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {XML|null}
+   */
+  parent() {
+    return require('./navigate').parentOfXml(this);
+  }
+
+  /**
+   * Equality with an XML value, a one-item XMLList, or a string when this
+   * node has simple content.
+   *
+   * @ecma357 §13.4.4.10 XML.prototype.contains (value)
+   * @proof dafny/Internal.dfy#Contains
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string|XML|import('./XMLList').XMLList} value
+   * @returns {boolean}
+   */
+  contains(value) {
+    return require('./navigate').containsValue(this, value);
+  }
+
+  /**
+   * A deep copy whose parent is null. Namespace bindings stored on elements
+   * are copied with the tree.
+   *
+   * @ecma357 §13.4.4.11 XML.prototype.copy()
+   * @proof dafny/Internal.dfy#Copy
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {XML}
+   */
+  copy() {
+    return require('./navigate').copyXml(this);
+  }
+
+  /**
+   * True when [[HasProperty]](P) holds. An XML value has no expando properties.
+   *
+   * @ecma357 §13.4.4.14 XML.prototype.hasOwnProperty (P)
+   * @proof dafny/Internal.dfy#HasOwnPropertyInstance
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {boolean}
+   */
+  hasOwnProperty(propertyName) {
+    return require('./navigate').hasOwnXml(this, propertyName);
+  }
+
+  /**
+   * True only for the property name "0".
+   *
+   * @ecma357 §13.4.4.30 XML.prototype.propertyIsEnumerable (P)
+   * @proof dafny/Internal.dfy#PropertyIsEnumerable
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {boolean}
+   */
+  propertyIsEnumerable(propertyName) {
+    return require('./navigate').enumerableXml(propertyName);
+  }
+
+  /**
+   * Keep this XML value when the closed test holds. The value is filtered as
+   * a one-item list. A general callback is rejected.
+   *
+   * @ecma357 §11.2.4 XML filtering predicate operator
+   * @proof dafny/Accessors.dfy#FilterAccessor
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {{ true?: true, false?: true, kind?: string, localName?: string }} test
+   * @returns {import('./XMLList').XMLList}
+   */
+  filter(test) {
+    return require('./navigate').filterXml(this, test);
+  }
+
+  /**
+   * The for-in names of this XML value. The value is a one-item list, so the
+   * only name is "0". Child names come from children().
+   *
+   * @ecma357 §12.2 The for-in Statement
+   * @proof dafny/Statements.dfy#ForIn
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {string[]}
+   */
+  propertyNames() {
+    return require('./navigate').propertyNamesXml();
+  }
+
   // ===========================================================================
   // §9.1.1.1 — [[Get]](P)  (read-only path)
   // ===========================================================================
@@ -1354,6 +1517,8 @@ const LIST_ITEMS = Symbol('e5x.listItems');
 const XMLLIST_MEMBERS = new Set([
   'length', 'item', 'children', 'attributes', 'elements', 'text', 'comments',
   'processingInstructions', 'hasComplexContent', 'hasSimpleContent',
+  'descendants', 'attribute', 'child', 'parent', 'contains', 'copy',
+  'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
   '_get', '_hasProperty', 'toString', 'valueOf', 'toArray', 'constructor'
 ]);
 
@@ -1622,6 +1787,145 @@ class XMLList {
     if (items.length === 0) return true;
     if (items.length === 1) return items[0].hasSimpleContent();
     return !items.some(item => item.nodeKind() === 'element');
+  }
+
+  /**
+   * Descendants of the element items. The items themselves are not appended.
+   * Name resolution matches XML.prototype.descendants.
+   *
+   * @ecma357 §13.5.4.10 XMLList.prototype.descendants ([name])
+   * @proof dafny/Internal.dfy#ListDescendants
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string|import('./QName').QName} [name]
+   * @returns {XMLList}
+   */
+  descendants(name) {
+    return require('./navigate').descendantsList(this, name);
+  }
+
+  /**
+   * Attributes of each item, looked up by ToAttributeName.
+   *
+   * @ecma357 §13.5.4.2 XMLList.prototype.attribute (attributeName)
+   * @proof dafny/Internal.dfy#ListAttribute
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} attributeName
+   * @returns {XMLList}
+   */
+  attribute(attributeName) {
+    return require('./navigate').attributeList(this, attributeName);
+  }
+
+  /**
+   * child() of each item, appending only the non-empty results.
+   *
+   * @ecma357 §13.5.4.4 XMLList.prototype.child (propertyName)
+   * @proof dafny/Internal.dfy#ChildIndexList
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {XMLList}
+   */
+  child(propertyName) {
+    return require('./navigate').childList(this, propertyName);
+  }
+
+  /**
+   * The shared parent, null when every item has a null parent, or undefined
+   * when the list is empty or the parents disagree.
+   *
+   * @ecma357 §13.5.4.17 XMLList.prototype.parent()
+   * @proof dafny/Heap.dfy#ListParent
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {import('./XML').XML|null|undefined}
+   */
+  parent() {
+    return require('./navigate').parentOfList(this);
+  }
+
+  /**
+   * True when some item contains `value`.
+   *
+   * @ecma357 §13.5.4.8 XMLList.prototype.contains (value)
+   * @proof dafny/Internal.dfy#ListContains
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string|import('./XML').XML|XMLList} value
+   * @returns {boolean}
+   */
+  contains(value) {
+    return require('./navigate').containsList(this, value);
+  }
+
+  /**
+   * A deep copy of each item. Target properties are not stored.
+   *
+   * @ecma357 §13.5.4.9 XMLList.prototype.copy()
+   * @proof dafny/Internal.dfy#CopyList
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {XMLList}
+   */
+  copy() {
+    return require('./navigate').copyXmlList(this);
+  }
+
+  /**
+   * True when [[HasProperty]](P) holds.
+   *
+   * @ecma357 §13.5.4.12 XMLList.prototype.hasOwnProperty (P)
+   * @proof dafny/Internal.dfy#HasOwnPropertyList
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {boolean}
+   */
+  hasOwnProperty(propertyName) {
+    return require('./navigate').hasOwnList(this, propertyName);
+  }
+
+  /**
+   * True when `propertyName` is a canonical index inside this list.
+   *
+   * @ecma357 §13.5.4.19 XMLList.prototype.propertyIsEnumerable (P)
+   * @proof dafny/Internal.dfy#PropertyIsEnumerableList
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {boolean}
+   */
+  propertyIsEnumerable(propertyName) {
+    return require('./navigate').enumerableList(this, propertyName);
+  }
+
+  /**
+   * The items for which the closed test holds, in order.
+   *
+   * @ecma357 §11.2.4 XML filtering predicate operator
+   * @proof dafny/Accessors.dfy#FilterAccessor
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {{ true?: true, false?: true, kind?: string, localName?: string }} test
+   * @returns {XMLList}
+   */
+  filter(test) {
+    return require('./navigate').filterList(this, test);
+  }
+
+  /**
+   * The for-in names "0" .. length-1. An empty list has no names.
+   *
+   * @ecma357 §12.2 The for-in Statement
+   * @proof dafny/Statements.dfy#ForIn
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {string[]}
+   */
+  propertyNames() {
+    return require('./navigate').propertyNamesList(this);
   }
 
   // ===========================================================================
@@ -2124,8 +2428,8 @@ factories["construct.js"] = function (require, module, exports) {
  * toXMLString. There is no parser and no namespace URI on constructed names
  * (uri = None), matching ParsePropertyKey.
  *
- * A child that already has a parent is rejected. [[DeepCopy]] is not proved,
- * so construction does not move or clone a live node.
+ * A child that already has a parent is embedded by [[DeepCopy]]. A parentless
+ * child is inserted as that node.
  *
  * @proof dafny/Construct.dfy#CreateElement
  * @proof-status proven
@@ -2183,9 +2487,9 @@ function appendConstructed(parent, child, doc) {
       throw new TypeError('E5X: attribute nodes cannot be element children (CreateElement).');
     }
     if (node.parentNode !== null) {
-      throw new TypeError(
-        'E5X: createElement does not move a node that already has a parent. [[DeepCopy]] is not proved.'
-      );
+      const copied = child.copy().domNode;
+      parent.appendChild(copied.ownerDocument === doc ? copied : doc.importNode(copied, true));
+      return;
     }
     parent.appendChild(node);
     return;
@@ -2423,6 +2727,584 @@ module.exports = {
   DOM_NODE_KIND, VALID_NODE_KINDS,
   createElement, createList, setOwnerDocument,
   xml, xmlList, setDOMParser
+};
+
+};
+factories["navigate.js"] = function (require, module, exports) {
+'use strict';
+
+// Navigation that refines the proved read surface.
+// A residue descendant name is not turned into a child query.
+// child() accepts a canonical digit string only.
+
+const { QName } = require('./QName');
+
+const FILTER_MSG =
+  'E5X: filter accepts { true: true }, { false: true }, { kind }, or { localName }. ' +
+  'Other tests use for...of or toArray().';
+
+const NODE_KINDS = new Set([
+  'element', 'attribute', 'text', 'comment', 'processing-instruction'
+]);
+
+function isCanonicalDigits(s) {
+  return typeof s === 'string' && /^(0|[1-9]\d*)$/.test(s);
+}
+
+function canonicalInRange(s, length) {
+  if (!isCanonicalDigits(s)) return false;
+  const bound = String(length);
+  if (s.length !== bound.length) return s.length < bound.length;
+  return s < bound;
+}
+
+function requireStringKey(p) {
+  if (typeof p !== 'string' || p === '') {
+    throw new TypeError('E5X: the property name is already a string.');
+  }
+  return p;
+}
+
+function storedUri(node) {
+  const actual = node.namespaceURI;
+  if (actual == null) return null;
+  return actual;
+}
+
+function uriMatches(node, uri) {
+  if (uri === null) return true;
+  return storedUri(node) === uri;
+}
+
+function attrMatches(attr, localName, uri) {
+  if (localName !== '*' && attr.localName !== localName) return false;
+  return uriMatches(attr, uri);
+}
+
+function childMatches(node, localName, uri) {
+  if (localName === '*') {
+    if (uri === null) return true;
+    return node.nodeType === 1 && uriMatches(node, uri);
+  }
+  if (node.nodeType !== 1 || node.localName !== localName) return false;
+  return uriMatches(node, uri);
+}
+
+function descendantKey(name) {
+  if (name === undefined) return { kind: 'child', localName: '*', uri: null };
+  if (name instanceof QName) {
+    return { kind: 'child', localName: name.localName, uri: name.uri };
+  }
+  if (typeof name !== 'string') {
+    throw new TypeError('E5X: descendants expects no name, "*", "@name", or a QName.');
+  }
+  if (isCanonicalDigits(name)) {
+    throw new TypeError('E5X: descendants rejects a canonical integer name.');
+  }
+  if (name.startsWith('@')) {
+    return { kind: 'attr', localName: name.slice(1), uri: '' };
+  }
+  if (name === '*') return { kind: 'child', localName: '*', uri: null };
+  throw new TypeError(
+    'E5X: descendants does not query a residue string. Pass "*", "@name", or a QName.'
+  );
+}
+
+function collectDescendants(xml, key, out) {
+  const { XML } = require('./XML');
+  const node = xml.domNode;
+  if (key.kind === 'attr' && node.nodeType === 1) {
+    for (const attr of Array.from(node.attributes)) {
+      if (attrMatches(attr, key.localName, key.uri)) out.push(new XML(attr));
+    }
+  }
+  if (node.nodeType !== 1) return;
+  for (const child of Array.from(node.childNodes)) {
+    const wrapped = new XML(child);
+    if (key.kind === 'child' && childMatches(child, key.localName, key.uri)) {
+      out.push(wrapped);
+    }
+    collectDescendants(wrapped, key, out);
+  }
+}
+
+/**
+ * @ecma357 §11.2.3 XML descendant accessor, §13.4.4.12 descendants ([name])
+ * @proof dafny/Accessors.dfy#DescendantsByIdent
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XML').XML} xml
+ * @param {string|QName|undefined} name
+ * @returns {import('./XMLList').XMLList}
+ */
+function descendantsOf(xml, name) {
+  const { XMLList } = require('./XMLList');
+  const out = [];
+  collectDescendants(xml, descendantKey(name), out);
+  return new XMLList(out);
+}
+
+/**
+ * @ecma357 §13.5.4.10 XMLList.prototype.descendants ([name])
+ * @proof dafny/Internal.dfy#ListDescendants
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @param {string|QName|undefined} name
+ * @returns {import('./XMLList').XMLList}
+ */
+function descendantsList(list, name) {
+  const { XMLList } = require('./XMLList');
+  const key = descendantKey(name);
+  const out = [];
+  for (const item of list.toArray()) {
+    if (item.nodeKind() !== 'element') continue;
+    collectDescendants(item, key, out);
+  }
+  return new XMLList(out);
+}
+
+function attributesNamed(xml, attributeName) {
+  const { XML } = require('./XML');
+  const { XMLList: List } = require('./XMLList');
+  const node = xml.domNode;
+  if (node.nodeType !== 1) return new List([]);
+  const out = [];
+  for (const attr of Array.from(node.attributes)) {
+    if (attrMatches(attr, attributeName, '')) out.push(new XML(attr));
+  }
+  return new List(out);
+}
+
+/**
+ * @ecma357 §13.4.4.4 XML.prototype.attribute (attributeName)
+ * @proof dafny/Prototype.dfy#attribute
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XML').XML} xml
+ * @param {string} attributeName
+ * @returns {import('./XMLList').XMLList}
+ */
+function attributeByName(xml, attributeName) {
+  if (typeof attributeName !== 'string') {
+    throw new TypeError('E5X: attribute expects a string attribute name.');
+  }
+  return attributesNamed(xml, attributeName);
+}
+
+/**
+ * @ecma357 §13.5.4.2 XMLList.prototype.attribute (attributeName)
+ * @proof dafny/Internal.dfy#ListAttribute
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @param {string} attributeName
+ * @returns {import('./XMLList').XMLList}
+ */
+function attributeList(list, attributeName) {
+  if (typeof attributeName !== 'string') {
+    throw new TypeError('E5X: attribute expects a string attribute name.');
+  }
+  const { XMLList } = require('./XMLList');
+  const out = [];
+  for (const item of list.toArray()) out.push(...attributesNamed(item, attributeName).toArray());
+  return new XMLList(out);
+}
+
+/**
+ * @ecma357 §13.4.4.6 XML.prototype.child (propertyName)
+ * @proof dafny/Internal.dfy#ChildIndex
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XML').XML} xml
+ * @param {string} propertyName
+ * @returns {import('./XMLList').XMLList}
+ */
+function childByIndex(xml, propertyName) {
+  const { XMLList } = require('./XMLList');
+  if (!isCanonicalDigits(propertyName)) {
+    throw new TypeError(
+      'E5X: child accepts a canonical digit string ("0", "1", …). Other spellings are outside this method.'
+    );
+  }
+  const kids = xml.children();
+  if (!canonicalInRange(propertyName, kids.length())) return new XMLList([]);
+  return kids._get(propertyName);
+}
+
+/**
+ * @ecma357 §13.5.4.4 XMLList.prototype.child (propertyName)
+ * @proof dafny/Internal.dfy#ChildIndexList
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @param {string} propertyName
+ * @returns {import('./XMLList').XMLList}
+ */
+function childList(list, propertyName) {
+  const { XMLList } = require('./XMLList');
+  if (!isCanonicalDigits(propertyName)) {
+    throw new TypeError(
+      'E5X: child accepts a canonical digit string ("0", "1", …). Other spellings are outside this method.'
+    );
+  }
+  const out = [];
+  for (const item of list.toArray()) {
+    const found = childByIndex(item, propertyName);
+    if (found.length() > 0) out.push(...found.toArray());
+  }
+  return new XMLList(out);
+}
+
+/**
+ * @ecma357 §13.4.4.7 XML.prototype.childIndex()
+ * @proof dafny/Heap.dfy#ChildIndex
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XML').XML} xml
+ * @returns {number}
+ */
+function childIndexOf(xml) {
+  const node = xml.domNode;
+  if (node.nodeType === 2) return -1;
+  const parent = node.parentNode;
+  if (!parent || parent.nodeType !== 1) return -1;
+  return Array.prototype.indexOf.call(parent.childNodes, node);
+}
+
+/**
+ * @ecma357 §13.4.4.27 XML.prototype.parent()
+ * @proof dafny/Heap.dfy#ParentOf
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XML').XML} xml
+ * @returns {import('./XML').XML|null}
+ */
+function parentOfXml(xml) {
+  const { XML } = require('./XML');
+  const node = xml.domNode;
+  if (node.nodeType === 2) {
+    return node.ownerElement ? new XML(node.ownerElement) : null;
+  }
+  const parent = node.parentNode;
+  if (!parent || parent.nodeType !== 1) return null;
+  return new XML(parent);
+}
+
+/**
+ * @ecma357 §13.5.4.17 XMLList.prototype.parent()
+ * @proof dafny/Heap.dfy#ListParent
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @returns {import('./XML').XML|null|undefined}
+ */
+function parentOfList(list) {
+  const items = list.toArray();
+  if (items.length === 0) return undefined;
+  const first = parentOfXml(items[0]);
+  const firstNode = first && first.domNode;
+  for (let i = 1; i < items.length; i++) {
+    const parent = parentOfXml(items[i]);
+    const node = parent && parent.domNode;
+    if (node !== firstNode) return undefined;
+  }
+  return first;
+}
+
+function storedValue(xml) {
+  const node = xml.domNode;
+  switch (node.nodeType) {
+    case 1: return '';
+    case 2: return node.value || '';
+    case 3:
+    case 4: return node.nodeValue || '';
+    case 7:
+    case 8: return node.data || '';
+    default: return '';
+  }
+}
+
+function namesEqual(a, b) {
+  const left = a.name();
+  const right = b.name();
+  if (left === null || right === null) return left === null && right === null;
+  return left.localName === right.localName && left.uri === right.uri;
+}
+
+function sameAttribute(a, b) {
+  return namesEqual(a, b) && storedValue(a) === storedValue(b);
+}
+
+function contentEquals(a, b) {
+  if (a.nodeKind() !== b.nodeKind()) return false;
+  if (!namesEqual(a, b)) return false;
+  if (storedValue(a) !== storedValue(b)) return false;
+  const leftAttrs = a.attributes().toArray();
+  const rightAttrs = b.attributes().toArray();
+  if (leftAttrs.length !== rightAttrs.length) return false;
+  if (!leftAttrs.every(attr => rightAttrs.some(other => sameAttribute(attr, other)))) return false;
+  const leftKids = a.children().toArray();
+  const rightKids = b.children().toArray();
+  if (leftKids.length !== rightKids.length) return false;
+  for (let i = 0; i < leftKids.length; i++) {
+    if (!contentEquals(leftKids[i], rightKids[i])) return false;
+  }
+  return true;
+}
+
+function textOrAttr(xml) {
+  const kind = xml.nodeKind();
+  return kind === 'text' || kind === 'attribute';
+}
+
+function xmlEqual(a, b) {
+  if ((textOrAttr(a) && b.hasSimpleContent()) || (textOrAttr(b) && a.hasSimpleContent())) {
+    return a.toString() === b.toString();
+  }
+  return contentEquals(a, b);
+}
+
+function assertContainsArg(value) {
+  const { XML } = require('./XML');
+  const { XMLList } = require('./XMLList');
+  if (typeof value === 'string' || value instanceof XML || value instanceof XMLList) return;
+  throw new TypeError('E5X: contains compares an XML value, an XMLList, or a string.');
+}
+
+/**
+ * @ecma357 §13.4.4.10 XML.prototype.contains (value)
+ * @proof dafny/Internal.dfy#Contains
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XML').XML} xml
+ * @param {string|import('./XML').XML|import('./XMLList').XMLList} value
+ * @returns {boolean}
+ */
+function containsValue(xml, value) {
+  const { XML } = require('./XML');
+  const { XMLList } = require('./XMLList');
+  assertContainsArg(value);
+  if (typeof value === 'string') return xml.hasSimpleContent() && xml.toString() === value;
+  if (value instanceof XML) return xmlEqual(xml, value);
+  const items = value instanceof XMLList ? value.toArray() : [];
+  return items.length === 1 && xmlEqual(items[0], xml);
+}
+
+/**
+ * @ecma357 §13.5.4.8 XMLList.prototype.contains (value)
+ * @proof dafny/Internal.dfy#ListContains
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @param {string|import('./XML').XML|import('./XMLList').XMLList} value
+ * @returns {boolean}
+ */
+function containsList(list, value) {
+  assertContainsArg(value);
+  for (const item of list.toArray()) {
+    if (containsValue(item, value)) return true;
+  }
+  return false;
+}
+
+function copyBindings(src, dst) {
+  const { getBindings, addBinding } = require('./nsbind');
+  if (src.nodeType !== 1) return;
+  for (const binding of getBindings(src)) addBinding(dst, binding.prefix, binding.uri);
+  const srcKids = src.childNodes;
+  const dstKids = dst.childNodes;
+  for (let i = 0; i < srcKids.length; i++) copyBindings(srcKids[i], dstKids[i]);
+}
+
+/**
+ * @ecma357 §13.4.4.11 XML.prototype.copy()
+ * @proof dafny/Internal.dfy#Copy
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XML').XML} xml
+ * @returns {import('./XML').XML}
+ */
+function copyXml(xml) {
+  const { XML } = require('./XML');
+  const clone = xml.domNode.cloneNode(true);
+  copyBindings(xml.domNode, clone);
+  return new XML(clone);
+}
+
+/**
+ * @ecma357 §13.5.4.9 XMLList.prototype.copy()
+ * @proof dafny/Internal.dfy#CopyList
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @returns {import('./XMLList').XMLList}
+ */
+function copyXmlList(list) {
+  const { XMLList } = require('./XMLList');
+  return new XMLList(list.toArray().map(item => copyXml(item)));
+}
+
+/**
+ * @ecma357 §13.4.4.14 XML.prototype.hasOwnProperty (P)
+ * @proof dafny/Internal.dfy#HasOwnPropertyInstance
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XML').XML} xml
+ * @param {string} propertyName
+ * @returns {boolean}
+ */
+function hasOwnXml(xml, propertyName) {
+  return xml._hasProperty(requireStringKey(propertyName));
+}
+
+/**
+ * @ecma357 §13.5.4.12 XMLList.prototype.hasOwnProperty (P)
+ * @proof dafny/Internal.dfy#HasOwnPropertyList
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @param {string} propertyName
+ * @returns {boolean}
+ */
+function hasOwnList(list, propertyName) {
+  return list._hasProperty(requireStringKey(propertyName));
+}
+
+/**
+ * @ecma357 §13.4.4.30 XML.prototype.propertyIsEnumerable (P)
+ * @proof dafny/Internal.dfy#PropertyIsEnumerable
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {string} propertyName
+ * @returns {boolean}
+ */
+function enumerableXml(propertyName) {
+  return requireStringKey(propertyName) === '0';
+}
+
+/**
+ * @ecma357 §13.5.4.19 XMLList.prototype.propertyIsEnumerable (P)
+ * @proof dafny/Internal.dfy#PropertyIsEnumerableList
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @param {string} propertyName
+ * @returns {boolean}
+ */
+function enumerableList(list, propertyName) {
+  requireStringKey(propertyName);
+  return canonicalInRange(propertyName, list.length());
+}
+
+function parseFilter(test) {
+  if (test === null || typeof test !== 'object' || Array.isArray(test)) {
+    throw new TypeError(FILTER_MSG);
+  }
+  const keys = Object.keys(test);
+  if (keys.length !== 1) throw new TypeError(FILTER_MSG);
+  const key = keys[0];
+  if (key === 'true' && test.true === true) return { type: 'true' };
+  if (key === 'false' && test.false === true) return { type: 'false' };
+  if (key === 'kind') {
+    if (typeof test.kind !== 'string' || !NODE_KINDS.has(test.kind)) {
+      throw new TypeError(
+        'E5X: filter kind is element, attribute, text, comment, or processing-instruction.'
+      );
+    }
+    return { type: 'kind', kind: test.kind };
+  }
+  if (key === 'localName' && typeof test.localName === 'string') {
+    return { type: 'localName', localName: test.localName };
+  }
+  throw new TypeError(FILTER_MSG);
+}
+
+function holds(test, xml) {
+  if (test.type === 'true') return true;
+  if (test.type === 'false') return false;
+  if (test.type === 'kind') return xml.nodeKind() === test.kind;
+  return xml.nodeKind() === 'element' && xml.localName() === test.localName;
+}
+
+/**
+ * @ecma357 §11.2.4 XML filtering predicate operator
+ * @proof dafny/Accessors.dfy#FilterAccessor
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XML').XML} xml
+ * @param {object} test
+ * @returns {import('./XMLList').XMLList}
+ */
+function filterXml(xml, test) {
+  const { XMLList } = require('./XMLList');
+  const parsed = parseFilter(test);
+  return new XMLList(holds(parsed, xml) ? [xml] : []);
+}
+
+/**
+ * @ecma357 §11.2.4 XML filtering predicate operator
+ * @proof dafny/Accessors.dfy#FilterAccessor
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @param {object} test
+ * @returns {import('./XMLList').XMLList}
+ */
+function filterList(list, test) {
+  const { XMLList } = require('./XMLList');
+  const parsed = parseFilter(test);
+  return new XMLList(list.toArray().filter(item => holds(parsed, item)));
+}
+
+/**
+ * @ecma357 §12.2 The for-in Statement
+ * @proof dafny/Statements.dfy#ForIn
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @returns {string[]}
+ */
+function propertyNamesXml() {
+  return ['0'];
+}
+
+/**
+ * @ecma357 §12.2 The for-in Statement
+ * @proof dafny/Statements.dfy#ForIn
+ * @proof-status proven
+ * @oracle-test packages/runtime/test/navigate.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @returns {string[]}
+ */
+function propertyNamesList(list) {
+  const names = [];
+  const count = list.length();
+  for (let i = 0; i < count; i++) names.push(String(i));
+  return names;
+}
+
+module.exports = {
+  descendantsOf,
+  descendantsList,
+  attributeByName,
+  attributeList,
+  childByIndex,
+  childList,
+  childIndexOf,
+  parentOfXml,
+  parentOfList,
+  containsValue,
+  containsList,
+  copyXml,
+  copyXmlList,
+  hasOwnXml,
+  hasOwnList,
+  enumerableXml,
+  enumerableList,
+  filterXml,
+  filterList,
+  propertyNamesXml,
+  propertyNamesList
 };
 
 };

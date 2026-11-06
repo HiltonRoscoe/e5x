@@ -8,8 +8,8 @@
  * toXMLString. There is no parser and no namespace URI on constructed names
  * (uri = None), matching ParsePropertyKey.
  *
- * A child that already has a parent is rejected. [[DeepCopy]] is not proved,
- * so construction does not move or clone a live node.
+ * A child that already has a parent is embedded by [[DeepCopy]]. A parentless
+ * child is inserted as that node.
  *
  * @proof dafny/Construct.dfy#CreateElement
  * @proof-status proven
@@ -67,9 +67,9 @@ function appendConstructed(parent, child, doc) {
       throw new TypeError('E5X: attribute nodes cannot be element children (CreateElement).');
     }
     if (node.parentNode !== null) {
-      throw new TypeError(
-        'E5X: createElement does not move a node that already has a parent. [[DeepCopy]] is not proved.'
-      );
+      const copied = child.copy().domNode;
+      parent.appendChild(copied.ownerDocument === doc ? copied : doc.importNode(copied, true));
+      return;
     }
     parent.appendChild(node);
     return;

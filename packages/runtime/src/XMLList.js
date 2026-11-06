@@ -11,6 +11,8 @@ const LIST_ITEMS = Symbol('e5x.listItems');
 const XMLLIST_MEMBERS = new Set([
   'length', 'item', 'children', 'attributes', 'elements', 'text', 'comments',
   'processingInstructions', 'hasComplexContent', 'hasSimpleContent',
+  'descendants', 'attribute', 'child', 'parent', 'contains', 'copy',
+  'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
   '_get', '_hasProperty', 'toString', 'valueOf', 'toArray', 'constructor'
 ]);
 
@@ -279,6 +281,145 @@ class XMLList {
     if (items.length === 0) return true;
     if (items.length === 1) return items[0].hasSimpleContent();
     return !items.some(item => item.nodeKind() === 'element');
+  }
+
+  /**
+   * Descendants of the element items. The items themselves are not appended.
+   * Name resolution matches XML.prototype.descendants.
+   *
+   * @ecma357 §13.5.4.10 XMLList.prototype.descendants ([name])
+   * @proof dafny/Internal.dfy#ListDescendants
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string|import('./QName').QName} [name]
+   * @returns {XMLList}
+   */
+  descendants(name) {
+    return require('./navigate').descendantsList(this, name);
+  }
+
+  /**
+   * Attributes of each item, looked up by ToAttributeName.
+   *
+   * @ecma357 §13.5.4.2 XMLList.prototype.attribute (attributeName)
+   * @proof dafny/Internal.dfy#ListAttribute
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} attributeName
+   * @returns {XMLList}
+   */
+  attribute(attributeName) {
+    return require('./navigate').attributeList(this, attributeName);
+  }
+
+  /**
+   * child() of each item, appending only the non-empty results.
+   *
+   * @ecma357 §13.5.4.4 XMLList.prototype.child (propertyName)
+   * @proof dafny/Internal.dfy#ChildIndexList
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {XMLList}
+   */
+  child(propertyName) {
+    return require('./navigate').childList(this, propertyName);
+  }
+
+  /**
+   * The shared parent, null when every item has a null parent, or undefined
+   * when the list is empty or the parents disagree.
+   *
+   * @ecma357 §13.5.4.17 XMLList.prototype.parent()
+   * @proof dafny/Heap.dfy#ListParent
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {import('./XML').XML|null|undefined}
+   */
+  parent() {
+    return require('./navigate').parentOfList(this);
+  }
+
+  /**
+   * True when some item contains `value`.
+   *
+   * @ecma357 §13.5.4.8 XMLList.prototype.contains (value)
+   * @proof dafny/Internal.dfy#ListContains
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string|import('./XML').XML|XMLList} value
+   * @returns {boolean}
+   */
+  contains(value) {
+    return require('./navigate').containsList(this, value);
+  }
+
+  /**
+   * A deep copy of each item. Target properties are not stored.
+   *
+   * @ecma357 §13.5.4.9 XMLList.prototype.copy()
+   * @proof dafny/Internal.dfy#CopyList
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {XMLList}
+   */
+  copy() {
+    return require('./navigate').copyXmlList(this);
+  }
+
+  /**
+   * True when [[HasProperty]](P) holds.
+   *
+   * @ecma357 §13.5.4.12 XMLList.prototype.hasOwnProperty (P)
+   * @proof dafny/Internal.dfy#HasOwnPropertyList
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {boolean}
+   */
+  hasOwnProperty(propertyName) {
+    return require('./navigate').hasOwnList(this, propertyName);
+  }
+
+  /**
+   * True when `propertyName` is a canonical index inside this list.
+   *
+   * @ecma357 §13.5.4.19 XMLList.prototype.propertyIsEnumerable (P)
+   * @proof dafny/Internal.dfy#PropertyIsEnumerableList
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {string} propertyName
+   * @returns {boolean}
+   */
+  propertyIsEnumerable(propertyName) {
+    return require('./navigate').enumerableList(this, propertyName);
+  }
+
+  /**
+   * The items for which the closed test holds, in order.
+   *
+   * @ecma357 §11.2.4 XML filtering predicate operator
+   * @proof dafny/Accessors.dfy#FilterAccessor
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @param {{ true?: true, false?: true, kind?: string, localName?: string }} test
+   * @returns {XMLList}
+   */
+  filter(test) {
+    return require('./navigate').filterList(this, test);
+  }
+
+  /**
+   * The for-in names "0" .. length-1. An empty list has no names.
+   *
+   * @ecma357 §12.2 The for-in Statement
+   * @proof dafny/Statements.dfy#ForIn
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/navigate.test.js
+   * @returns {string[]}
+   */
+  propertyNames() {
+    return require('./navigate').propertyNamesList(this);
   }
 
   // ===========================================================================
