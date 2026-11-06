@@ -3,7 +3,7 @@
 Working project name: **E5X** (E4X with modern DX and XQuery annex).
 Last updated: 2026-11-06
 
-The overview is the current status. Older phase notes further down describe the original roadmap and are superseded where they disagree with this table.
+The Dafny checkpoint and the Phase 4 scoreboard are the current Dafny record. The overview is the current project status. Older phase notes further down are the original roadmap and are superseded where they disagree with those two sections.
 
 ---
 
@@ -15,7 +15,7 @@ The overview is the current status. Older phase notes further down describe the 
 | Dafny — read-only E4X | Immutable tree, `[[Get]]`, `[[HasProperty]]`, prototype methods, XMLList aggregation, `ToXMLString`, `ToString`, `QNameToString`, `CreateElement` / `CreateList` | ✅ Verified with the `dafny:verify` gate |
 | Dafny — further internal methods | `[[DeepCopy]]`, `[[Descendants]]`, `[[Equals]]`, `[[DeleteByIndex]]`, `[[Append]]` item update, `[[ResolveValue]]` on XML, `[[DefaultValue]]`, `normalize` | ✅ `dafny/Internal.dfy`. See the clause table below |
 | Dafny — names, namespaces, settings | Spec escapes, settings record, Namespace and QName constructors for the cases whose callees exist, `[[GetNamespace]]`, `[[AddInScopeNamespace]]`, `removeNamespace`, `setLocalName`, `setNamespace`, §10.2 `ToXMLString`, §10.3.1 / §10.4.1 string rows, in-scope rows of §10.3–§10.6 | ✅ `dafny/Serialise.dfy`, `dafny/Settings.dfy`, `dafny/Names.dfy`, `dafny/ToXml.dfy`, `dafny/Convert.dfy`. Boolean, Number, and Object `ToString` rows stay out |
-| Dafny — Phase 2 lexical forms, expressions, and statements | §8.1–§8.3, §11.1.1–§11.1.5, §11.2.3, §11.2.4, §12.1, §12.2, §12.3 | ✅ `dafny/Phase2.dfy`. Scope chain, `with`, CallMethod, and Boolean/Number/Object `ToString` stay out |
+| Dafny — lexical forms, initialisers, identifiers, accessors, and statements | §8.1–§8.3, §11.1.1–§11.1.5, §11.2.3, §11.2.4, §12.1, §12.2, §12.3 | ✅ `dafny/Lexical.dfy`, `dafny/Initialiser.dfy`, `dafny/Identifiers.dfy`, `dafny/Accessors.dfy`, `dafny/Statements.dfy`. Scope chain, `with`, CallMethod, and Boolean/Number/Object `ToString` stay out |
 | Dafny — Phase 3 parent and mutation | Id store, `[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]`, list `[[ResolveValue]]`, and the parent walks | ✅ `dafny/Heap.dfy`, `dafny/HeapOps.dfy`, `dafny/HeapMut.dfy`. Boolean, Number, and Object values stay out. `[[Prefix]]` stays off `XMLNode` |
 | Dafny — XDM reference model | Types, `WellFormed`, accessors, `DepthBound` | ✅ Proved, including `DepthBound` |
 | Dafny — E4X mutations | `AddNamespaceBinding` and `DeleteChild` proved. `InsertChild` / `ReplaceChild` prove `WellFormed_NoDepth`. `Acyclic(store')` is still `assume {:axiom}` | ✅ Gate passes. Two axioms remain |
@@ -23,6 +23,19 @@ The overview is the current status. Older phase notes further down describe the 
 | Runtime | DOM refinement of the proved surface in `packages/runtime` | ✅ Read path, serialisation, namespace bindings, child-list mutations, constructors, read-only property trap |
 | Query backend (FontoXPath) | XPath 3.1 / XQuery 3.1 integration | 🔲 Not started. No Dafny proof |
 | E5X query syntax | `query from … where … return` / `xquery` tagged template | 🔲 Not started. No Dafny proof |
+
+---
+
+## Dafny checkpoint
+
+Recorded 2026-11-06, after `Phase2.dfy` was split into the five modules below. The in-scope ECMA-357 model is closed. Runtime work in `packages/runtime` refines this surface. It leaves the outside residue unmodeled.
+
+- **Ratio.** 138 units from §8 through §14, 133 covered. In-scope ratio 133/133. In-scope residue is empty. Clauses 1–7 are covered and are not rows. A unit is one numbered clause in that range with its own Syntax or Semantics.
+- **Outside residue units.** §11.1, §11.2.2, §11.2.2.1, §12.1.1, §13.4.4.35. The scoreboard quotes each one. Leftover steps inside covered units are in the scoreboard’s outside-residue table. Scope chain, `with`, `CallMethod`, `[[Prefix]]`, `ToString` and `ToPrimitive` of Boolean, Number, and ordinary Object, and non-integer `prettyIndent` stay in that table. Callers pass `defaultNamespace: string`.
+- **Axioms.** `E4xMutations.dfy` keeps `assume {:axiom} Acyclic(store')` on `InsertChildWellFormed` and `ReplaceChildWellFormed`. `HeapOps.dfy` has none. `DepthBound` in `Xdm.dfy` is proved.
+- **Gate.** `npm run build:dafny`: 696 verified, 0 errors, no warnings; the prototype build verified 565; the mutations build verified 29; smoke tests passed. `npm run oracle:conformance`: 518 passing. `npm run traceability:check`: 62 annotated declarations. `oracle/e4x-core.js` and `oracle/node-model.js` are gitignored and are rebuilt by `build:dafny`.
+- **Layout.** `Lexical.dfy` (`E4XLexical`, §8–§8.3), `Initialiser.dfy` (`E4XInitialiser`, §11.1.4–§11.1.5), `Identifiers.dfy` (`E4XIdentifiers`, §11.1.1–§11.1.3), `Accessors.dfy` (`E4XAccessors`, §11.2.3–§11.2.4), `Statements.dfy` (`E4XStatements`, §12.1–§12.3). `Initialiser` imports `Lexical`. `NatToDigits` is in `Statements`. `scripts/dafny-utils.mjs` lists them in that order, after `Convert.dfy`.
+- **Runtime refinement.** A runtime function may implement a scoreboard row marked covered. `InsertChild` and `ReplaceChild` stay `axiomatized` and name the `Acyclic` gap. `Statements.dfy` `ForEach` verifies the ECMA-357 §12.3 enumeration. `TRACEABILITY.md` still uses the E5X `for-each-in` statement as its `out-of-scope` example. Annex A, FontoXPath, and the E5X query syntax stay outside ECMA-357.
 
 ---
 
@@ -74,13 +87,13 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §13.5.4.2 `attribute`, §13.5.4.12 `hasOwnProperty`, §13.5.4.19 `propertyIsEnumerable` | `ToAttributeName` then list `[[Get]]`. `hasOwnProperty` is `[[HasProperty]]`. A numeric key is enumerable when its index is in range | `Internal.dfy`. The attribute argument is already a string. Step 2 of `hasOwnProperty` finds no expando property. |
 | §13.4.4.6 `child`, §13.5.4.4 `child` | A canonical digit string indexes `[[Get]](x, "*")` | `Internal.dfy` `ChildIndex` and `ChildIndexList`. `NumericKey` on the XML value is not this step. An empty indexed get is the empty list from step 1.c. Other spellings of `propertyName` stay out. |
 | §13.5.4.16 `normalize` | Merge adjacent text in the list, drop empty text, and normalize element items | `Internal.dfy` `NormalizeList`. The spec mutates the list. The result is a new list. |
-| §8.1 context keywords, §8.2 punctuators | `each`, `xml`, and `namespace` remain identifiers. `..`, `@`, and `::` use longest match | `Phase2.dfy`. The ECMA-262 IdentifierName, ReservedWord, and punctuator tables are not rebuilt |
-| §8.3 XML initialiser input elements | Tag and content goal symbols, markup, text, holes, and `XMLName` | `Phase2.dfy`. `XMLName` is the Fifth Edition `Name` in `XmlNames.dfy`. A backslash is not an escape. Brace matching does not treat quotes as string delimiters. `ParsePI` rejects an `xml` target |
-| §11.1.1 attribute identifier, §11.1.2 qualified identifier, §11.1.3 wildcard | `@` names, `ns::local`, and `anyname` | `Phase2.dfy`. `@*` is `ToAttributeName("*")`. A qualified QName keeps its uri. `anyname` as a namespace is null. A raw string namespace and a null-uri QName namespace stay residue |
-| §11.1.4 XML initialiser, §11.1.5 XMLList initialiser | Concatenate, then `ToXMLFromString` or `ToXMLListFromString` | `Phase2.dfy`. The default namespace is the context string. Content holes use the subset `ToXMLString`. An attribute-value hole is wrapped in double quotes. The end tag is `XMLTagName`. `{name}={value}` is not a production |
-| §11.2.3 descendant accessor, §11.2.4 filter | `[[Descendants]]` after `ToXMLName`, and `[[Append]]` of matches | `Phase2.dfy`. A residue string does not become a `ChildQuery`. `@*` is `AttrQuery("*", Some(""))`. The filter predicate is a closed set of tests. `with` is not modeled |
-| §12.1 `default xml namespace` | `new Namespace("", s)` on the context record | `Phase2.dfy` `DefaultXmlNamespace`. An empty prefix is `NamespaceTwo(Some(""), s)`. The scope chain is not walked |
-| §12.2 `for-in`, §12.3 `for-each-in` | Numeric names or values of an XML or XMLList | `Phase2.dfy`. XML becomes a one-item list, so the name is `"0"` and the value is the node. Children are not enumerated. Completion records stay out |
+| §8.1 context keywords, §8.2 punctuators | `each`, `xml`, and `namespace` remain identifiers. `..`, `@`, and `::` use longest match | `Lexical.dfy`. The ECMA-262 IdentifierName, ReservedWord, and punctuator tables are not rebuilt |
+| §8.3 XML initialiser input elements | Tag and content goal symbols, markup, text, holes, and `XMLName` | `Lexical.dfy`. `XMLName` is the Fifth Edition `Name` in `XmlNames.dfy`. A backslash is not an escape. Brace matching does not treat quotes as string delimiters. `ParsePI` rejects an `xml` target |
+| §11.1.1 attribute identifier, §11.1.2 qualified identifier, §11.1.3 wildcard | `@` names, `ns::local`, and `anyname` | `Identifiers.dfy`. `@*` is `ToAttributeName("*")`. A qualified QName keeps its uri. `anyname` as a namespace is null. A raw string namespace and a null-uri QName namespace stay residue |
+| §11.1.4 XML initialiser, §11.1.5 XMLList initialiser | Concatenate, then `ToXMLFromString` or `ToXMLListFromString` | `Initialiser.dfy`. The default namespace is the context string. Content holes use the subset `ToXMLString`. An attribute-value hole is wrapped in double quotes. The end tag is `XMLTagName`. `{name}={value}` is not a production |
+| §11.2.3 descendant accessor, §11.2.4 filter | `[[Descendants]]` after `ToXMLName`, and `[[Append]]` of matches | `Accessors.dfy`. A residue string does not become a `ChildQuery`. `@*` is `AttrQuery("*", Some(""))`. The filter predicate is a closed set of tests. `with` is not modeled |
+| §12.1 `default xml namespace` | `new Namespace("", s)` on the context record | `Statements.dfy` `DefaultXmlNamespace`. An empty prefix is `NamespaceTwo(Some(""), s)`. The scope chain is not walked |
+| §12.2 `for-in`, §12.3 `for-each-in` | Numeric names or values of an XML or XMLList | `Statements.dfy`. XML becomes a one-item list, so the name is `"0"` and the value is the node. Children are not enumerated. Completion records stay out |
 | §13.4.4.7 `childIndex`, §13.4.4.27 `parent`, §13.5.4.17 `parent` | Index in the parent, or the common parent | `Heap.dfy` `ChildIndex`, `ParentOf`, `ListParent`. An empty list and a disagreement are `ParentMissing`. Agreement on a null parent is `ParentIsNull`. |
 | §13.4.4.17 `inScopeNamespaces`, §13.4.4.23 `namespace`, §13.4.4.24 `namespaceDeclarations` | The parent loop follows parent ids | `Heap.dfy` `InScopeNamespacesOf`, `NamespaceOfOmitted`, `NamespaceOfPrefix`, `NamespaceDeclarationsOf`. `Names.dfy` remains the parent-null case. |
 | §13.4.4.3 `appendChild`, §13.4.4.29 `prependChild`, §13.4.4.18 `insertChildAfter`, §13.4.4.19 `insertChildBefore`, §13.4.4.32 `replace`, §13.4.4.33 `setChildren` | Methods that call `[[Insert]]`, `[[Replace]]`, or `[[Put]]` | `HeapMut.dfy`. `replace` of a raw string other than `"*"` or a canonical index stays residue. No match returns `x`. |
@@ -101,10 +114,10 @@ A unit is `covered` when its ECMA-357 steps are verified Dafny and each outside 
 
 | Clause | Status | Reading |
 |---|---|---|
-| §8 Lexical Conventions | covered | `Phase2.dfy`. The E4X goal symbols are `InputElementRegExp :: XMLMarkup`, `InputElementXMLTag`, and `InputElementXMLContent`. |
-| §8.1 Context Keywords | covered | `Phase2.dfy`. `each`, `xml`, and `namespace` are context keywords and identifiers. |
-| §8.2 Punctuators | covered | `Phase2.dfy`. `..`, `@`, and `::` use longest match. |
-| §8.3 XML Initialiser Input Elements | covered | `Phase2.dfy` and `XmlNames.dfy`. `XMLName` is the Fifth Edition `Name`. A backslash is not an escape. `ParsePI` rejects an `xml` target. |
+| §8 Lexical Conventions | covered | `Lexical.dfy`. The E4X goal symbols are `InputElementRegExp :: XMLMarkup`, `InputElementXMLTag`, and `InputElementXMLContent`. |
+| §8.1 Context Keywords | covered | `Lexical.dfy`. `each`, `xml`, and `namespace` are context keywords and identifiers. |
+| §8.2 Punctuators | covered | `Lexical.dfy`. `..`, `@`, and `::` use longest match. |
+| §8.3 XML Initialiser Input Elements | covered | `Lexical.dfy` and `XmlNames.dfy`. `XMLName` is the Fifth Edition `Name`. A backslash is not an escape. `ParsePI` rejects an `xml` target. |
 | §9.1.1.1 [[Get]] (P) | covered | `Core.dfy` `Get` and `Heap.dfy` `HeapGet`. |
 | §9.1.1.2 [[Put]] (P, V) | covered | `HeapMut.dfy` `XmlPut`. A string becomes text or an attribute value. `defaultNs` is the uri already resolved for step 12.b.i. |
 | §9.1.1.3 [[Delete]] (P) | covered | `HeapMut.dfy` `XmlDelete`. |
@@ -141,16 +154,16 @@ A unit is `covered` when its ECMA-357 steps are verified Dafny and each outside 
 | §10.5.1 ToAttributeName Applied to the String Type | covered | `Names.dfy` `ToAttributeName`. |
 | §10.6.1 ToXMLName Applied to the String Type | covered | `Convert.dfy` `ToXMLNameString`. Steps 1 and 2 and `"*"` are this function. Step 3 is outside residue. |
 | §11.1 Primary Expressions | residue | Outside residue, not in the ratio. "While (true) a. If there are no more objects on the scope chain, i. Throw a ReferenceException b. Let o be the next object on the scope chain." The Syntax productions are evaluated by §11.1.1–§11.1.5. |
-| §11.1.1 Attribute Identifiers | covered | `Phase2.dfy` `AttributeFromSelector`, `AttributeFromQualified`, and `AttributeFromExpression`. The operands are already evaluated. |
-| §11.1.2 Qualified Identifiers | covered | `Phase2.dfy` `QualifiedIdentifier`. `anyname`, a Namespace, and a QName with a uri. A raw string namespace and a null-uri QName are outside residue. |
-| §11.1.3 Wildcard Identifiers | covered | `Phase2.dfy` `WildcardIdentifier`. Step 1 returns `anyname`. |
-| §11.1.4 XML Initialiser | covered | `Phase2.dfy`. A hole is already a string or an XML value. The end tag is `XMLTagName`. |
-| §11.1.5 XMLList Initialiser | covered | `Phase2.dfy`. The result is `ToXMLListFromString` of the concatenated content. |
+| §11.1.1 Attribute Identifiers | covered | `Identifiers.dfy` `AttributeFromSelector`, `AttributeFromQualified`, and `AttributeFromExpression`. The operands are already evaluated. |
+| §11.1.2 Qualified Identifiers | covered | `Identifiers.dfy` `QualifiedIdentifier`. `anyname`, a Namespace, and a QName with a uri. A raw string namespace and a null-uri QName are outside residue. |
+| §11.1.3 Wildcard Identifiers | covered | `Identifiers.dfy` `WildcardIdentifier`. Step 1 returns `anyname`. |
+| §11.1.4 XML Initialiser | covered | `Initialiser.dfy`. A hole is already a string or an XML value. The end tag is `XMLTagName`. |
+| §11.1.5 XMLList Initialiser | covered | `Initialiser.dfy`. The result is `ToXMLListFromString` of the concatenated content. |
 | §11.2.1 Property Accessors | covered | `Heap.dfy` `HeapGet` and `ListGet`, and `HeapMut.dfy` `AssignXml` and `DeleteXmlRef`, when the base is already XML or XMLList and the name is already a key. `ToObject` and `ToString` of a general name are outside residue. |
 | §11.2.2 Function Calls | residue | Outside residue, not in the ratio. "Return the result of calling the operation CallMethod(r, args)" |
 | §11.2.2.1 CallMethod (r, args) | residue | Outside residue, not in the ratio. "Let r0 be a new Reference with base object = ToObject(ToString(base)) and property name = P" and "Return the result of calling the [[Call]] method of f providing base as the this value and the list args as the argument values" |
-| §11.2.3 XML Descendant Accessor | covered | `Phase2.dfy`. The base is already XML or XMLList. A residue string does not become a `ChildQuery`. |
-| §11.2.4 XML Filtering Predicate Operator | covered | `Phase2.dfy` `FilterAccessor`. The predicate is `FilterTrue`, `FilterFalse`, `FilterKind`, or `FilterLocalName`. Steps 6.a–6.c are outside residue. |
+| §11.2.3 XML Descendant Accessor | covered | `Accessors.dfy`. The base is already XML or XMLList. A residue string does not become a `ChildQuery`. |
+| §11.2.4 XML Filtering Predicate Operator | covered | `Accessors.dfy` `FilterAccessor`. The predicate is `FilterTrue`, `FilterFalse`, `FilterKind`, or `FilterLocalName`. Steps 6.a–6.c are outside residue. |
 | §11.3.1 The delete Operator | covered | `HeapMut.dfy` `DeleteXmlRef` and `DeleteListRef`. The section adds no steps beyond `[[Delete]]`. |
 | §11.3.2 The typeof Operator | covered | `Internal.dfy` `TypeofE4X`. XML and XMLList return `"xml"`. The other rows of the table are ECMA-262. |
 | §11.4 Additive Operators | covered | The production is the one §11.4.1 evaluates. This section adds no other additive production. |
@@ -159,10 +172,10 @@ A unit is `covered` when its ECMA-357 steps are verified Dafny and each outside 
 | §11.6.1 XML Assignment Operator | covered | `HeapMut.dfy` `AssignXml`. The section adds no steps beyond `[[Put]]`. |
 | §11.6.2 XMLList Assignment Operator | covered | `HeapMut.dfy` `AssignList`. The section adds no steps beyond `[[Put]]`. |
 | §11.6.3 Compound Assignment (op=) | covered | XML `+=` is `LeftHandSide = LeftHandSide + AssignmentExpression`: §11.4.1 step 5, then §11.6.1 or §11.6.2. The Semantics name `[[Get]]` and `[[Put]]`. Other compound operators are not this production. |
-| §12.1 The default xml namespace Statement | covered | `Phase2.dfy` `DefaultXmlNamespace`. `new Namespace("", s)` updates the context record. The scope chain is not walked. |
+| §12.1 The default xml namespace Statement | covered | `Statements.dfy` `DefaultXmlNamespace`. `new Namespace("", s)` updates the context record. The scope chain is not walked. |
 | §12.1.1 GetDefaultNamespace () | residue | Outside residue, not in the ratio. "While (there are more objects on the scope chain) a. Let o be the next object on the scope chain b. If o has the internal property [[DefaultNamespace]], return o.[[DefaultNamespace]]" Step 2 throws TypeError. The note says that step should not occur. Callers keep `defaultNamespace: string`. |
-| §12.2 The for-in Statement | covered | `Phase2.dfy` `ForIn`. An XML value becomes a one-item list, so the name is `"0"` and the value is the node. Break, continue, labels, and completion records are outside residue. |
-| §12.3 The for-each-in Statement | covered | `Phase2.dfy` `ForEach`. The loop binds values. Break, continue, labels, and completion records are outside residue. |
+| §12.2 The for-in Statement | covered | `Statements.dfy` `ForIn`. An XML value becomes a one-item list, so the name is `"0"` and the value is the node. Break, continue, labels, and completion records are outside residue. |
+| §12.3 The for-each-in Statement | covered | `Statements.dfy` `ForEach`. The loop binds values. Break, continue, labels, and completion records are outside residue. |
 | §13.1.2.1 isXMLName (value) | covered | `Names.dfy` `IsXmlName` and `IsXmlNameQName`. The argument is already a string or a QName. The namespace uri does not change the `NCName` result. |
 | §13.2.1 The Namespace Constructor Called as a Function | covered | `Names.dfy`. A Namespace argument is returned. Any other argument is §13.2.2. These values have no identity, so the copy and the returned value are the same Namespace. |
 | §13.2.2 The Namespace Constructor | covered | `Names.dfy` `NamespaceZero`, `NamespaceCopy`, `NamespaceFromUriString`, `NamespaceFromQName`, and `NamespaceTwo`. Step 3.c for a null uri is outside residue. The prefix note is not applied. |
@@ -320,6 +333,8 @@ Printed defects recorded in `HeapMut.dfy`:
 - `AttributeForIndex` does not allocate a local name that is not an NCName.
 
 ---
+
+The sections below are the original roadmap. The Dafny checkpoint and the Phase 4 scoreboard are the current record. Verification counts, “not started” lists, and the `DepthBound` axiom note in these sections describe that roadmap.
 
 ## Phase 0 — Compat Policy  `phase1/compat-policy`
 

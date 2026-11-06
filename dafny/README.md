@@ -2,9 +2,10 @@
 
 Working project name: **E5X** — E4X with modern DX and XQuery annex.
 
-This directory contains a formal, machine-verified implementation of a
-**read-only subset of ECMA-357 (ECMAScript for XML)** written in
-[Dafny](https://dafny.org/), with JavaScript as the compilation target.
+This directory contains the machine-verified Dafny model of the in-scope
+ECMA-357 surface, with JavaScript as the compilation target. The current
+record is the Dafny checkpoint and the Phase 4 scoreboard in
+`IMPLEMENTATION.md`.
 
 ---
 
@@ -53,10 +54,11 @@ JavaScript that carries zero proof overhead at runtime.
 | §13.2.2 step 3.b | QName argument to `Namespace` | ✅ `Names.dfy` `NamespaceFromQName` |
 | §13.4.4.6, §13.5.4.4 | numeric `child` | ✅ `Internal.dfy` `ChildIndex`, `ChildIndexList` |
 | §13.5.4.16 | `XMLList.prototype.normalize` | ✅ `Internal.dfy` `NormalizeList` |
-| §8.1–§8.3 | Context keywords, `..` `@` `::`, XML initialiser input elements | ✅ `Phase2.dfy` |
-| §11.1.1–§11.1.5 | Attribute, qualified, and wildcard names; XML and XMLList initialisers | ✅ `Phase2.dfy` |
-| §11.2.3, §11.2.4 | Descendant accessor and filter | ✅ `Phase2.dfy` |
-| §12.1, §12.2, §12.3 | `default xml namespace`, `for-in`, `for-each-in` | ✅ `Phase2.dfy` |
+| §8.1–§8.3 | Context keywords, `..` `@` `::`, XML initialiser input elements | ✅ `Lexical.dfy` |
+| §11.1.1–§11.1.3 | Attribute, qualified, and wildcard names | ✅ `Identifiers.dfy` |
+| §11.1.4, §11.1.5 | XML and XMLList initialisers | ✅ `Initialiser.dfy` |
+| §11.2.3, §11.2.4 | Descendant accessor and filter | ✅ `Accessors.dfy` |
+| §12.1, §12.2, §12.3 | `default xml namespace`, `for-in`, `for-each-in` | ✅ `Statements.dfy` |
 | §9.1.1.2, §9.1.1.3, §9.1.1.11, §9.1.1.12 | `[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]` on the id store | ✅ `HeapMut.dfy` |
 | §9.2.1.2, §9.2.1.3, §9.2.1.10 | List `[[Put]]`, `[[Delete]]`, `[[ResolveValue]]` | ✅ `HeapMut.dfy` |
 | §13.4.4.7, §13.4.4.27, §13.5.4.17 | `childIndex` and `parent` | ✅ `Heap.dfy` |
@@ -64,12 +66,13 @@ JavaScript that carries zero proof overhead at runtime.
 | §13.4.4.3, §13.4.4.18, §13.4.4.19, §13.4.4.29, §13.4.4.32, §13.4.4.33 | `appendChild`, `insertChildBefore`, `insertChildAfter`, `prependChild`, `replace`, `setChildren` | ✅ `HeapMut.dfy` |
 | §11.3.1, §11.6.1, §11.6.2 | `delete` and assignment when the base is XML or XMLList and the name is a key | ✅ `HeapMut.dfy` |
 
-**Out of scope for the immutable prototype:**
-- `[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]`, and list `[[Put]]` live on the id store in `HeapMut.dfy`
-- `[[DeepCopy]]` of a store node is `HeapOps.dfy` `HeapDeepCopy`
-- `toString()` / `toXMLString()` serialisation (§10.1–10.2)
-- `for-each-in` statement (§12.3) — intentionally removed in E5X
-- XML constructor / parser (§13.4.1–2)
+The immutable `XMLNode` datatype has no parent id. These operations are proved on the modules named here:
+
+- Mutation and list targets: `HeapMut.dfy`
+- Store `[[DeepCopy]]`: `HeapOps.dfy` `HeapDeepCopy`
+- `ToString` / `ToXMLString`: `Serialise.dfy`
+- String constructors: `ToXml.dfy`
+- §12.3 enumeration: `Statements.dfy` `ForEach`
 
 ---
 
@@ -136,7 +139,11 @@ dafny/
   Construct.dfy        — CreateElement / CreateList (Babel entry points)
   Internal.dfy         — §9.1.1.4–.10, §9.2.1.4/.6/.7/.8/.9, §10.1.2 ToStringList, §11.3.2, §11.4.1 step 5, §13.4.3.10, §13.4.4.6 numeric child, §13.4.4.10 contains, §13.5.4.2/.4/.8/.9/.12/.16/.19, and §13.4.4.26 normalize
   Convert.dfy          — §9.4 anyname, §10.1 AttributeName ToString, in-scope rows of §10.3, §10.4, §10.5, and §10.6
-  Phase2.dfy           — §8.1–§8.3, §11.1.1–§11.1.5, §11.2.3, §11.2.4, §12.1, §12.2, §12.3
+  Lexical.dfy          — §8.1–§8.3: context keywords, punctuators, XML initialiser input elements
+  Initialiser.dfy      — §11.1.4, §11.1.5: XML and XMLList initialisers
+  Identifiers.dfy      — §11.1.1–§11.1.3: attribute, qualified, and wildcard names
+  Accessors.dfy        — §11.2.3, §11.2.4: descendant accessor and filter
+  Statements.dfy       — §12.1, §12.2, §12.3: default xml namespace, for-in, for-each-in
   Heap.dfy             — id store, parent, childIndex, in-scope walks, [[Get]]
   HeapOps.dfy          — Attach, DetachAt, [[DeepCopy]]
   HeapMut.dfy          — [[Put]], [[Delete]], [[Insert]], [[Replace]], list [[Put]] and [[ResolveValue]]
@@ -188,12 +195,10 @@ the compiled output — they exist only for verification.
 large class of aliasing bugs and makes the proofs straightforward.  The
 compiled JS output uses plain JavaScript objects.
 
-### `[[Parent]]` omitted
-The spec's `[[Parent]]` pointer creates a circularity that cannot be
-represented in a value-type datatype.  Since the entire read-only subset
-(`[[Get]]`, `[[HasProperty]]`, all `XML.prototype` read methods) does not
-require `[[Parent]]`, it is omitted.  Phase 2 (`[[Put]]`, serialisation)
-will need to introduce a separate mutable layer.
+### `[[Parent]]` on the id store
+`XMLNode` has no parent pointer. Parent identity, child index, and the
+mutation methods live in `Heap.dfy`, `HeapOps.dfy`, and `HeapMut.dfy`.
+`E4xMutations.dfy` is the separate XDM reference store.
 
 ### `WellFormed` as a `requires` precondition
 Rather than encoding well-formedness in the type system (which would require
@@ -210,15 +215,13 @@ making the Dafny proofs simpler and the generated JS more efficient.
 
 ---
 
-## Still out of scope
+## Still outside the proved surface
 
-These have no verifying Dafny method. The runtime must not grow them until a proof exists.
+The runtime refines scoreboard rows marked covered. These items stay out until a proof exists.
 
-1. **`[[Put]]` / `[[Delete]]`** — property assignment and `delete` (§9.1.1.2–5). The property trap throws.
-2. **`[[DeepCopy]]`, `[[Resolve]]`, `[[Append]]`** (§9.1.1.7–8)
-3. **`descendants()`** (§13.4.4.12)
-4. **XML parser** (§13.4.1–2). `createElement` only builds the shapes `Construct.dfy` proves.
-5. **`for-each-in`** (§12.3) — removed from E5X
-6. **E5X query expressions** and **FontoXPath**
+1. The five outside-residue units: §11.1, §11.2.2, §11.2.2.1, §12.1.1, and §13.4.4.35. The scoreboard quotes each one.
+2. The leftover steps in that same outside-residue table, including the scope chain, `with`, `CallMethod`, `[[Prefix]]`, `ToString` of Boolean, Number, and ordinary Object, and non-integer `prettyIndent`.
+3. `InsertChild` / `ReplaceChild` keep `assume {:axiom} Acyclic(store')` on `InsertChildWellFormed` and `ReplaceChildWellFormed`. The requires do not forbid grafting a root under its own descendant. A runtime refinement of those two methods is `axiomatized` and names that gap. `HeapOps.dfy` has no axiom.
+4. E5X query expressions and FontoXPath. Annex A is not an ECMA-357 unit.
 
-`InsertChild` / `ReplaceChild` still `assume {:axiom} Acyclic(store')`. The requires do not forbid grafting a root under its own descendant, so the assume is not just a missing calculation. See `IMPLEMENTATION.md`.
+`[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]`, `[[DeepCopy]]`, `[[ResolveValue]]`, `[[Append]]`, `descendants`, string `ToXML` / `ToXMLList`, and §12.1–§12.3 have verifying methods. The file map above names them. `Statements.dfy` `ForEach` is the §12.3 enumeration. `TRACEABILITY.md` still uses the E5X statement as its `out-of-scope` example.

@@ -410,15 +410,23 @@ lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
 `anyname`, `AttributeNameToString`, `ToXMLDispatch`, `ToXMLListDispatch`,
 `ToAttributeNameDispatch`, `ToXMLNameString`, `ToXMLName`
 
-### Phase2.dfy
+### Lexical.dfy
 `ContextKeywordSpelling`, `IsContextKeyword`, `ContextKeywordIsIdentifier`,
 `MatchE4XPunctuator`, `XmlName`, `ReadTagElement`, `ReadContentElement`,
-`BalancedHoleEnd`, `MarkupRaw`, `AssembleXml`, `AssembleXmlList`,
-`XmlInitialiser`, `XmlListInitialiser`, `InitialXmlContext`,
-`DefaultXmlNamespace`, `AttributeFromSelector`, `AttributeFromQualified`,
-`AttributeFromExpression`, `QualifiedIdentifier`, `WildcardIdentifier`,
-`DescendantsByIdent`, `DescendantsByProperty`, `FilterAccessor`, `ForIn`,
-`ForEach`
+`BalancedHoleEnd`, `MarkupRaw`
+
+### Initialiser.dfy
+`AssembleXml`, `AssembleXmlList`, `XmlInitialiser`, `XmlListInitialiser`
+
+### Identifiers.dfy
+`AttributeFromSelector`, `AttributeFromQualified`, `AttributeFromExpression`,
+`QualifiedIdentifier`, `WildcardIdentifier`
+
+### Accessors.dfy
+`DescendantsByIdent`, `DescendantsByProperty`, `FilterAccessor`
+
+### Statements.dfy
+`InitialXmlContext`, `DefaultXmlNamespace`, `ForIn`, `ForEach`
 
 ### Heap.dfy
 `ChildIndex`, `ParentOf`, `ListParent`, `InScopeNamespacesOf`,
