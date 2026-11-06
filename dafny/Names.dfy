@@ -367,6 +367,11 @@ module E4XNames {
     requires WellFormed(x)
     ensures WellFormed(AddInScopeNamespace(x, n))
     ensures x.kind != Element || n.prefix.None? ==> AddInScopeNamespace(x, n) == x
+    ensures AddInScopeNamespace(x, n).kind == x.kind
+    ensures AddInScopeNamespace(x, n).name == x.name
+    ensures AddInScopeNamespace(x, n).value == x.value
+    ensures AddInScopeNamespace(x, n).children == x.children
+    ensures AddInScopeNamespace(x, n).attributes == x.attributes
   {
     if x.kind != Element then x
     else if n.prefix.None? then x

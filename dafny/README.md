@@ -57,13 +57,18 @@ JavaScript that carries zero proof overhead at runtime.
 | §11.1.1–§11.1.5 | Attribute, qualified, and wildcard names; XML and XMLList initialisers | ✅ `Phase2.dfy` |
 | §11.2.3, §11.2.4 | Descendant accessor and filter | ✅ `Phase2.dfy` |
 | §12.1, §12.2, §12.3 | `default xml namespace`, `for-in`, `for-each-in` | ✅ `Phase2.dfy` |
+| §9.1.1.2, §9.1.1.3, §9.1.1.11, §9.1.1.12 | `[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]` on the id store | ✅ `HeapMut.dfy` |
+| §9.2.1.2, §9.2.1.3, §9.2.1.10 | List `[[Put]]`, `[[Delete]]`, `[[ResolveValue]]` | ✅ `HeapMut.dfy` |
+| §13.4.4.7, §13.4.4.27, §13.5.4.17 | `childIndex` and `parent` | ✅ `Heap.dfy` |
+| §13.4.4.17, §13.4.4.23, §13.4.4.24 | In-scope namespaces along parent ids | ✅ `Heap.dfy` |
+| §13.4.4.3, §13.4.4.18, §13.4.4.19, §13.4.4.29, §13.4.4.32, §13.4.4.33 | `appendChild`, `insertChildBefore`, `insertChildAfter`, `prependChild`, `replace`, `setChildren` | ✅ `HeapMut.dfy` |
+| §11.3.1, §11.6.1, §11.6.2 | `delete` and assignment when the base is XML or XMLList and the name is a key | ✅ `HeapMut.dfy` |
 
-**Out of scope for this prototype** (left for Phase 2):
-- `[[Put]]` / `[[Delete]]` — mutation operators (§9.1.1.2–5)
-- `[[DeepCopy]]`, `[[Resolve]]`, `[[Append]]` (§9.1.1.7–8)
+**Out of scope for the immutable prototype:**
+- `[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]`, and list `[[Put]]` live on the id store in `HeapMut.dfy`
+- `[[DeepCopy]]` of a store node is `HeapOps.dfy` `HeapDeepCopy`
 - `toString()` / `toXMLString()` serialisation (§10.1–10.2)
 - `for-each-in` statement (§12.3) — intentionally removed in E5X
-- `XMLList.[[Get]]` / `XMLList.[[Put]]` (§9.2.1)
 - XML constructor / parser (§13.4.1–2)
 
 ---
@@ -132,6 +137,9 @@ dafny/
   Internal.dfy         — §9.1.1.4–.10, §9.2.1.4/.6/.7/.8/.9, §10.1.2 ToStringList, §11.3.2, §11.4.1 step 5, §13.4.3.10, §13.4.4.6 numeric child, §13.4.4.10 contains, §13.5.4.2/.4/.8/.9/.12/.16/.19, and §13.4.4.26 normalize
   Convert.dfy          — §9.4 anyname, §10.1 AttributeName ToString, in-scope rows of §10.3, §10.4, §10.5, and §10.6
   Phase2.dfy           — §8.1–§8.3, §11.1.1–§11.1.5, §11.2.3, §11.2.4, §12.1, §12.2, §12.3
+  Heap.dfy             — id store, parent, childIndex, in-scope walks, [[Get]]
+  HeapOps.dfy          — Attach, DetachAt, [[DeepCopy]]
+  HeapMut.dfy          — [[Put]], [[Delete]], [[Insert]], [[Replace]], list [[Put]] and [[ResolveValue]]
   Lemmas.dfy           — single-node lemmas L1–L15
   Xdm.dfy              — XDM node store, WellFormed, DepthBound, ghost accessors
   E4xMutations.dfy     — LocalNsBindings, AddNamespaceBinding, Delete/Insert/ReplaceChild

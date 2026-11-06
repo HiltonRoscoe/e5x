@@ -420,6 +420,21 @@ lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
 `DescendantsByIdent`, `DescendantsByProperty`, `FilterAccessor`, `ForIn`,
 `ForEach`
 
+### Heap.dfy
+`ChildIndex`, `ParentOf`, `ListParent`, `InScopeNamespacesOf`,
+`NamespaceDeclarationsOf`, `NamespaceOfOmitted`, `NamespaceOfPrefix`,
+`HeapGet`, `ListGet`
+
+### HeapOps.dfy
+`HeapDeepCopy`
+
+### HeapMut.dfy
+`XmlDeleteByIndex`, `XmlDelete`, `XmlInsert`, `XmlReplace`, `XmlPut`,
+`AppendChild`, `PrependChild`, `InsertChildAfter`, `InsertChildBefore`,
+`SetChildren`, `ReplaceCall`, `AssignXml`, `DeleteXmlRef`, `ListDelete`,
+`DeleteListRef`, `XmlResolve`, `ListResolve`, `ListPut`, `AssignList`,
+`ListAppend`, `HeapAddInScope`, `HeapDeepCopyList`
+
 `scripts/traceability-check.mjs` rewrites `traceability-matrix.json` (gitignored) from the JSDoc tags on each run. That file is the machine-readable inventory. The names above are the Dafny declarations those tags may cite.
 
 ---

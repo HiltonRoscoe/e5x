@@ -16,6 +16,7 @@ The overview is the current status. Older phase notes further down describe the 
 | Dafny — further internal methods | `[[DeepCopy]]`, `[[Descendants]]`, `[[Equals]]`, `[[DeleteByIndex]]`, `[[Append]]` item update, `[[ResolveValue]]` on XML, `[[DefaultValue]]`, `normalize` | ✅ `dafny/Internal.dfy`. See the clause table below |
 | Dafny — names, namespaces, settings | Spec escapes, settings record, Namespace and QName constructors for the cases whose callees exist, `[[GetNamespace]]`, `[[AddInScopeNamespace]]`, `removeNamespace`, `setLocalName`, `setNamespace`, §10.2 `ToXMLString`, §10.3.1 / §10.4.1 string rows, in-scope rows of §10.3–§10.6 | ✅ `dafny/Serialise.dfy`, `dafny/Settings.dfy`, `dafny/Names.dfy`, `dafny/ToXml.dfy`, `dafny/Convert.dfy`. Boolean, Number, and Object `ToString` rows stay out |
 | Dafny — Phase 2 lexical forms, expressions, and statements | §8.1–§8.3, §11.1.1–§11.1.5, §11.2.3, §11.2.4, §12.1, §12.2, §12.3 | ✅ `dafny/Phase2.dfy`. Scope chain, `with`, CallMethod, and Boolean/Number/Object `ToString` stay out |
+| Dafny — Phase 3 parent and mutation | Id store, `[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]`, list `[[ResolveValue]]`, and the parent walks | ✅ `dafny/Heap.dfy`, `dafny/HeapOps.dfy`, `dafny/HeapMut.dfy`. Boolean, Number, and Object values stay out. `[[Prefix]]` stays off `XMLNode` |
 | Dafny — XDM reference model | Types, `WellFormed`, accessors, `DepthBound` | ✅ Proved, including `DepthBound` |
 | Dafny — E4X mutations | `AddNamespaceBinding` and `DeleteChild` proved. `InsertChild` / `ReplaceChild` prove `WellFormed_NoDepth`. `Acyclic(store')` is still `assume {:axiom}` | ✅ Gate passes. Two axioms remain |
 | Babel plugin | E4X literal → `createElement` / `createList` from `@e5x/runtime` | ✅ |
@@ -58,8 +59,9 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §13.4.4.17 `inScopeNamespaces`, §13.4.4.23 `namespace`, §13.4.4.24 `namespaceDeclarations` | Namespace lookup when `[[Parent]]` is null | `Names.dfy`. The ancestor loop runs once for this node and keeps the first namespace of each prefix. `namespace` with no prefix calls `[[GetNamespace]]` and returns TypeError when the name uri is null. A prefix argument is already a string. Declarations are the element's own namespaces because the ancestor set is empty. |
 | §13.4.3.2–§13.4.3.9 settings | The five constructor properties | `Settings.dfy`. `prettyIndent` is an `int`. Non-integer ECMA-262 Numbers are outside the record. |
 | §13.4.4.31 `removeNamespace`, §13.4.4.34 `setLocalName`, §13.4.4.36 `setNamespace` | In-scope edit and name update | `Names.dfy`. Step 8.a is printed with `=` in both editions and is read as a comparison. An attribute `setNamespace` stops after the name update because `[[Parent]]` is absent. |
-| §9.1.1.2 `[[Put]]`, §9.1.1.3 `[[Delete]]`, §9.1.1.11 `[[Insert]]`, §9.1.1.12 `[[Replace]]` | Mutation, including the ancestor check | Not this datatype. `E4xMutations.dfy` proves a narrower child-list update. `[[Put]]` is not that algorithm. |
-| §9.2.1.2 `[[Put]]`, §9.2.1.3 `[[Delete]]`, §9.2.1.10 `[[ResolveValue]]` on an empty list | Needs `[[TargetObject]]`, `[[TargetProperty]]`, and `[[Parent]]` | Not started |
+| §9.1.1.2 `[[Put]]`, §9.1.1.3 `[[Delete]]`, §9.1.1.11 `[[Insert]]`, §9.1.1.12 `[[Replace]]` | Mutation on the id store, including the ancestor check | `HeapMut.dfy` `XmlPut`, `XmlDelete`, `XmlInsert`, `XmlReplace`. Identity is `Id`. A string becomes text or an attribute value. `defaultNs` is the already-resolved uri at step 12.b.i. A numeric `[[Put]]` is `PutTypeError`. |
+| §9.1.1.1 `[[Get]]`, §9.1.1.4 `[[DeleteByIndex]]`, §9.1.1.7 `[[DeepCopy]]`, §9.1.1.10 `[[ResolveValue]]`, §9.1.1.13 `[[AddInScopeNamespace]]`, §9.2.1.1 `[[Get]]`, §9.2.1.6 `[[Append]]` | Helpers the mutators call | `Heap.dfy` `HeapGet` and `ListGet`. `HeapOps.dfy` `HeapDeepCopy`. `HeapMut.dfy` `XmlDeleteByIndex`, `XmlResolve`, `HeapAddInScope`, `ListAppend`. |
+| §9.2.1.2 `[[Put]]`, §9.2.1.3 `[[Delete]]`, §9.2.1.10 `[[ResolveValue]]` on an empty list | `[[TargetObject]]` and `[[TargetProperty]]` on the list | `HeapMut.dfy` `ListPut`, `ListDelete`, `ListResolve`. No target, an attribute name, or localName `"*"` is `ResolveNull`. A non-empty list returns itself. |
 | §10.2 `ToXMLString` | XML and XMLList encoding, ancestor namespaces, indent, `prettyPrinting`, `prettyIndent` | `Serialise.dfy` `ToXMLStringSpec` and `ToXMLStringList`. §10.2.2 passes `AncestorNamespaces` and leaves indent at 0. The subset `ToXMLString` is unchanged. |
 | §10.3 `ToXML`, §10.4 `ToXMLList` | String rows, XML and XMLList rows, and throws that happen before `ToString` | `ToXml.dfy` `ToXMLFromString` and `ToXMLListFromString`. `Infoset.dfy` `MapInfoItemToXML`. `Convert.dfy` `ToXMLDispatch` and `ToXMLListDispatch`. An XMLList of length 1 returns its item. XML becomes a one-item list; `[[TargetObject]]` and `[[TargetProperty]]` are not stored. Boolean, Number, and the String/Number/Boolean `[[Class]]` subrows stay out. |
 | §10.1.2 `ToString` on XMLList, §13.5.4.21 `toString`, §13.5.4.23 `valueOf` | Simple content concatenates `ToString` of each item that is not a comment or a processing instruction. Other lists concatenate the subset `ToXMLString` of each item. `valueOf` returns the list. | `Internal.dfy` `ToStringList`. `E4XListPrototype.dfy` `valueOf`. Step 2 names `ToXMLString(list)` (§10.2.2). This `ToString` uses the subset serialiser, as `ToString` on XML does. The printed steps write `x` where the parameter is `list`. |
@@ -79,7 +81,11 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §11.2.3 descendant accessor, §11.2.4 filter | `[[Descendants]]` after `ToXMLName`, and `[[Append]]` of matches | `Phase2.dfy`. A residue string does not become a `ChildQuery`. `@*` is `AttrQuery("*", Some(""))`. The filter predicate is a closed set of tests. `with` is not modeled |
 | §12.1 `default xml namespace` | `new Namespace("", s)` on the context record | `Phase2.dfy` `DefaultXmlNamespace`. An empty prefix is `NamespaceTwo(Some(""), s)`. The scope chain is not walked |
 | §12.2 `for-in`, §12.3 `for-each-in` | Numeric names or values of an XML or XMLList | `Phase2.dfy`. XML becomes a one-item list, so the name is `"0"` and the value is the node. Children are not enumerated. Completion records stay out |
-| §11.2.1 property access, §11.2.2 `CallMethod`, §11.6.3 compound assignment, §13.4.4 methods that call `[[Put]]` / `[[Insert]]` | Scope chain, `ToObject`, and mutation | Not started |
+| §13.4.4.7 `childIndex`, §13.4.4.27 `parent`, §13.5.4.17 `parent` | Index in the parent, or the common parent | `Heap.dfy` `ChildIndex`, `ParentOf`, `ListParent`. An empty list and a disagreement are `ParentMissing`. Agreement on a null parent is `ParentIsNull`. |
+| §13.4.4.17 `inScopeNamespaces`, §13.4.4.23 `namespace`, §13.4.4.24 `namespaceDeclarations` | The parent loop follows parent ids | `Heap.dfy` `InScopeNamespacesOf`, `NamespaceOfOmitted`, `NamespaceOfPrefix`, `NamespaceDeclarationsOf`. `Names.dfy` remains the parent-null case. |
+| §13.4.4.3 `appendChild`, §13.4.4.29 `prependChild`, §13.4.4.18 `insertChildAfter`, §13.4.4.19 `insertChildBefore`, §13.4.4.32 `replace`, §13.4.4.33 `setChildren` | Methods that call `[[Insert]]`, `[[Replace]]`, or `[[Put]]` | `HeapMut.dfy`. `replace` of a raw string other than `"*"` or a canonical index stays residue. No match returns `x`. |
+| §11.3.1 `delete`, §11.6.1 XML assignment, §11.6.2 XMLList assignment | `[[Delete]]` and `[[Put]]` when the base is an id or a list and the name is a key | `HeapMut.dfy` `DeleteXmlRef`, `AssignXml`, `DeleteListRef`, `AssignList`. A bare XMLList value is not this reference. |
+| §11.2.1 property access, §11.2.2 `CallMethod`, §11.6.3 compound assignment | Scope chain, `ToObject`, and compound assignment | Not started |
 
 Printed defects recorded in `Internal.dfy`:
 
@@ -114,6 +120,19 @@ Readings recorded for §10.3.1, §10.3.2.1, and §10.4.1:
 - `[attributes]` and `[in-scope namespaces]` are sets. §7.1.3 leaves set order implementation-dependent. The parser stores source order, with the implicit `xml` binding first. Step 6.f omits prefix `xml`.
 - The fragment has no DTD. Only the five predefined entities are declared. A document type declaration fails the parse. Attribute values use the CDATA normalization in XML 1.0 §3.3.3. Line breaks are normalized by XML 1.0 §2.11 before parsing.
 - §10.4's Object row says to convert the string with §10.3.1 (it names XML, not XMLList). That row still calls ECMA-262 `ToString` and is not modeled.
+
+Printed defects recorded in `HeapMut.dfy`:
+
+- §9.1.1.2 step 6.e.ii removes that attribute and keeps the first match. The printed `[[Delete]](j.[[Name]])` would take the element path.
+- §9.1.1.11 with `i` greater than `[[Length]]` leaves the store unchanged.
+- §9.1.1.12 with `i` past `[[Length]]` appends one value, or the list, and does not keep a gap.
+- §9.2.1.2 step 2.c.viii.2 does not copy a name onto a text node.
+- A text node created where the list is not an XML parent has parent null.
+- §13.4.4.32 with no matching child returns `x`.
+- `setChildren` of a string uses `[[Put]]("*")`, so it is not the primitive-assign path.
+- `@*` fails `IsXmlName`, so `[[Put]]` does not allocate an attribute.
+- When the host has no children, the predecessor loop in §9.2.1.2 step 2.c.viii would call `[[Insert]]("1")`. `ChildPos` appends.
+- `AttributeForIndex` does not allocate a local name that is not an NCName.
 
 ---
 

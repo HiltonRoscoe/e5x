@@ -16,7 +16,8 @@ export const repoRoot = path.resolve(__dirname, '..');
 // Group 2 — XMLList prototype (flatMap aggregation)
 // Group 3 — Serialisation (ToXMLString)
 // Group 4 — Lemmas (single-node + XMLList proofs)
-// Group 5 — XDM reference model + E4X mutation layer
+// Group 5 — Phase 3 id store (Heap, HeapOps, HeapMut)
+// Group 6 — XDM reference model + E4X mutation layer
 export const dafnyFilesForVerify = [
   path.join(repoRoot, 'dafny', 'Types.dfy'),
   path.join(repoRoot, 'dafny', 'Settings.dfy'),
@@ -33,6 +34,9 @@ export const dafnyFilesForVerify = [
   path.join(repoRoot, 'dafny', 'Internal.dfy'),
   path.join(repoRoot, 'dafny', 'Convert.dfy'),
   path.join(repoRoot, 'dafny', 'Phase2.dfy'),
+  path.join(repoRoot, 'dafny', 'Heap.dfy'),
+  path.join(repoRoot, 'dafny', 'HeapOps.dfy'),
+  path.join(repoRoot, 'dafny', 'HeapMut.dfy'),
   path.join(repoRoot, 'dafny', 'Lemmas.dfy'),
   path.join(repoRoot, 'dafny', 'ListLemmas.dfy'),
   path.join(repoRoot, 'dafny', 'Xdm.dfy'),
@@ -58,7 +62,10 @@ export const dafnyFilesForBuild = {
     path.join(repoRoot, 'dafny', 'Construct.dfy'),
     path.join(repoRoot, 'dafny', 'Internal.dfy'),
     path.join(repoRoot, 'dafny', 'Convert.dfy'),
-    path.join(repoRoot, 'dafny', 'Phase2.dfy')
+    path.join(repoRoot, 'dafny', 'Phase2.dfy'),
+    path.join(repoRoot, 'dafny', 'Heap.dfy'),
+    path.join(repoRoot, 'dafny', 'HeapOps.dfy'),
+    path.join(repoRoot, 'dafny', 'HeapMut.dfy')
   ],
   mutations: [
     path.join(repoRoot, 'dafny', 'E4xMutations.dfy')
