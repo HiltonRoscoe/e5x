@@ -6,7 +6,7 @@ dist/
 coverage/
 .nyc_output/
 
-# Dafny build artifacts (oracle is committed as source of truth; rebuild locally)
+# Dafny build artifacts (rebuilt by npm run build:dafny; not committed)
 oracle/*.js
 oracle/*.dtr
 

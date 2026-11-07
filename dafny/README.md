@@ -1,6 +1,6 @@
 # E4X / Dafny High-Assurance Prototype
 
-Working project name: **E5X** — E4X with modern DX and XQuery annex.
+Working project name: **E5X** — E4X with modern DX. The XQuery annex is deferred.
 
 This directory contains the machine-verified Dafny model of the in-scope
 ECMA-357 surface, with JavaScript as the compilation target. The current
@@ -160,31 +160,22 @@ dafny/
 Install Dafny 4.x (https://github.com/dafny-lang/dafny/releases):
 
 ```sh
-# Verify all files
-dafny verify dafny/Types.dfy dafny/Core.dfy dafny/Prototype.dfy dafny/Lemmas.dfy
-
-# Or verify one file at a time (dependencies resolved via module imports)
-dafny verify dafny/Lemmas.dfy
+npm run build:dafny
 ```
+
+That command verifies every file in `dafnyFilesForVerify` (`scripts/dafny-utils.mjs`), then builds and smoke-loads the oracle. The recorded result is the Dafny checkpoint in `IMPLEMENTATION.md`. A single module can still be checked with `dafny verify` when its imports resolve.
 
 ---
 
 ## How to compile to JavaScript
 
 ```sh
-# Compile all modules to a single JavaScript file
-dafny build --target js \
-  dafny/Types.dfy dafny/Core.dfy dafny/Prototype.dfy \
-  --output dist/e4x-core.js
-
-# Alternatively, target Node.js
-dafny build --target js --compile-suffix:mjs \
-  dafny/Types.dfy dafny/Core.dfy dafny/Prototype.dfy \
-  --output dist/e4x-core.mjs
+npm run dafny:build:js
 ```
 
-The generated JavaScript is self-contained.  Dafny lemmas are erased from
-the compiled output — they exist only for verification.
+That writes `oracle/e4x-core.js` (the prototype modules) and `oracle/node-model.js` (`E4xMutations.dfy`). Both are gitignored. `npm run build:dafny` verifies first, then builds, then smoke-loads them.
+
+The generated JavaScript is self-contained. Dafny lemmas are erased from the compiled output. They exist only for verification.
 
 ---
 
@@ -222,6 +213,6 @@ The runtime refines scoreboard rows marked covered. These items stay out until a
 1. The five outside-residue units: §11.1, §11.2.2, §11.2.2.1, §12.1.1, and §13.4.4.35. The scoreboard quotes each one.
 2. The leftover steps in that same outside-residue table, including the scope chain, `with`, `CallMethod`, `[[Prefix]]`, `ToString` of Boolean, Number, and ordinary Object, and non-integer `prettyIndent`.
 3. `InsertChild` / `ReplaceChild` keep `assume {:axiom} Acyclic(store')` on `InsertChildWellFormed` and `ReplaceChildWellFormed`. The requires do not forbid grafting a root under its own descendant. A runtime refinement of those two methods is `axiomatized` and names that gap. `HeapOps.dfy` has no axiom.
-4. E5X query expressions and FontoXPath. Annex A is not an ECMA-357 unit.
+4. E5X query expressions and FontoXPath. Annex A is not an ECMA-357 unit. Phase 6 is deferred. This tree does not depend on FontoXPath.
 
 `[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]`, `[[DeepCopy]]`, `[[ResolveValue]]`, `[[Append]]`, `descendants`, string `ToXML` / `ToXMLList`, and §12.1–§12.3 have verifying methods. The file map above names them. `Statements.dfy` `ForEach` is the §12.3 enumeration. `TRACEABILITY.md` still uses the E5X statement as its `out-of-scope` example.

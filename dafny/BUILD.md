@@ -1,23 +1,30 @@
 # Dafny build pipeline
-This repository treats Dafny as a gated build stage before downstream JS/TS harness and Babel plugin validation.
+This repository treats Dafny as a gated build stage before the JavaScript checks.
 
 ## Pipeline stages
 1. `toolchain:check`
    - Resolves the Dafny command without hardcoded install paths.
    - Validates Dafny major version (default expected major: 4).
 2. `dafny:verify`
-   - Verifies `dafny/Types.dfy`, `dafny/Core.dfy`, `dafny/Prototype.dfy`, and `dafny/Lemmas.dfy`.
+   - Verifies every file in `dafnyFilesForVerify` (`scripts/dafny-utils.mjs`).
    - Fails on any verification warning or error.
+   - The recorded result is the Dafny checkpoint in `IMPLEMENTATION.md`.
 3. `dafny:build:js`
-   - Compiles Dafny modules to JavaScript output at `generated/dafny/e4x-core.js`.
+   - Compiles the prototype modules to `oracle/e4x-core.js`.
+   - Compiles `dafny/E4xMutations.dfy` to `oracle/node-model.js`.
+   - Both files are gitignored.
 4. `dafny:smoke`
    - Loads the generated JS with Node to ensure the artifact is consumable.
 
 ## Commands
 - Full Dafny gate:
   - `npm run build:dafny`
-- Full phase-1 CI-equivalent local run:
-  - `npm run ci:phase1`
+- JavaScript checks, after a Dafny change:
+  - `npm test`
+  - `npm run oracle:conformance`
+  - `npm run traceability:check`
+
+There is no `ci:phase1` script. Phase 6, the query annex, is deferred and is not part of this gate.
 
 ## Dafny command resolution
 Resolution order for the Dafny executable:

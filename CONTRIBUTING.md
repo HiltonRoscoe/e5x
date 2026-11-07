@@ -6,13 +6,15 @@ E5X is a fresh implementation of ECMAScript for XML (ECMA-357), written from scr
 
 ```
 packages/
-  babel-plugin/   @e5x/babel-plugin — Babel 7+8 transform for E4X literals
-  runtime/        @e5x/runtime — DOM-backed XML/XMLList, FontoXPath integration
+  babel-plugin/   @e5x/babel-plugin — JSX literals in ordinary .js
+  runtime/        @e5x/runtime — DOM-backed XML, XMLList, QName, and Namespace
+  syntax/         @e5x/syntax — *.e5x.js Node loader and Vite plugin
 dafny/            Formal specification (Dafny 4.x)
-oracle/           Dafny-compiled JS oracle (conformance test sidecar; build artifact)
-scripts/          Dafny pipeline and tooling scripts
-DESIGN.md         Normative reference policy + XDM-over-DOM data model rationale
-IMPLEMENTATION.md Phase status and proof gap tracker
+oracle/           Conformance sidecar. oracle/*.js is rebuilt by build:dafny and is gitignored
+scripts/          Dafny pipeline, browser bundle, and the traceability check
+examples/         Node programs (order.mjs, order.e5x.js) and the browser pages
+DESIGN.md         Normative reference policy and the XDM-over-DOM rationale
+IMPLEMENTATION.md Current status. Phase 6, the query annex, is deferred
 ```
 
 ## Prerequisites
@@ -26,13 +28,21 @@ IMPLEMENTATION.md Phase status and proof gap tracker
 # Install workspace dependencies
 npm ci
 
-# Run the full Dafny gate (verify 132+ checks, build oracle, smoke test)
+# Dafny gate: verify, build the two oracle files, smoke-load them.
+# The recorded result is the Dafny checkpoint in IMPLEMENTATION.md.
 npm run build:dafny
 
-# Run all package tests and lint
+# Package tests (runtime, Babel plugin, and @e5x/syntax), oracle, traceability, lint
 npm test
+npm run oracle:conformance
+npm run traceability:check
 npm run lint
+
+# *.e5x.js example. No --experimental-strip-types.
+node --import @e5x/syntax/register ./examples/node/order.e5x.js
 ```
+
+Phase 6 is deferred. This tree does not depend on FontoXPath, and it has no `xpath` method and no `xquery` template.
 
 ## Dafny
 

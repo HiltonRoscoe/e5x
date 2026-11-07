@@ -19,7 +19,9 @@ Traceability is enforced at three levels — syntactic, behavioural, and semanti
 with the first two being fully machine-checkable in CI.
 
 Scope: `packages/runtime/src/**/*.js` only. The Babel plugin (`packages/babel-plugin`)
-is a syntactic transform with no semantic obligations under this policy.
+and `@e5x/syntax` are syntactic transforms with no semantic obligations under this
+policy. `@e5x/syntax` runs on `*.e5x.js` only. The query annex is deferred and is
+not a runtime surface.
 
 ---
 
@@ -194,27 +196,26 @@ function insertChild(store, parentId, childNode, index) { ... }
 
 ## 6. CI Enforcement
 
-Three CI jobs enforce the traceability chain. All three must pass before merge to `main`.
+`.github/workflows/ci.yml` runs the Dafny gate, then lint and `npm test`.
+`oracle:conformance` and `traceability:check` are local commands in
+`package.json`. They are not separate jobs in that workflow.
 
 ### 6.1 `dafny:verify` — Proof gate
 
-```yaml
-# .github/workflows/ci.yml
-- run: npm run dafny:verify
-  env:
-    DAFNY_SOLVER_PATH: /usr/bin/z3
-```
-
-Verifies all 6 Dafny files (132+ checks). Any error or warning blocks the
-build. This is the upstream gate: no proof can proceed to implementation
-unless it passes here.
+The `dafny` job runs `npm run dafny:verify` with `DAFNY_SOLVER_PATH` set to
+the system `z3`. The file list is `dafnyFilesForVerify` in
+`scripts/dafny-utils.mjs`. Any error or warning blocks the build. The
+recorded result is the Dafny checkpoint in `IMPLEMENTATION.md`. The same job
+then runs `dafny:build:js` and `dafny:smoke` and uploads `oracle/`.
 
 ### 6.2 `traceability:check` — Annotation gate
 
 A CI script (`scripts/traceability-check.mjs`) performs the following:
 
-1. **Annotation presence**: Every `export`ed function in `packages/runtime/src/`
-   must have `@proof` and `@proof-status` tags. Missing annotations fail the build.
+1. **Annotation presence**: Every class method on `XML`, `XMLList`, `QName`,
+   and `Namespace`, and every top-level function whose name appears in any
+   runtime `module.exports`, must have `@proof` and `@proof-status`.
+   Missing annotations fail the build. `@e5x/syntax` is outside this check.
 
 2. **Dafny reference resolution**: For every `@proof <file>#<function>` tag,
    verify that:

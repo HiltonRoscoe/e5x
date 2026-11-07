@@ -1,7 +1,7 @@
 {
   "name": "e5x",
   "private": true,
-  "description": "E5X — ECMAScript for XML with modern DX and XQuery annex",
+  "description": "E5X — ECMAScript for XML. The XQuery annex is deferred.",
   "workspaces": [
     "packages/*"
   ],

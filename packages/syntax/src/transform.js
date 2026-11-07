@@ -1,0 +1,1024 @@
+/**
+ * @e5x/syntax transform
+ *
+ * ECMA-357 2nd Edition (December 2005), references/ECMA-357_2nd_edition_december_2005.pdf.
+ *
+ * Lowers `*.e5x.js` onto the proved runtime. Nothing else is rewritten.
+ *
+ *   §11.1.4 / §11.1.5   <order>…</order> and <>…</>  → xml / xmlList templates
+ *   §11.1.1             base.@name / base.@*         → attribute / attributes
+ *   §11.2.3             base..name / base..*         → descendants("name") / descendants("*")
+ *                       A plain name is ToXMLNameString residue (Accessors.dfy
+ *                       DescendantsByIdent). The call is emitted anyway. The
+ *                       runtime throws. "*" is the proved wildcard.
+ *   §11.1.2             ns::local                    → new QName when ns is a
+ *                       Namespace or a QName expression with a uri.
+ *                       A raw string namespace and a null-uri QName are not
+ *                       rewritten (Identifiers.dfy QualUnresolved).
+ *   §11.2.4             base.(localName == "…")      → filter({ localName })
+ *                       base.(nodeKind == "…")       → filter({ kind })
+ *                       base.(true) / base.(false)   → FilterTrue / FilterFalse
+ *                       Any other predicate is a syntax error. The message
+ *                       points at filter's closed tests and at for...of.
+ *   §12.1               default xml namespace = "…"  → XML.setDefaultNamespace
+ *
+ * `for each` is the same syntax error. setName and new QName("local") stay
+ * as written. The Babel plugin is not used here.
+ */
+
+const CLOSED =
+  "E5X: this syntax is outside filter's closed tests (localName, nodeKind, true, and false). Use for...of.";
+
+const QUAL =
+  'E5X: :: with a raw string namespace or a null-uri QName is not rewritten. A Namespace or a QName with a uri uses new QName.';
+
+const OPERAND_KEYWORDS = new Set([
+  'return', 'throw', 'case', 'else', 'do', 'typeof', 'void', 'delete',
+  'await', 'yield', 'debugger'
+]);
+
+const PAREN_KEYWORDS = new Set([
+  'if', 'while', 'for', 'switch', 'catch', 'with', 'function', 'class'
+]);
+
+const IMPORT_ORDER = ['xml', 'xmlList', 'XML', 'QName', 'Namespace'];
+
+/**
+ * @param {string} source
+ * @param {string} [filename]
+ * @returns {string}
+ */
+export function transform(source, filename = 'e5x') {
+  const ctx = { needs: new Set(), filename, source };
+  const { code } = scan(source, ctx, false);
+  return injectImports(code, ctx.needs);
+}
+
+function syntaxError(message, source, index) {
+  const line = source.slice(0, index).split('\n').length;
+  const err = new SyntaxError(`${message} (${line})`);
+  err.line = line;
+  err.index = index;
+  throw err;
+}
+
+function isIdentStart(ch) {
+  if (!ch) return false;
+  if (/[A-Za-z_$]/.test(ch)) return true;
+  const n = ch.codePointAt(0);
+  return n > 127;
+}
+
+function isIdentPart(ch) {
+  if (!ch) return false;
+  if (/[A-Za-z0-9_$]/.test(ch)) return true;
+  const n = ch.codePointAt(0);
+  return n > 127;
+}
+
+function isNameStart(cp) {
+  if (!cp) return false;
+  const n = cp.codePointAt(0);
+  return cp === ':' || (cp >= 'A' && cp <= 'Z') || cp === '_' || (cp >= 'a' && cp <= 'z') ||
+    (n >= 0xC0 && n <= 0xD6) || (n >= 0xD8 && n <= 0xF6) || (n >= 0xF8 && n <= 0x2FF) ||
+    (n >= 0x370 && n <= 0x37D) || (n >= 0x37F && n <= 0x1FFF) ||
+    (n >= 0x200C && n <= 0x200D) || (n >= 0x2070 && n <= 0x218F) ||
+    (n >= 0x2C00 && n <= 0x2FEF) || (n >= 0x3001 && n <= 0xD7FF) ||
+    (n >= 0xF900 && n <= 0xFDCF) || (n >= 0xFDF0 && n <= 0xFFFD) ||
+    (n >= 0x10000 && n <= 0xEFFFF);
+}
+
+function isNameChar(cp) {
+  if (!cp) return false;
+  const n = cp.codePointAt(0);
+  return isNameStart(cp) || cp === '-' || cp === '.' || (cp >= '0' && cp <= '9') ||
+    n === 0xB7 || (n >= 0x0300 && n <= 0x036F) || (n >= 0x203F && n <= 0x2040);
+}
+
+function step(s, i) {
+  const n = s.codePointAt(i);
+  return i + (n > 0xffff ? 2 : 1);
+}
+
+function isStringLiteral(text) {
+  return /^'(?:\\.|[^'\\])*'$/.test(text) || /^"(?:\\.|[^"\\])*"$/.test(text);
+}
+
+function unwrapParens(text) {
+  let t = text.trim();
+  while (t.startsWith('(') && t.endsWith(')')) {
+    let depth = 0;
+    let wraps = true;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] === '(') depth++;
+      else if (t[i] === ')') {
+        depth--;
+        if (depth === 0 && i !== t.length - 1) {
+          wraps = false;
+          break;
+        }
+      }
+    }
+    if (!wraps || depth !== 0) break;
+    t = t.slice(1, -1).trim();
+  }
+  return t;
+}
+
+function splitArgs(callText) {
+  const open = callText.indexOf('(');
+  const close = callText.lastIndexOf(')');
+  const inner = callText.slice(open + 1, close);
+  const args = [];
+  let depth = 0;
+  let quote = null;
+  let cur = '';
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i];
+    if (quote) {
+      cur += c;
+      if (c === '\\' && i + 1 < inner.length) {
+        cur += inner[++i];
+        continue;
+      }
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      cur += c;
+      continue;
+    }
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') depth--;
+    if (c === ',' && depth === 0) {
+      args.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += c;
+  }
+  if (cur.trim()) args.push(cur.trim());
+  return args;
+}
+
+/**
+ * §11.1.2 QualifiedIdentifier. The emitted call is the proved constructor.
+ * @param {string} left
+ * @param {string} local
+ * @param {Set<string>} needs
+ * @param {string} source
+ * @param {number} index
+ */
+function lowerQual(left, local, needs, source, index) {
+  const localLit = JSON.stringify(local);
+  const trimmed = unwrapParens(left.trim());
+  if (trimmed === '*' || trimmed === 'null' || /^['"`]/.test(trimmed)) {
+    syntaxError(QUAL, source, index);
+  }
+  if (/^new\s+QName\b/.test(trimmed)) {
+    const args = splitArgs(trimmed);
+    const first = args[0] ? args[0].trim() : '';
+    if (args.length === 0 || first === 'null' || isStringLiteral(first)) {
+      syntaxError(QUAL, source, index);
+    }
+    needs.add('QName');
+    needs.add('Namespace');
+    return `new QName(new Namespace(${left.trim()}), ${localLit})`;
+  }
+  needs.add('QName');
+  return `new QName(${left.trim()}, ${localLit})`;
+}
+
+/**
+ * §11.2.4. The objects are FilterLocalName, FilterKind, FilterTrue, and
+ * FilterFalse. filter() rejects every other test.
+ * @param {string} inner
+ * @param {string} source
+ * @param {number} index
+ */
+function lowerFilter(inner, source, index) {
+  const t = inner.trim();
+  if (t === 'true') return '{ true: true }';
+  if (t === 'false') return '{ false: true }';
+  let m = t.match(/^localName\s*==\s*(["'])([\s\S]*)\1$/);
+  if (m && !m[2].includes(m[1])) return `{ localName: ${JSON.stringify(m[2])} }`;
+  m = t.match(/^nodeKind\s*==\s*(["'])([\s\S]*)\1$/);
+  if (m && !m[2].includes(m[1])) return `{ kind: ${JSON.stringify(m[2])} }`;
+  syntaxError(CLOSED, source, index);
+}
+
+function escapeTemplateStatic(text) {
+  return text.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
+}
+
+function emitTemplate(tag, parts) {
+  let body = '';
+  for (const part of parts) {
+    if (part.type === 'static') body += escapeTemplateStatic(part.text);
+    else body += '${' + part.code + '}';
+  }
+  return tag + '`' + body + '`';
+}
+
+function injectImports(code, needs) {
+  const names = IMPORT_ORDER.filter((name) => needs.has(name));
+  if (names.length === 0) return code;
+  const re = /import\s*\{([^}]*)\}\s*from\s*(['"])@e5x\/runtime\2/;
+  const found = code.match(re);
+  if (found) {
+    const existing = new Set();
+    for (const spec of found[1].split(',')) {
+      const piece = spec.trim();
+      if (!piece) continue;
+      const imported = piece.split(/\s+as\s+/)[0].trim();
+      existing.add(imported);
+    }
+    const missing = names.filter((name) => !existing.has(name));
+    if (missing.length === 0) return code;
+    const body = found[1].trim().replace(/,\s*$/, '');
+    const joined = body ? `${body}, ${missing.join(', ')}` : missing.join(', ');
+    return code.replace(re, `import { ${joined} } from ${found[2]}@e5x/runtime${found[2]}`);
+  }
+  const line = `import { ${names.join(', ')} } from '@e5x/runtime';\n`;
+  if (code.startsWith('#!')) {
+    const nl = code.indexOf('\n');
+    if (nl < 0) return code + '\n' + line;
+    return code.slice(0, nl + 1) + line + code.slice(nl + 1);
+  }
+  return line + code;
+}
+
+function scan(source, ctx, endOnBrace) {
+  const s = source;
+  let i = 0;
+  let out = '';
+  let expect = 'expr';
+  let afterDot = false;
+  let valueStart = 0;
+  let brace = 0;
+  const values = [];
+
+  function startValue() {
+    valueStart = out.length;
+  }
+
+  function readIdent(at) {
+    if (!isIdentStart(s[at])) return null;
+    let j = step(s, at);
+    while (j < s.length && isIdentPart(s[j])) j = step(s, j);
+    return { text: s.slice(at, j), end: j };
+  }
+
+  function skipWsFrom(at) {
+    let j = at;
+    while (j < s.length && /[ \t]/.test(s[j])) j++;
+    return j;
+  }
+
+  function wordAt(at, word) {
+    if (!s.startsWith(word, at)) return false;
+    return !isIdentPart(s[at + word.length]);
+  }
+
+  while (i < s.length) {
+    const ch = s[i];
+
+    if (endOnBrace && ch === '}' && brace === 0) break;
+
+    if (ch === '\n') {
+      out += ch;
+      i++;
+      // ASI. A newline ends a statement when the next token cannot continue
+      // the expression, so `default xml namespace` can follow an import.
+      if (expect === 'binop') {
+        let j = i;
+        while (j < s.length && (s[j] === ' ' || s[j] === '\t' || s[j] === '\r')) j++;
+        const c = s[j];
+        const continues = c === '.' || c === '[' || c === '(' || c === ',' ||
+          (c !== undefined && '+-*/%&|^<>?:=!'.includes(c));
+        if (!continues) expect = 'expr';
+      }
+      continue;
+    }
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\f') {
+      out += ch;
+      i++;
+      continue;
+    }
+
+    if (ch === '/' && s[i + 1] === '/') {
+      const nl = s.indexOf('\n', i);
+      const end = nl < 0 ? s.length : nl;
+      out += s.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === '/' && s[i + 1] === '*') {
+      const end = s.indexOf('*/', i + 2);
+      if (end < 0) syntaxError('E5X: unterminated comment.', s, i);
+      out += s.slice(i, end + 2);
+      i = end + 2;
+      continue;
+    }
+
+    if (ch === '\'' || ch === '"') {
+      const end = scanQuoted(s, i);
+      if (expect === 'expr') startValue();
+      out += s.slice(i, end);
+      i = end;
+      expect = 'binop';
+      afterDot = false;
+      continue;
+    }
+
+    if (ch === '`') {
+      const copied = copyTemplate(s, i, ctx);
+      if (expect === 'expr') startValue();
+      out += copied.text;
+      i = copied.end;
+      expect = 'binop';
+      afterDot = false;
+      continue;
+    }
+
+    if (ch === '/' && expect === 'expr' && s[i + 1] !== '/' && s[i + 1] !== '*') {
+      const end = scanRegex(s, i);
+      startValue();
+      out += s.slice(i, end);
+      i = end;
+      expect = 'binop';
+      continue;
+    }
+
+    if (isIdentStart(ch) || (afterDot && isIdentStart(ch))) {
+      const ident = readIdent(i);
+      const word = ident.text;
+      i = ident.end;
+
+      if (afterDot) {
+        out += word;
+        afterDot = false;
+        expect = 'binop';
+        continue;
+      }
+
+      if (expect === 'new') {
+        out += word;
+        expect = 'binop';
+        continue;
+      }
+
+      if (word === 'for') {
+        const look = skipWsFrom(i);
+        const gap = s.slice(i, look);
+        if (/^[ \t]*$/.test(gap) && wordAt(look, 'each')) {
+          syntaxError(CLOSED, ctx.source, i - word.length);
+        }
+      }
+
+      if (word === 'default' && expect === 'expr') {
+        const lowered = tryDefaultNamespace(s, i - word.length, ctx);
+        if (lowered) {
+          startValue();
+          out += lowered.code;
+          i = lowered.end;
+          expect = 'binop';
+          continue;
+        }
+      }
+
+      if (expect === 'expr' && word === 'new') {
+        startValue();
+        out += word;
+        expect = 'new';
+        continue;
+      }
+
+      if (expect === 'expr' && OPERAND_KEYWORDS.has(word)) {
+        out += word;
+        expect = 'expr';
+        continue;
+      }
+
+      if (expect === 'expr' && PAREN_KEYWORDS.has(word)) {
+        out += word;
+        expect = 'expr';
+        continue;
+      }
+
+      if (expect === 'binop' && (word === 'in' || word === 'instanceof' || word === 'of')) {
+        out += word;
+        expect = 'expr';
+        continue;
+      }
+
+      if (expect === 'expr') startValue();
+      out += word;
+      expect = 'binop';
+      continue;
+    }
+
+    if (ch >= '0' && ch <= '9') {
+      const end = scanNumber(s, i);
+      if (expect === 'expr') startValue();
+      out += s.slice(i, end);
+      i = end;
+      expect = 'binop';
+      afterDot = false;
+      continue;
+    }
+
+    if (ch === '.' && expect === 'expr' && s[i + 1] >= '0' && s[i + 1] <= '9') {
+      const end = scanNumber(s, i);
+      startValue();
+      out += s.slice(i, end);
+      i = end;
+      expect = 'binop';
+      continue;
+    }
+
+    if (ch === '.' && expect === 'binop') {
+      if (s[i + 1] === '.' && s[i + 2] === '.') {
+        out += '...';
+        i += 3;
+        expect = 'expr';
+        continue;
+      }
+      if (s[i + 1] === '.' && s[i + 2] !== '.') {
+        const name = readDescendant(s, i + 2);
+        if (!name) syntaxError('E5X: descendant accessor expects a name or "*".', s, i);
+        out += `.descendants(${JSON.stringify(name.text)})`;
+        i = name.end;
+        expect = 'binop';
+        continue;
+      }
+      if (s[i + 1] === '@') {
+        const name = readAttribute(s, i + 2);
+        if (!name) syntaxError('E5X: attribute identifier expects a name or "*".', s, i);
+        if (name.text === '*') out += '.attributes()';
+        else out += `.attribute(${JSON.stringify(name.text)})`;
+        i = name.end;
+        expect = 'binop';
+        continue;
+      }
+      if (s[i + 1] === '(') {
+        const close = matchParen(s, i + 1);
+        out += `.filter(${lowerFilter(s.slice(i + 2, close - 1), ctx.source, i)})`;
+        i = close;
+        expect = 'binop';
+        continue;
+      }
+      out += '.';
+      i++;
+      afterDot = true;
+      expect = 'expr';
+      continue;
+    }
+
+    if (ch === ':' && s[i + 1] === ':' && expect === 'binop') {
+      const local = readQualLocal(s, i + 2);
+      if (!local) syntaxError('E5X: qualified identifier expects a local name.', s, i);
+      const left = out.slice(valueStart);
+      out = out.slice(0, valueStart) + lowerQual(left, local.text, ctx.needs, ctx.source, i);
+      i = local.end;
+      expect = 'binop';
+      continue;
+    }
+
+    if (ch === '<' && expect === 'expr') {
+      const xml = tryXml(s, i, ctx);
+      if (xml) {
+        startValue();
+        out += xml.code;
+        i = xml.end;
+        expect = 'binop';
+        continue;
+      }
+    }
+
+    if (ch === '{') {
+      out += '{';
+      i++;
+      brace++;
+      expect = 'expr';
+      continue;
+    }
+    if (ch === '}') {
+      out += '}';
+      i++;
+      brace--;
+      expect = 'expr';
+      continue;
+    }
+    if (ch === '(') {
+      if (expect === 'binop' || expect === 'new') values.push(valueStart);
+      else {
+        startValue();
+        values.push(valueStart);
+      }
+      out += '(';
+      i++;
+      expect = 'expr';
+      continue;
+    }
+    if (ch === ')') {
+      out += ')';
+      i++;
+      if (values.length) valueStart = values.pop();
+      expect = 'binop';
+      continue;
+    }
+    if (ch === '[') {
+      if (expect === 'binop') values.push(valueStart);
+      else {
+        startValue();
+        values.push(valueStart);
+      }
+      out += '[';
+      i++;
+      expect = 'expr';
+      continue;
+    }
+    if (ch === ']') {
+      out += ']';
+      i++;
+      if (values.length) valueStart = values.pop();
+      expect = 'binop';
+      continue;
+    }
+
+    const op = readOperator(s, i, expect);
+    if (op) {
+      out += op.text;
+      i += op.text.length;
+      expect = op.expect;
+      afterDot = false;
+      continue;
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return { code: out, index: i };
+}
+
+function readOperator(s, i, expect) {
+  const two = s.slice(i, i + 4);
+  const ops = [
+    '>>>=', '>>=', '<<=', '===', '!==', '>>>', '**=', '&&=', '||=', '??=',
+    '==', '!=', '<=', '>=', '<<', '>>', '&&', '||', '??', '+=', '-=', '*=',
+    '/=', '%=', '&=', '|=', '^=', '=>', '**', '++', '--'
+  ];
+  for (const op of ops) {
+    if (two.startsWith(op) || s.startsWith(op, i)) {
+      if (op === '++' || op === '--') {
+        return { text: op, expect: expect === 'expr' ? 'expr' : 'binop' };
+      }
+      if (op === '=>' || op.endsWith('=')) return { text: op, expect: 'expr' };
+      return { text: op, expect: 'expr' };
+    }
+  }
+  const one = s[i];
+  if ('+-*/%&|^~!?:='.includes(one) && !(one === '=' && s[i + 1] === '=')) {
+    if ((one === '+' || one === '-') && expect === 'expr') return { text: one, expect: 'expr' };
+    if (one === '!' || one === '~') return { text: one, expect: 'expr' };
+    if (one === '=') return { text: one, expect: 'expr' };
+    if (one === '?' || one === ':') return { text: one, expect: 'expr' };
+    if ('+-*/%&|^<>'.includes(one)) return { text: one, expect: 'expr' };
+  }
+  if (one === ',') return { text: ',', expect: 'expr' };
+  if (one === ';') return { text: ';', expect: 'expr' };
+  return null;
+}
+
+function scanQuoted(s, i) {
+  const q = s[i];
+  let j = i + 1;
+  while (j < s.length) {
+    if (s[j] === '\\') {
+      j += 2;
+      continue;
+    }
+    if (s[j] === q) return j + 1;
+    j++;
+  }
+  syntaxError('E5X: unterminated string.', s, i);
+}
+
+function scanRegex(s, i) {
+  let j = i + 1;
+  let klass = false;
+  while (j < s.length) {
+    if (s[j] === '\\') {
+      j += 2;
+      continue;
+    }
+    if (s[j] === '[') klass = true;
+    else if (s[j] === ']') klass = false;
+    else if (s[j] === '/' && !klass) {
+      j++;
+      while (j < s.length && /[a-z]/i.test(s[j])) j++;
+      return j;
+    } else if (s[j] === '\n') break;
+    j++;
+  }
+  syntaxError('E5X: unterminated regular expression.', s, i);
+}
+
+function scanNumber(s, i) {
+  let j = i;
+  if (s[j] === '0' && (s[j + 1] === 'x' || s[j + 1] === 'X' || s[j + 1] === 'b' ||
+      s[j + 1] === 'B' || s[j + 1] === 'o' || s[j + 1] === 'O')) {
+    j += 2;
+    while (j < s.length && /[0-9a-fA-F_]/.test(s[j])) j++;
+    return j;
+  }
+  while (j < s.length && /[0-9_]/.test(s[j])) j++;
+  if (s[j] === '.') {
+    j++;
+    while (j < s.length && /[0-9_]/.test(s[j])) j++;
+  }
+  if (s[j] === 'e' || s[j] === 'E') {
+    j++;
+    if (s[j] === '+' || s[j] === '-') j++;
+    while (j < s.length && /[0-9_]/.test(s[j])) j++;
+  }
+  if (s[j] === 'n') j++;
+  return j;
+}
+
+function copyTemplate(s, i, ctx) {
+  let j = i + 1;
+  let text = '`';
+  while (j < s.length) {
+    if (s[j] === '\\') {
+      text += s[j] + (s[j + 1] || '');
+      j += 2;
+      continue;
+    }
+    if (s[j] === '`') {
+      text += '`';
+      return { text, end: j + 1 };
+    }
+    if (s[j] === '$' && s[j + 1] === '{') {
+      const inner = scan(s.slice(j + 2), ctx, true);
+      text += '${' + inner.code + '}';
+      j = j + 2 + inner.index + 1;
+      continue;
+    }
+    text += s[j];
+    j++;
+  }
+  syntaxError('E5X: unterminated template.', s, i);
+}
+
+function readDescendant(s, i) {
+  if (s[i] === '*') return { text: '*', end: i + 1 };
+  if (s[i] === '@') {
+    if (s[i + 1] === '*') return { text: '@*', end: i + 2 };
+    const name = readXmlIdent(s, i + 1);
+    if (!name) return null;
+    return { text: '@' + name.text, end: name.end };
+  }
+  return readXmlIdent(s, i);
+}
+
+function readAttribute(s, i) {
+  if (s[i] === '*') return { text: '*', end: i + 1 };
+  return readXmlIdent(s, i);
+}
+
+function readXmlIdent(s, i) {
+  if (!isIdentStart(s[i])) return null;
+  let j = step(s, i);
+  while (j < s.length && isIdentPart(s[j])) j = step(s, j);
+  return { text: s.slice(i, j), end: j };
+}
+
+function readQualLocal(s, i) {
+  let j = i;
+  while (j < s.length && /[ \t]/.test(s[j])) j++;
+  if (s[j] === '*') return { text: '*', end: j + 1 };
+  return readXmlIdent(s, j);
+}
+
+function matchParen(s, i) {
+  if (s[i] !== '(') syntaxError('E5X: expected "(".', s, i);
+  let depth = 0;
+  let quote = null;
+  for (let j = i; j < s.length; j++) {
+    const c = s[j];
+    if (quote) {
+      if (c === '\\') {
+        j++;
+        continue;
+      }
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === '\'' || c === '`') {
+      quote = c;
+      continue;
+    }
+    if (c === '(') depth++;
+    else if (c === ')') {
+      depth--;
+      if (depth === 0) return j + 1;
+    }
+  }
+  syntaxError('E5X: unclosed filter.', s, i);
+}
+
+/**
+ * §12.1 default xml namespace = Expression → XML.setDefaultNamespace.
+ * The scope chain is not walked. The runtime stores one cell.
+ */
+function tryDefaultNamespace(s, at, ctx) {
+  if (!s.startsWith('default', at)) return null;
+  let j = at + 'default'.length;
+  if (isIdentPart(s[j])) return null;
+  j = skipSpaces(s, j);
+  if (!wordHere(s, j, 'xml')) return null;
+  j = skipSpaces(s, j + 3);
+  if (!wordHere(s, j, 'namespace')) return null;
+  j = skipSpaces(s, j + 'namespace'.length);
+  if (s[j] !== '=') return null;
+  j = skipSpaces(s, j + 1);
+  const bounded = readExprSource(s, j);
+  const rewritten = scan(bounded.text, ctx, false);
+  ctx.needs.add('XML');
+  return { code: `XML.setDefaultNamespace(${rewritten.code.trim()})`, end: bounded.end };
+}
+
+function skipSpaces(s, i) {
+  let j = i;
+  while (j < s.length && /[ \t\r\n]/.test(s[j])) j++;
+  return j;
+}
+
+function wordHere(s, i, word) {
+  return s.startsWith(word, i) && !isIdentPart(s[i + word.length]);
+}
+
+function readExprSource(s, i) {
+  let j = i;
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  while (j < s.length) {
+    const c = s[j];
+    if (quote) {
+      if (escaped) {
+        escaped = false;
+        j++;
+        continue;
+      }
+      if (c === '\\') {
+        escaped = true;
+        j++;
+        continue;
+      }
+      if (c === quote) quote = null;
+      j++;
+      continue;
+    }
+    if (c === '"' || c === '\'' || c === '`') {
+      quote = c;
+      j++;
+      continue;
+    }
+    if (c === '/' && s[j + 1] === '/') {
+      const nl = s.indexOf('\n', j);
+      j = nl < 0 ? s.length : nl;
+      continue;
+    }
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') {
+      if (depth === 0) break;
+      depth--;
+    } else if (depth === 0 && (c === ';' || c === '\n' || c === ',')) {
+      break;
+    }
+    j++;
+  }
+  return { text: s.slice(i, j), end: j };
+}
+
+function tryXml(s, i, ctx) {
+  if (s[i] !== '<') return null;
+  if (s.startsWith('<>', i)) {
+    const frag = parseFragment(s, i, ctx);
+    ctx.needs.add('xmlList');
+    return frag;
+  }
+  if (isNameStart(s[i + 1])) {
+    const el = parseElement(s, i, ctx);
+    ctx.needs.add('xml');
+    return el;
+  }
+  return null;
+}
+
+function readXmlName(s, i) {
+  if (!isNameStart(s[i])) return null;
+  let j = step(s, i);
+  while (j < s.length && isNameChar(s[j])) j = step(s, j);
+  return { name: s.slice(i, j), end: j };
+}
+
+function parseHole(s, i, ctx) {
+  if (s[i] !== '{') syntaxError('E5X: a hole starts with "{".', s, i);
+  let depth = 0;
+  let quote = null;
+  let j = i;
+  while (j < s.length) {
+    const c = s[j];
+    if (quote) {
+      if (c === '\\') {
+        j += 2;
+        continue;
+      }
+      if (c === quote) quote = null;
+      j++;
+      continue;
+    }
+    if (c === '"' || c === '\'' || c === '`') {
+      quote = c;
+      j++;
+      continue;
+    }
+    if (c === '{') depth++;
+    else if (c === '}') {
+      depth--;
+      if (depth === 0) {
+        const inner = s.slice(i + 1, j);
+        const rewritten = scan(inner, ctx, false);
+        return { code: rewritten.code.trim(), end: j + 1 };
+      }
+    }
+    j++;
+  }
+  syntaxError('E5X: unclosed hole. Holes use balanced braces.', s, i);
+}
+
+function skipXmlWs(s, i) {
+  let j = i;
+  while (j < s.length && (s[j] === ' ' || s[j] === '\t' || s[j] === '\n' || s[j] === '\r')) j++;
+  return j;
+}
+
+function scanXmlQuoted(s, i) {
+  const q = s[i];
+  let j = i + 1;
+  while (j < s.length) {
+    if (s[j] === q) return j + 1;
+    j++;
+  }
+  syntaxError('E5X: unclosed attribute value.', s, i);
+}
+
+function scanMarkup(s, i) {
+  if (s.startsWith('<!--', i)) {
+    const end = s.indexOf('-->', i + 4);
+    if (end < 0) syntaxError('E5X: unclosed comment in an XML literal.', s, i);
+    return end + 3;
+  }
+  if (s.startsWith('<![CDATA[', i)) {
+    const end = s.indexOf(']]>', i + 9);
+    if (end < 0) syntaxError('E5X: unclosed CDATA in an XML literal.', s, i);
+    return end + 3;
+  }
+  if (s.startsWith('<?', i)) {
+    const end = s.indexOf('?>', i + 2);
+    if (end < 0) syntaxError('E5X: unclosed processing instruction in an XML literal.', s, i);
+    return end + 2;
+  }
+  return null;
+}
+
+/**
+ * §11.1.4 XMLInitialiser. Holes stay `${…}` in the Phase 1 template.
+ * Static text is the source between holes. An attribute hole is unquoted.
+ */
+function parseElement(s, i, ctx) {
+  const parts = [];
+  let cursor = i;
+  function flush(to) {
+    if (to > cursor) parts.push({ type: 'static', text: s.slice(cursor, to) });
+    cursor = to;
+  }
+  function takeHole(at) {
+    const hole = parseHole(s, at, ctx);
+    flush(at);
+    parts.push({ type: 'hole', code: hole.code });
+    cursor = hole.end;
+    return hole.end;
+  }
+
+  if (s[i] !== '<') return null;
+  const name = readXmlName(s, i + 1);
+  if (!name) return null;
+  let j = name.end;
+  while (j < s.length) {
+    j = skipXmlWs(s, j);
+    if (s.startsWith('/>', j)) {
+      j += 2;
+      flush(j);
+      return { code: emitTemplate('xml', parts), end: j, parts };
+    }
+    if (s[j] === '>') {
+      j++;
+      break;
+    }
+    if (s[j] === '{') {
+      j = takeHole(j);
+      continue;
+    }
+    const attr = readXmlName(s, j);
+    if (!attr) syntaxError('E5X: XML literal attribute is not a name.', s, j);
+    j = skipXmlWs(s, attr.end);
+    if (s[j] !== '=') syntaxError('E5X: XML literal attribute has no value.', s, j);
+    j = skipXmlWs(s, j + 1);
+    if (s[j] === '"' || s[j] === '\'') j = scanXmlQuoted(s, j);
+    else if (s[j] === '{') j = takeHole(j);
+    else syntaxError('E5X: XML literal attribute value is a quote or a hole.', s, j);
+  }
+  while (j < s.length) {
+    if (s[j] === '{') {
+      j = takeHole(j);
+      continue;
+    }
+    if (s.startsWith('</', j)) {
+      const endName = readXmlName(s, j + 2);
+      if (!endName || endName.name !== name.name) {
+        syntaxError('E5X: XML literal end tag does not match.', s, j);
+      }
+      const close = skipXmlWs(s, endName.end);
+      if (s[close] !== '>') syntaxError('E5X: XML literal end tag is unclosed.', s, j);
+      j = close + 1;
+      flush(j);
+      return { code: emitTemplate('xml', parts), end: j, parts };
+    }
+    const markup = scanMarkup(s, j);
+    if (markup !== null) {
+      j = markup;
+      continue;
+    }
+    if (s[j] === '<' && isNameStart(s[j + 1])) {
+      const child = parseElement(s, j, ctx);
+      flush(j);
+      parts.push(...child.parts);
+      j = child.end;
+      cursor = j;
+      continue;
+    }
+    j++;
+  }
+  syntaxError('E5X: XML literal is unclosed.', s, i);
+}
+
+/**
+ * §11.1.5 XMLListInitialiser. The source form stays `<>…</>`.
+ */
+function parseFragment(s, i, ctx) {
+  if (!s.startsWith('<>', i)) return null;
+  const parts = [{ type: 'static', text: '<>' }];
+  let j = i + 2;
+  let cursor = j;
+  function flush(to) {
+    if (to > cursor) parts.push({ type: 'static', text: s.slice(cursor, to) });
+    cursor = to;
+  }
+  while (j < s.length) {
+    if (s.startsWith('</>', j)) {
+      flush(j);
+      parts.push({ type: 'static', text: '</>' });
+      return { code: emitTemplate('xmlList', parts), end: j + 3, parts };
+    }
+    if (s[j] === '{') {
+      const hole = parseHole(s, j, ctx);
+      flush(j);
+      parts.push({ type: 'hole', code: hole.code });
+      j = hole.end;
+      cursor = j;
+      continue;
+    }
+    const markup = scanMarkup(s, j);
+    if (markup !== null) {
+      j = markup;
+      continue;
+    }
+    if (s[j] === '<' && isNameStart(s[j + 1])) {
+      const child = parseElement(s, j, ctx);
+      flush(j);
+      parts.push(...child.parts);
+      j = child.end;
+      cursor = j;
+      continue;
+    }
+    j++;
+  }
+  syntaxError('E5X: XMLList literal is unclosed. The form is <>…</>.', s, i);
+}

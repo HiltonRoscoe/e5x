@@ -1,9 +1,9 @@
 # Implementation Status
 
-Working project name: **E5X** (E4X with modern DX and XQuery annex).
-Last updated: 2026-11-06
+Working project name: **E5X** (E4X with modern DX). The XQuery annex is deferred.
+Last updated: 2026-11-07
 
-The Dafny checkpoint and the Phase 4 scoreboard are the current Dafny record. The overview is the current project status. Older phase notes further down are the original roadmap and are superseded where they disagree with those two sections.
+The Dafny checkpoint and the Phase 4 scoreboard are the current Dafny record. The overview is the current project status. Phase 6, the query annex, is deferred. Older phase notes further down are the original roadmap and are superseded where they disagree with those two sections.
 
 ---
 
@@ -20,9 +20,45 @@ The Dafny checkpoint and the Phase 4 scoreboard are the current Dafny record. Th
 | Dafny — XDM reference model | Types, `WellFormed`, accessors, `DepthBound` | ✅ Proved, including `DepthBound` |
 | Dafny — E4X mutations | `AddNamespaceBinding` and `DeleteChild` proved. `InsertChild` / `ReplaceChild` prove `WellFormed_NoDepth`. `Acyclic(store')` is still `assume {:axiom}` | ✅ Gate passes. Two axioms remain |
 | Babel plugin | E4X literal → `createElement` / `createList` from `@e5x/runtime` | ✅ |
+| `@e5x/syntax` | `*.e5x.js` Node loader and Vite plugin, one shared transform | ✅ Literals become `xml` / `xmlList` templates. `.@`, `..`, `.()`, `::`, and `default xml namespace` lower to the proved calls. `..name` stays `descendants("name")`, which is residue and throws. A filter outside the closed tests, and `for each`, are syntax errors that point at `filter` and `for...of` |
 | Runtime | DOM refinement of the proved surface in `packages/runtime` | ✅ Read path, serialisation, namespace bindings, child-list mutations, constructors, read-only property trap. XML and XMLList literals via `xml` / `xmlList` tagged templates and string constructors. Navigation: `descendants`, `attribute`, `child`, `childIndex`, `parent`, `contains`, `copy`, `hasOwnProperty`, `propertyIsEnumerable`, `filter`, and `propertyNames`. Settings, one default-namespace cell, spec `toXMLString`, `valueOf` returning the node, and `namespace`, `namespaceDeclarations`, `removeNamespace`, `setLocalName`, and `setNamespace`. Assignment and deletion, `appendChild`, `prependChild`, `insertChildBefore`, `insertChildAfter`, `setChildren`, `replace`, and `addXml` |
-| Query backend (FontoXPath) | XPath 3.1 / XQuery 3.1 integration | 🔲 Not started. No Dafny proof |
-| E5X query syntax | `query from … where … return` / `xquery` tagged template | 🔲 Not started. No Dafny proof |
+| Query backend (FontoXPath) | XPath 3.1 / XQuery 3.1 integration | 🔲 Deferred. Phase 6 is not in this tree. No Dafny proof. No FontoXPath dependency |
+| E5X query syntax | `query from … where … return` / `xquery` tagged template | 🔲 Deferred. Phase 6 is not in this tree. No Dafny proof |
+
+---
+
+## Syntax host
+
+ECMA-357 2nd Edition, December 2005 (`references/ECMA-357_2nd_edition_december_2005.pdf`). `@e5x/syntax` (`packages/syntax`) lowers punctuators in `*.e5x.js` onto the proved runtime. The Node loader and the Vite plugin share one transform. Ordinary `.js` stays on `@e5x/babel-plugin`: JSX literals become `createElement` / `createList`, and `+=` of a literal becomes `addXml`.
+
+| Source | Emitted call | Clause |
+|---|---|---|
+| `<order>…</order>` and `<>…</>` | `xml` / `xmlList` tagged templates. Holes stay holes | §11.1.4, §11.1.5 |
+| `base.@name`, `base.@*` | `base.attribute("name")`, `base.attributes()` | §11.1.1 |
+| `base..name`, `base..*` | `base.descendants("name")`, `base.descendants("*")` | §11.2.3. A plain name is `ToXMLNameString` residue (`Accessors.dfy` `DescendantsByIdent`). The call is still emitted. The runtime throws. `"*"` is the proved wildcard |
+| `ns::local` when `ns` is a `Namespace` or a QName expression with a uri | `new QName(...)` | §11.1.2. A raw string namespace and a null-uri QName are a syntax error (`Identifiers.dfy` `QualUnresolved`). They are not rewritten into a residue call |
+| `base.(localName == "item")`, `base.(nodeKind == "element")`, `base.(true)`, `base.(false)` | `base.filter(...)` | §11.2.4. Any other predicate is a syntax error. The message points at `filter`’s closed tests and at `for...of` |
+| `default xml namespace = "…"` | `XML.setDefaultNamespace("…")` | §12.1. The scope chain is not walked (§12.1.1 stays residue) |
+
+`for each` is that same syntax error. `Statements.dfy` `ForEach` remains the ECMA-357 §12.3 enumeration. The E5X `for-each-in` statement is not implemented. `setName` (§13.4.4.35) and `new QName("local")` stay as written.
+
+From the repository root:
+
+```sh
+node --import @e5x/syntax/register ./examples/node/order.e5x.js
+```
+
+That program prints the item text `Tea`, the same descendant and namespace as `examples/node/order.mjs`, and the edited employees document. `order..item` is executed and throws `TypeError`. `order..*` filtered by `localName == 'item'` is `Tea`. `order.@id` is empty. `order.@*` stringifies to `1`.
+
+The Vite page is `examples/browser/order.html` with `examples/browser/main.e5x.js`. Build it with:
+
+```sh
+node ./node_modules/vite/bin/vite.js build --config ./examples/browser/vite.config.js
+```
+
+Output is `examples/browser/dist/` (`dist/` is gitignored). `#out` is `Tea`. `examples/browser/index.html` remains the IIFE page. `examples/browser/e5x.js` is generated by `scripts/bundle-browser-example.mjs`.
+
+Phase 6 is deferred. There is no `xpath` method and no `xquery` template. Annex A and the E5X query syntax stay outside the 133/133 ratio.
 
 ---
 

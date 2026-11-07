@@ -39,7 +39,7 @@ Analysis of ECMA-357's normative references: how each is used, whether it is man
 ### XML Path Language (XPath)
 - **Cited:** 1.0 (1999)
 - **Target:** XPath 3.1 (2017) — see `references/xpath-31.xml`
-- **Usage:** **Optional (Annex A, non-normative).** Used only by the optional `xpath(XPathExpression)` methods on `XML` and `XMLList`. The node-set-to-XMLList conversion is explicitly implementation-defined. XPath 3.1 sequences of nodes satisfy the same semantic intent.
+- **Usage:** **Optional (Annex A, non-normative).** The cited use is the optional `xpath(XPathExpression)` methods on `XML` and `XMLList`. Those methods are not in this tree. Phase 6 is deferred. The node-set-to-XMLList conversion is explicitly implementation-defined. XPath 3.1 sequences of nodes satisfy the same semantic intent.
 
 ---
 
@@ -114,7 +114,7 @@ This implementation uses the **XQuery/XPath Data Model 3.1 (XDM)** as its primar
 
 **Typed values.** XDM incorporates typed values natively via `dm:typed-value()` and `dm:type-name()`. An unvalidated node carries `xs:untyped` / `xs:untypedAtomic`; a schema-validated node carries the derived type (`xs:date`, `xs:integer`, etc.). This is exactly the mechanism §9 anticipated for future schema-driven type derivation. The Infoset alternative — PSVI (Post-Schema-Validation Infoset) — provides `[type definition]`, `[schema normalized value]`, and `[validity]` as augmented information item properties, but PSVI was designed as the Infoset's answer to the same problem XDM solves. XDM was built as a cleaner replacement for PSVI in the query context: it carries type annotations without PSVI's validation-status properties (`[validity]`, `[schema error code]`), which are outside E4X's scope. No Infoset or PSVI path is needed to reach typed values.
 
-**Query backend alignment.** The chosen query backend is FontoXPath, which operates natively on XDM semantics. If the E4X data model were specified in Infoset terms, every FontoXPath result would require a translation pass back through the Infoset vocabulary. Specifying in XDM terms means the query engine and the E4X runtime share the same conceptual node representation directly.
+**Query backend alignment.** The chosen query backend, when that phase is taken up, is FontoXPath, which operates natively on XDM semantics. That integration is deferred. This tree does not depend on FontoXPath. If the E4X data model were specified in Infoset terms, every FontoXPath result would require a translation pass back through the Infoset vocabulary. Specifying in XDM terms means a future query engine and the E4X runtime can share the same conceptual node representation directly.
 
 **Node identity.** XDM has a well-specified notion of node identity — two nodes are the same iff they share identity, independent of value equality. The Infoset has no formal identity model. This matters for E4X's `[[Equals]]` semantics and for the `[[TargetObject]]` write-through assignment, both of which require stable node identity.
 
