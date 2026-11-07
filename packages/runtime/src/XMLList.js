@@ -7,27 +7,29 @@ const { parsePropertyKey } = require('./XML');
  * @type {symbol}
  */
 const LIST_ITEMS = Symbol('e5x.listItems');
+const LIST_TARGET = Symbol('e5x.listTarget');
+const LIST_PROP = Symbol('e5x.listProp');
 
 const XMLLIST_MEMBERS = new Set([
   'length', 'item', 'children', 'attributes', 'elements', 'text', 'comments',
   'processingInstructions', 'hasComplexContent', 'hasSimpleContent',
   'descendants', 'attribute', 'child', 'parent', 'contains', 'copy',
   'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
+  'appendChild',
   '_get', '_hasProperty', 'toString', 'toXMLString', 'valueOf', 'toArray', 'constructor'
 ]);
 
 /**
- * Read-only property trap for XMLList. String keys go through [[Get]].
- * Assignment and deletion are [[Put]] / [[Delete]]. Those operations are
- * proved and are not wired up yet, so the traps throw.
+ * Property trap for XMLList. String keys are [[Get]], [[Put]], and [[Delete]].
+ * The item, target, and property slots stay host data.
  *
- * @ecma357 §9.2.1.1 XMLList.[[Get]](P)
+ * @ecma357 §9.2.1.1 XMLList.[[Get]](P), §9.2.1.2 [[Put]](P, V), §9.2.1.3 [[Delete]](P)
  * @proof dafny/E4XListPrototype.dfy#Get
  * @proof-status proven
  */
 const xmlListProxyHandler = {
   get(target, prop, receiver) {
-    if (prop === LIST_ITEMS) return target[LIST_ITEMS];
+    if (prop === LIST_ITEMS || prop === LIST_TARGET || prop === LIST_PROP) return target[prop];
     if (prop === Symbol.toStringTag) return 'XMLList';
     if (prop === Symbol.iterator) return target[Symbol.iterator].bind(receiver);
     if (typeof prop === 'symbol') return undefined;
@@ -37,15 +39,23 @@ const xmlListProxyHandler = {
     }
     return target._get.call(receiver, prop);
   },
-  set() {
-    throw new TypeError(
-      'E5X: property assignment (XMLList.[[Put]], ECMA-357 §9.2.1.2) is not available yet.'
-    );
+  set(target, prop, value) {
+    if (prop === LIST_ITEMS || prop === LIST_TARGET || prop === LIST_PROP) {
+      target[prop] = value;
+      return true;
+    }
+    if (typeof prop !== 'string') {
+      throw new TypeError('E5X: XMLList.[[Put]] expects a string property name (§9.2.1.2).');
+    }
+    require('./edit').putList(target, prop, value);
+    return true;
   },
-  deleteProperty() {
-    throw new TypeError(
-      'E5X: property deletion (XMLList.[[Delete]], ECMA-357 §9.2.1.3) is not available yet.'
-    );
+  deleteProperty(target, prop) {
+    if (typeof prop !== 'string') {
+      throw new TypeError('E5X: XMLList.[[Delete]] expects a string property name (§9.2.1.3).');
+    }
+    require('./edit').deleteList(target, prop);
+    return true;
   }
 };
 
@@ -73,11 +83,13 @@ class XMLList {
    * @proof dafny/Types.dfy#XMLList
    * @proof-status axiomatized
    *   `type XMLList = seq<XMLNode>` is the abstract sequence. This object is
-   *   that sequence plus the Proxy that dispatches [[Get]]. [[TargetObject]] and
-   *   [[TargetProperty]] are not stored: write-through assignment is [[Put]],
-   *   which is not wired up yet. The string form is ToXMLListFromString.
+   *   that sequence plus the Proxy that dispatches [[Get]]. Lists produced by
+   *   [[Get]] store [[TargetObject]] and [[TargetProperty]]. createList and the
+   *   other builders pass no target. The string form is ToXMLListFromString.
+   * @param {object|null} [target]
+   * @param {object|null} [prop]
    */
-  constructor(items = []) {
+  constructor(items = [], target = null, prop = null) {
     if (typeof items === 'string' || items === null) {
       const { listNodesFromString } = require('./fromString');
       const { XML } = require('./XML');
@@ -88,7 +100,28 @@ class XMLList {
       throw new TypeError('E5X: XMLList constructor expects an array of XML objects or a string.');
     }
     this[LIST_ITEMS] = items;
+    this[LIST_TARGET] = target;
+    this[LIST_PROP] = prop;
     return new Proxy(this, xmlListProxyHandler);
+  }
+
+  /**
+   * When this list holds one element, append the child to that element.
+   * Any other list is returned unchanged.
+   *
+   * @ecma357 §13.4.4.3 XML.prototype.appendChild (child)
+   * @proof dafny/HeapMut.dfy#AppendChild
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/edit.test.js
+   * @param {string|import('./XML').XML|XMLList} child
+   * @returns {import('./XML').XML|XMLList}
+   */
+  appendChild(child) {
+    const items = this[LIST_ITEMS];
+    if (items.length === 1 && items[0].nodeKind() === 'element') {
+      return items[0].appendChild(child);
+    }
+    return this;
   }
 
   // ===========================================================================
@@ -439,19 +472,19 @@ class XMLList {
    */
   _get(key) {
     const parsed = parsePropertyKey(key);
-    switch (parsed.kind) {
-      case 'numeric':
-        // Numeric: return the item at that index (or empty list if OOB).
-        return new XMLList(parsed.index < this[LIST_ITEMS].length
-          ? [this[LIST_ITEMS][parsed.index]]
-          : []);
-      case 'attr':
-      case 'child':
-        // Named / attr: aggregate _get(key) across all items.
-        return new XMLList(this[LIST_ITEMS].flatMap(x => x._get(key).toArray()));
+    if (parsed.kind === 'numeric') {
+      // Numeric [[Get]] has no [[TargetObject]] and no [[TargetProperty]].
+      const items = this[LIST_ITEMS];
+      return new XMLList(parsed.index < items.length ? [items[parsed.index]] : []);
     }
-    /* istanbul ignore next */
-    return new XMLList([]);
+    // Named / attr: aggregate element items. The result aims at this list.
+    const items = [];
+    for (const item of this[LIST_ITEMS]) {
+      if (item.nodeKind() !== 'element') continue;
+      items.push(...item._get(key).toArray());
+    }
+    const prop = { kind: parsed.kind, localName: parsed.localName, uri: null };
+    return new XMLList(items, { kind: 'list', list: this }, prop);
   }
 
   // ===========================================================================
@@ -557,4 +590,4 @@ class XMLList {
   toArray() { return [...this[LIST_ITEMS]]; }
 }
 
-module.exports = { XMLList };
+module.exports = { XMLList, LIST_ITEMS, LIST_TARGET, LIST_PROP };

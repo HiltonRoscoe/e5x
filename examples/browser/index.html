@@ -7,6 +7,7 @@
 <body>
   <p id="out"></p>
   <pre id="doc"></pre>
+  <pre id="edit"></pre>
   <script src="./e5x.js"></script>
   <script>
     const name = 'Tea';
@@ -28,6 +29,21 @@
       throw new Error(printed);
     }
     document.getElementById('doc').textContent = printed;
+
+    const employees = E5X.xml`<employees><employee><name>Ada</name></employee></employees>`;
+    employees.employee[0].name = 'John';
+    employees.employee.appendChild(E5X.xml`<title>Dev</title>`);
+    delete employees.employee[0].title;
+    const edited = employees.toXMLString();
+    if (edited.indexOf('John') < 0 || edited.indexOf('<title') >= 0) throw new Error(edited);
+    let cycle = false;
+    try {
+      employees.employee[0].appendChild(employees);
+    } catch (err) {
+      cycle = err && err.name === 'HierarchyRequestError';
+    }
+    if (!cycle || employees.toXMLString() !== edited) throw new Error('cycle');
+    document.getElementById('edit').textContent = edited;
   </script>
 </body>
 </html>

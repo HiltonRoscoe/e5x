@@ -2,9 +2,12 @@
 
 /**
  * Property access is [[Get]] / [[HasProperty]].
- * Assignment and deletion are unproved and throw.
+ * Assignment is [[Put]]. Deletion is [[Delete]].
  *
  * @proof dafny/Core.dfy#Get
+ * @proof dafny/HeapMut.dfy#XmlPut
+ * @proof dafny/HeapMut.dfy#XmlDelete
+ * @proof dafny/HeapMut.dfy#ListPut
  * @proof dafny/E4XListPrototype.dfy#Get
  */
 
@@ -45,12 +48,18 @@ describe('XML property trap — Core.dfy#Get', () => {
     assert.strictEqual(xml.elements('title').text().item(0).toString(), 'E5X');
   });
 
-  it('assignment throws', () => {
-    assert.throws(() => { xml.title = 'nope'; }, TypeError);
+  it('assignment writes the child text, and a numeric or bad value throws', () => {
+    xml.title = 'nope';
+    assert.strictEqual(xml.title.toString(), 'nope');
+    assert.throws(() => { xml.title = true; }, TypeError);
+    assert.strictEqual(xml.title.toString(), 'nope');
+    assert.throws(() => { xml[0] = 'x'; }, /numeric/);
   });
 
-  it('deletion throws', () => {
-    assert.throws(() => { delete xml.title; }, TypeError);
+  it('deletion removes the named child, and a numeric delete throws', () => {
+    assert.strictEqual(delete xml.title, true);
+    assert.strictEqual(xml.title.length(), 0);
+    assert.throws(() => { delete xml[0]; }, /numeric/);
   });
 });
 
@@ -65,8 +74,9 @@ describe('XMLList property trap — E4XListPrototype.dfy#Get', () => {
     assert.deepStrictEqual([...list].map(item => item.localName()), ['a', 'b']);
   });
 
-  it('assignment throws', () => {
+  it('a past-the-end put on a target-free list leaves it empty', () => {
     const list = new XMLList([]);
-    assert.throws(() => { list[0] = 'nope'; }, TypeError);
+    list[0] = 'nope';
+    assert.strictEqual(list.length(), 0);
   });
 });

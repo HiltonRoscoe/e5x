@@ -63,7 +63,9 @@ module.exports = declare(function e5xPlugin(api, options) {
         enter(path, state) {
           const scan = scanForJsx(path);
           if (!scan.hasJsx) return;
-          state[RUNTIME_STATE_KEY] = injectRuntime(path, t, runtimePkg, scan.hasFragment);
+          state[RUNTIME_STATE_KEY] = injectRuntime(
+            path, t, runtimePkg, scan.hasFragment, scan.needsAddXml
+          );
         }
       },
 
@@ -79,7 +81,7 @@ module.exports = declare(function e5xPlugin(api, options) {
         exit(path, state) {
           if (isDirectJsxChild(path, t)) return;
           const rt = state[RUNTIME_STATE_KEY];
-          replaceAtPath(path, buildElementCall(path.node, t, rt), t);
+          replaceAtPath(path, buildElementCall(path.node, t, rt), t, rt);
         }
       },
 
@@ -87,7 +89,7 @@ module.exports = declare(function e5xPlugin(api, options) {
         exit(path, state) {
           if (isDirectJsxChild(path, t)) return;
           const rt = state[RUNTIME_STATE_KEY];
-          replaceAtPath(path, buildFragmentCall(path.node, t, rt), t);
+          replaceAtPath(path, buildFragmentCall(path.node, t, rt), t, rt);
         }
       }
     }
@@ -104,18 +106,18 @@ module.exports = declare(function e5xPlugin(api, options) {
  *
  * Returns { createElement: Identifier, createList: Identifier | null }.
  */
-function injectRuntime(programPath, t, runtimePkg, needsCreateList) {
+function injectRuntime(programPath, t, runtimePkg, needsCreateList, needsAddXml) {
   if (programPath.node.sourceType === 'module') {
-    return injectEsmImports(programPath, t, runtimePkg, needsCreateList);
+    return injectEsmImports(programPath, t, runtimePkg, needsCreateList, needsAddXml);
   }
-  return injectCjsRequire(programPath, t, runtimePkg, needsCreateList);
+  return injectCjsRequire(programPath, t, runtimePkg, needsCreateList, needsAddXml);
 }
 
-function injectEsmImports(programPath, t, runtimePkg, needsCreateList) {
+function injectEsmImports(programPath, t, runtimePkg, needsCreateList, needsAddXml) {
   // Don't duplicate if the user already imported from the runtime
   for (const node of programPath.node.body) {
     if (!t.isImportDeclaration(node) || node.source.value !== runtimePkg) continue;
-    let elId = null, listId = null;
+    let elId = null, listId = null, addId = null;
     for (const spec of node.specifiers) {
       if (!t.isImportSpecifier(spec)) continue;
       const name = t.isIdentifier(spec.imported)
@@ -123,8 +125,14 @@ function injectEsmImports(programPath, t, runtimePkg, needsCreateList) {
         : spec.imported.value; // StringLiteral imported name (Babel 7.12+)
       if (name === 'createElement') elId = t.identifier(spec.local.name);
       if (name === 'createList')    listId = t.identifier(spec.local.name);
+      if (name === 'addXml')        addId = t.identifier(spec.local.name);
     }
-    if (elId) return { createElement: elId, createList: listId };
+    if (elId) {
+      if (needsAddXml && !addId) {
+        addId = addNamed(programPath, 'addXml', runtimePkg, { nameHint: '_e5xAdd' });
+      }
+      return { createElement: elId, createList: listId, addXml: addId };
+    }
   }
 
   // addNamed inserts `import { createElement as _e5xEl } from runtimePkg`
@@ -132,15 +140,19 @@ function injectEsmImports(programPath, t, runtimePkg, needsCreateList) {
   const listId = needsCreateList
     ? addNamed(programPath, 'createList', runtimePkg, { nameHint: '_e5xList' })
     : null;
+  const addId = needsAddXml
+    ? addNamed(programPath, 'addXml', runtimePkg, { nameHint: '_e5xAdd' })
+    : null;
 
-  return { createElement: elId, createList: listId };
+  return { createElement: elId, createList: listId, addXml: addId };
 }
 
-function injectCjsRequire(programPath, t, runtimePkg, needsCreateList) {
-  // var { createElement: _e5xEl [, createList: _e5xList] } = require('@e5x/runtime');
+function injectCjsRequire(programPath, t, runtimePkg, needsCreateList, needsAddXml) {
+  // var { createElement: _e5xEl [, createList: _e5xList] [, addXml: _e5xAdd] } = require('@e5x/runtime');
   const scope = programPath.scope;
   const elId   = scope.generateUidIdentifier('e5xEl');
   const listId = needsCreateList ? scope.generateUidIdentifier('e5xList') : null;
+  const addId  = needsAddXml ? scope.generateUidIdentifier('e5xAdd') : null;
 
   const props = [
     t.objectProperty(
@@ -160,7 +172,8 @@ function injectCjsRequire(programPath, t, runtimePkg, needsCreateList) {
   const pattern = t.objectPattern(
     [
       t.objectProperty(t.identifier('createElement'), t.cloneNode(elId), false, false),
-      ...(listId ? [t.objectProperty(t.identifier('createList'), t.cloneNode(listId), false, false)] : [])
+      ...(listId ? [t.objectProperty(t.identifier('createList'), t.cloneNode(listId), false, false)] : []),
+      ...(addId ? [t.objectProperty(t.identifier('addXml'), t.cloneNode(addId), false, false)] : [])
     ]
   );
 
@@ -173,7 +186,7 @@ function injectCjsRequire(programPath, t, runtimePkg, needsCreateList) {
     ])
   ]);
 
-  return { createElement: elId, createList: listId };
+  return { createElement: elId, createList: listId, addXml: addId };
 }
 
 // =============================================================================
@@ -311,10 +324,39 @@ function buildChildren(children, t, rt) {
  * Replace the JSX path with the transformed expression, preserving the
  * declaration kind and handling E4X append-child patterns.
  */
-function replaceAtPath(path, expression, t) {
+function unwrapParens(path) {
+  let cursor = path;
+  while (cursor.parentPath && cursor.parentPath.node &&
+         cursor.parentPath.node.type === 'ParenthesizedExpression') {
+    cursor = cursor.parentPath;
+  }
+  return cursor;
+}
+
+function plusAssignPath(path) {
+  const cursor = unwrapParens(path);
+  const parent = cursor.parentPath;
+  if (!parent || !parent.isAssignmentExpression() || parent.node.operator !== '+=') return null;
+  if (parent.node.right !== cursor.node) return null;
+  return parent;
+}
+
+function replaceAtPath(path, expression, t, rt) {
   const parent = path.parentPath;
   if (!parent) {
     path.replaceWith(expression);
+    return;
+  }
+
+  // `x += <item/>` is addition (§11.4.1 step 5) followed by assignment.
+  // A member left side then runs [[Put]]. Other compound operators stay.
+  const assign = plusAssignPath(path);
+  if (assign && rt && rt.addXml) {
+    assign.replaceWith(t.assignmentExpression(
+      '=',
+      t.cloneNode(assign.node.left),
+      t.callExpression(rt.addXml, [t.cloneNode(assign.node.left), expression])
+    ));
     return;
   }
 
@@ -331,7 +373,7 @@ function replaceAtPath(path, expression, t) {
     return;
   }
 
-  // `+` and `+=` stay ordinary JavaScript until appendChild and [[Put]] exist.
+  // Plain `+` stays ordinary JavaScript. Addition has no operator overloading.
   path.replaceWith(expression);
 }
 
@@ -381,13 +423,26 @@ function normalizeJsxText(raw) {
 // Pre-scan utilities
 // =============================================================================
 
+function directPlusAssign(path) {
+  return plusAssignPath(path) !== null;
+}
+
 function scanForJsx(programPath) {
-  let hasJsx = false, hasFragment = false;
+  let hasJsx = false, hasFragment = false, needsAddXml = false;
   programPath.traverse({
-    JSXElement(innerPath)  { hasJsx = true;                         innerPath.skip(); },
-    JSXFragment(innerPath) { hasJsx = true; hasFragment = true;     innerPath.skip(); }
+    JSXElement(innerPath) {
+      hasJsx = true;
+      if (directPlusAssign(innerPath)) needsAddXml = true;
+      innerPath.skip();
+    },
+    JSXFragment(innerPath) {
+      hasJsx = true;
+      hasFragment = true;
+      if (directPlusAssign(innerPath)) needsAddXml = true;
+      innerPath.skip();
+    }
   });
-  return { hasJsx, hasFragment };
+  return { hasJsx, hasFragment, needsAddXml };
 }
 
 /**

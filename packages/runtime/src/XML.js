@@ -18,6 +18,19 @@ function asList(items) {
 }
 
 /**
+ * [[Get]] of a name records [[TargetObject]] and [[TargetProperty]].
+ * Numeric [[Get]] stays target-free via asList.
+ *
+ * @param {XML} xml
+ * @param {XML[]} items
+ * @param {{ kind: 'attr'|'child', localName: string, uri: null }} prop
+ */
+function targetedList(xml, items, prop) {
+  const { XMLList } = require('./XMLList');
+  return new XMLList(items, { kind: 'xml', xml }, prop);
+}
+
+/**
  * String-value used by toString on simple content.
  * Prototype.dfy#valueOf is this helper. §13.4.4.40 valueOf returns the node.
  *
@@ -165,19 +178,18 @@ const XML_MEMBERS = new Set([
   'addNamespace', 'inScopeNamespaces', 'namespace', 'namespaceDeclarations',
   'removeNamespace', 'setLocalName', 'setNamespace',
   'removeChildAt', 'insertChildAt', 'replaceChildAt',
+  'appendChild', 'prependChild', 'insertChildBefore', 'insertChildAfter',
+  'setChildren', 'replace',
   'descendants', 'attribute', 'child', 'childIndex', 'parent', 'contains', 'copy',
   'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
   'constructor'
 ]);
 
 /**
- * Read-only property trap.
+ * Property trap. String keys are [[Get]], [[Put]], and [[Delete]].
+ * DOM_NODE stays a host slot so setLocalName can retarget the wrapper.
  *
- * @ecma357 §9.1.1.1 [[Get]](P) and §9.1.1.6 [[HasProperty]](P) are internal methods.
- *   E4X spells them as property access. `set` and `deleteProperty` are [[Put]] and
- *   [[Delete]] (§9.1.1.2–3). Those operations are proved and are not wired up yet,
- *   so the traps throw.
- *
+ * @ecma357 §9.1.1.1 [[Get]](P), §9.1.1.2 [[Put]](P, V), §9.1.1.3 [[Delete]](P)
  * @proof dafny/Core.dfy#Get
  * @proof-status proven
  */
@@ -198,14 +210,18 @@ const xmlProxyHandler = {
       target[DOM_NODE] = value;
       return true;
     }
-    throw new TypeError(
-      'E5X: property assignment ([[Put]], ECMA-357 §9.1.1.2) is not available yet.'
-    );
+    if (typeof prop !== 'string') {
+      throw new TypeError('E5X: [[Put]] expects a string property name (§9.1.1.2).');
+    }
+    require('./edit').putXml(target, prop, value);
+    return true;
   },
-  deleteProperty() {
-    throw new TypeError(
-      'E5X: property deletion ([[Delete]], ECMA-357 §9.1.1.3) is not available yet.'
-    );
+  deleteProperty(target, prop) {
+    if (typeof prop !== 'string') {
+      throw new TypeError('E5X: [[Delete]] expects a string property name (§9.1.1.3).');
+    }
+    require('./edit').deleteXml(target, prop);
+    return true;
   }
 };
 
@@ -847,15 +863,16 @@ class XML {
       // Non-element nodes have no attributes per WellFormed.
       // -----------------------------------------------------------------------
       case 'attr': {
-        if (this[DOM_NODE].nodeType !== 1) return asList([]);
+        const prop = { kind: 'attr', localName: parsed.localName, uri: null };
+        if (this[DOM_NODE].nodeType !== 1) return targetedList(this, [], prop);
         const attrs = this[DOM_NODE].attributes;
         if (parsed.localName === '*') {
-          return asList(Array.from(attrs).map(a => new XML(a)));
+          return targetedList(this, Array.from(attrs).map(a => new XML(a)), prop);
         }
         // uri is always None in ParsePropertyKey (prototype subset).
         // The XMLPropertyKey.uri slot stays available for a later prefix lookup.
         const a = attrs.getNamedItem(parsed.localName);
-        return asList(a ? [new XML(a)] : []);
+        return targetedList(this, a ? [new XML(a)] : [], prop);
       }
 
       // -----------------------------------------------------------------------
@@ -863,17 +880,18 @@ class XML {
       // Non-element nodes have no children per WellFormed.
       // -----------------------------------------------------------------------
       case 'child': {
-        if (this[DOM_NODE].nodeType !== 1) return asList([]);
+        const prop = { kind: 'child', localName: parsed.localName, uri: null };
+        if (this[DOM_NODE].nodeType !== 1) return targetedList(this, [], prop);
         const kids = Array.from(this[DOM_NODE].childNodes);
         if (parsed.localName === '*') {
           // Wildcard with uri=None → ALL children (any kind); no Attribute nodes appear
           // in childNodes by DOM spec.  Corresponds to children() / L15.
-          return asList(kids.map(c => new XML(c)));
+          return targetedList(this, kids.map(c => new XML(c)), prop);
         }
         // Named child query: only Element children with matching localName (L7).
-        return asList(kids
+        return targetedList(this, kids
           .filter(c => c.nodeType === 1 && c.localName === parsed.localName)
-          .map(c => new XML(c)));
+          .map(c => new XML(c)), prop);
       }
 
       /* istanbul ignore next */
@@ -1227,6 +1245,94 @@ class XML {
     const old = kids[index];
     node.replaceChild(childNode, old);
     return new XML(old);
+  }
+
+  /**
+   * Append a child and return this XML object.
+   *
+   * @ecma357 §13.4.4.3 XML.prototype.appendChild (child)
+   * @proof dafny/HeapMut.dfy#AppendChild
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/edit.test.js
+   * @param {string|XML|import('./XMLList').XMLList} child
+   * @returns {XML}
+   */
+  appendChild(child) {
+    return require('./edit').appendChild(this, child);
+  }
+
+  /**
+   * Insert value before the existing children and return this XML object.
+   *
+   * @ecma357 §13.4.4.29 XML.prototype.prependChild (value)
+   * @proof dafny/HeapMut.dfy#PrependChild
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/edit.test.js
+   * @param {string|XML|import('./XMLList').XMLList} value
+   * @returns {XML}
+   */
+  prependChild(value) {
+    return require('./edit').prependChild(this, value);
+  }
+
+  /**
+   * Insert child2 before child1. null inserts at the end.
+   *
+   * @ecma357 §13.4.4.19 XML.prototype.insertChildBefore (child1, child2)
+   * @proof dafny/HeapMut.dfy#InsertChildBefore
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/edit.test.js
+   * @param {XML|null|undefined} child1
+   * @param {string|XML|import('./XMLList').XMLList} child2
+   * @returns {XML|undefined}
+   */
+  insertChildBefore(child1, child2) {
+    return require('./edit').insertChildBefore(this, child1, child2);
+  }
+
+  /**
+   * Insert child2 after child1. null inserts at the start.
+   *
+   * @ecma357 §13.4.4.18 XML.prototype.insertChildAfter (child1, child2)
+   * @proof dafny/HeapMut.dfy#InsertChildAfter
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/edit.test.js
+   * @param {XML|null|undefined} child1
+   * @param {string|XML|import('./XMLList').XMLList} child2
+   * @returns {XML|undefined}
+   */
+  insertChildAfter(child1, child2) {
+    return require('./edit').insertChildAfter(this, child1, child2);
+  }
+
+  /**
+   * Replace the children with value and return this XML object.
+   *
+   * @ecma357 §13.4.4.33 XML.prototype.setChildren (value)
+   * @proof dafny/HeapMut.dfy#SetChildren
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/edit.test.js
+   * @param {string|XML|import('./XMLList').XMLList} value
+   * @returns {XML}
+   */
+  setChildren(value) {
+    return require('./edit').setChildren(this, value);
+  }
+
+  /**
+   * Replace the property named propertyName. A canonical index, "*", or a
+   * QName is accepted. Any other raw string throws. No match returns this.
+   *
+   * @ecma357 §13.4.4.32 XML.prototype.replace (propertyName, value)
+   * @proof dafny/HeapMut.dfy#ReplaceCall
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/edit.test.js
+   * @param {string|number|QName} propertyName
+   * @param {string|XML|import('./XMLList').XMLList} value
+   * @returns {XML}
+   */
+  replace(propertyName, value) {
+    return require('./edit').replace(this, propertyName, value);
   }
 }
 

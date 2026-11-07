@@ -214,17 +214,53 @@ describe('@e5x/babel-plugin — declaration kind', () => {
 // ---------------------------------------------------------------------------
 // Append-child (E4X mutation pattern)
 // ---------------------------------------------------------------------------
-describe('@e5x/babel-plugin — addition stays JavaScript', () => {
-  it('leaves x += <item/> as += of the element call', () => {
+describe('@e5x/babel-plugin — XML += lowers to addXml', () => {
+  it('lowers x += <item/> to assignment of addXml', () => {
     const result = code('let x = <list/>; x += <item/>;');
     assert.notInclude(result, 'appendChild');
-    assert.match(result, /x\s*\+=\s*_e5xEl\("item"/);
+    assert.notInclude(result, '+=');
+    assert.include(result, 'addXml');
+    assert.match(result, /x\s*=\s*_e5xAdd\(\s*x\s*,\s*_e5xEl\("item"/);
+  });
+
+  it('unwraps parentheses around the literal', () => {
+    const result = code('let x = <list/>; x += (<item/>);');
+    assert.notInclude(result, '+=');
+    assert.match(result, /x\s*=\s*_e5xAdd\(\s*x\s*,\s*_e5xEl\("item"/);
+  });
+
+  it('lowers a member += to assignment of addXml', () => {
+    const result = code('employees.employee[0] += <title/>;');
+    assert.notInclude(result, '+=');
+    assert.notInclude(result, 'appendChild');
+    assert.match(result, /employees\.employee\[0\]\s*=\s*_e5xAdd\(\s*employees\.employee\[0\]\s*,\s*_e5xEl\("title"/);
+  });
+
+  it('adds addXml to the script-mode require', () => {
+    const result = code('x += <item/>;', { sourceType: 'script' });
+    assert.match(result, /require\("@e5x\/runtime"\)/);
+    assert.include(result, 'addXml');
+    assert.notInclude(result, '+=');
   });
 
   it('leaves x = x + <item/> as addition of the element call', () => {
     const result = code('let x = <list/>; x = x + <item/>;');
     assert.notInclude(result, 'appendChild');
+    assert.notInclude(result, 'addXml');
     assert.match(result, /x\s*\+\s*_e5xEl\("item"/);
+  });
+
+  it('leaves x *= <item/> as ordinary multiplication', () => {
+    const result = code('let x = <list/>; x *= <item/>;');
+    assert.include(result, '*=');
+    assert.notInclude(result, 'addXml');
+    assert.notInclude(result, 'appendChild');
+  });
+
+  it('leaves x += <a/> + <b/> as ordinary +=', () => {
+    const result = code('x += <a/> + <b/>;');
+    assert.include(result, '+=');
+    assert.notInclude(result, 'addXml');
   });
 });
 

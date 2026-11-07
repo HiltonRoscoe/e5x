@@ -57,3 +57,19 @@ if (!printed.includes('\n  <item>Tea</item>\n')) fail('indent');
 
 console.log(byName.toString());
 console.log(printed);
+
+const employees = xml`<employees><employee><name>Ada</name></employee></employees>`;
+employees.employee[0].name = 'John';
+employees.employee.appendChild(xml`<title>Dev</title>`);
+delete employees.employee[0].title;
+let cycle = false;
+try {
+  employees.employee[0].appendChild(employees);
+} catch (err) {
+  cycle = err instanceof DOMException && err.name === 'HierarchyRequestError';
+}
+if (!cycle) fail('cycle');
+const edited = employees.toXMLString();
+if (!edited.includes('John')) fail('john');
+if (edited.includes('<title')) fail('title');
+console.log(edited);

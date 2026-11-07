@@ -8,6 +8,7 @@
  *
  * Read path: Prototype.dfy, Core.dfy, E4XListPrototype.dfy, Serialise.dfy.
  * Mutations: E4xMutations.dfy (InsertChild and ReplaceChild are axiomatized).
+ * Editors: HeapMut.dfy ([[Put]], [[Delete]], appendChild, replace) and Internal.dfy (addXml).
  * Constructors: Construct.dfy (createElement, createList).
  * Literals: Initialiser.dfy (xml, xmlList) and ToXml.dfy (string constructors).
  */
@@ -22,6 +23,7 @@ const { createElement, createList, setOwnerDocument } = require('./construct');
 const { xml, xmlList } = require('./template');
 const { setDOMParser } = require('./fromString');
 const { isXMLName } = require('./xmlname');
+const { addXml } = require('./edit');
 
 module.exports = {
   XML, QName, XMLList, Namespace, NoNamespace,
@@ -29,6 +31,6 @@ module.exports = {
   escapeText, escapeAttr, serialiseNode,
   DOM_NODE_KIND, VALID_NODE_KINDS,
   createElement, createList, setOwnerDocument,
-  xml, xmlList, setDOMParser, isXMLName,
+  xml, xmlList, setDOMParser, isXMLName, addXml,
   settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
 };

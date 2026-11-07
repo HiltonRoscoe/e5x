@@ -137,6 +137,8 @@ describe('XML literals', () => {
     assert.ok(run.stdout.includes('Tea'), run.stdout);
     assert.ok(run.stdout.includes('urn:order'), run.stdout);
     assert.ok(run.stdout.includes('\n  <item>Tea</item>\n'), run.stdout);
+    assert.ok(run.stdout.includes('John'), run.stdout);
+    assert.ok(!run.stdout.includes('<title'), run.stdout);
   });
 
   it('runs the browser page script against the bundled runtime', () => {
@@ -163,6 +165,10 @@ describe('XML literals', () => {
       const printed = document.getElementById('doc').textContent;
       assert.ok(printed.includes('urn:order'), printed);
       assert.ok(printed.includes('Tea'), printed);
+      const edited = document.getElementById('edit').textContent;
+      assert.ok(edited.includes('John'), edited);
+      assert.ok(edited.includes('urn:order'), edited);
+      assert.ok(!edited.includes('<title'), edited);
     } finally {
       globalThis.DOMParser = previousParser;
       globalThis.document = previousDocument;
