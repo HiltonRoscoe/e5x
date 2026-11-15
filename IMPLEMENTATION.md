@@ -1,9 +1,9 @@
 # Implementation Status
 
 Working project name: **E5X** (E4X with modern DX). The XQuery annex is deferred.
-Last updated: 2026-11-07
+Last updated: 2026-11-14
 
-The Dafny checkpoint and the Phase 4 scoreboard are the current Dafny record. The overview is the current project status. Phase 6, the query annex, is deferred. Older phase notes further down are the original roadmap and are superseded where they disagree with those two sections.
+The Dafny checkpoint and the Phase 4 scoreboard are the current Dafny record. The overview is the current project status. Phase 6, the query annex, is deferred.
 
 ---
 
@@ -60,6 +60,10 @@ Output is `examples/browser/dist/` (`dist/` is gitignored). `#out` is `Tea`. `ex
 
 Phase 6 is deferred. There is no `xpath` method and no `xquery` template. Annex A and the E5X query syntax stay outside the 133/133 ratio.
 
+## Paired testing
+
+A paired test in `oracle/test/` runs one compiled Dafny declaration and the runtime function on the same inputs. The observable is a string, a boolean, a number, or a sequence of `{ kind, localName, uri, text }`. A mutation also compares the parent link. `null` and `""` stay distinct. `npm run traceability:check` prints each `proven` declaration whose `@oracle-test` does not point at an `oracle/test/` file that loads both the compiled oracle and `packages/runtime`. That list is the backlog. It does not fail the check. `axiomatized` and `out-of-scope` are counted and are not paired. The CI `dafny` job runs `oracle:conformance` and `traceability:check` after the smoke load.
+
 ---
 
 ## Dafny checkpoint
@@ -69,9 +73,9 @@ Recorded 2026-11-06, after `Phase2.dfy` was split into the five modules below. T
 - **Ratio.** 138 units from §8 through §14, 133 covered. In-scope ratio 133/133. In-scope residue is empty. Clauses 1–7 are covered and are not rows. A unit is one numbered clause in that range with its own Syntax or Semantics.
 - **Outside residue units.** §11.1, §11.2.2, §11.2.2.1, §12.1.1, §13.4.4.35. The scoreboard quotes each one. Leftover steps inside covered units are in the scoreboard’s outside-residue table. Scope chain, `with`, `CallMethod`, `[[Prefix]]`, `ToString` and `ToPrimitive` of Boolean, Number, and ordinary Object, and non-integer `prettyIndent` stay in that table. Callers pass `defaultNamespace: string`.
 - **Axioms.** `E4xMutations.dfy` keeps `assume {:axiom} Acyclic(store')` on `InsertChildWellFormed` and `ReplaceChildWellFormed`. `HeapOps.dfy` has none. `DepthBound` in `Xdm.dfy` is proved.
-- **Gate.** `npm run build:dafny`: 696 verified, 0 errors, no warnings; the prototype build verified 565; the mutations build verified 29; smoke tests passed. `npm run oracle:conformance`: 518 passing. `npm run traceability:check`: 62 annotated declarations. `oracle/e4x-core.js` and `oracle/node-model.js` are gitignored and are rebuilt by `build:dafny`.
+- **Gate.** On 2026-11-06, `npm run build:dafny` recorded 696 verified, 0 errors, no warnings; the prototype build verified 565; the mutations build verified 29; smoke tests passed. That verify count was not re-run for the documentation update. On 2026-11-14, `npm run oracle:conformance` reported 522 passing, and `npm run traceability:check` reported 161 annotated declarations (51 proven paired, 84 proven unpaired, 17 axiomatized, 9 out-of-scope). Unpaired proven does not fail the check. `oracle/e4x-core.js` and `oracle/node-model.js` are gitignored and are rebuilt by `build:dafny`.
 - **Layout.** `Lexical.dfy` (`E4XLexical`, §8–§8.3), `Initialiser.dfy` (`E4XInitialiser`, §11.1.4–§11.1.5), `Identifiers.dfy` (`E4XIdentifiers`, §11.1.1–§11.1.3), `Accessors.dfy` (`E4XAccessors`, §11.2.3–§11.2.4), `Statements.dfy` (`E4XStatements`, §12.1–§12.3). `Initialiser` imports `Lexical`. `NatToDigits` is in `Statements`. `scripts/dafny-utils.mjs` lists them in that order, after `Convert.dfy`.
-- **Runtime refinement.** A runtime function may implement a scoreboard row marked covered. `InsertChild` and `ReplaceChild` stay `axiomatized` and name the `Acyclic` gap. `Statements.dfy` `ForEach` verifies the ECMA-357 §12.3 enumeration. `TRACEABILITY.md` still uses the E5X `for-each-in` statement as its `out-of-scope` example. Annex A, FontoXPath, and the E5X query syntax stay outside ECMA-357.
+- **Runtime refinement.** A runtime function may implement a scoreboard row marked covered. `InsertChild` and `ReplaceChild` stay `axiomatized` and name the `Acyclic` gap. `Statements.dfy` `ForEach` verifies the ECMA-357 §12.3 enumeration. `@e5x/syntax` does not parse that statement. Annex A, FontoXPath, and the E5X query syntax stay outside ECMA-357.
 
 ---
 
@@ -367,180 +371,3 @@ Printed defects recorded in `HeapMut.dfy`:
 - `@*` fails `IsXmlName`, so `[[Put]]` does not allocate an attribute.
 - When the host has no children, the predecessor loop in §9.2.1.2 step 2.c.viii would call `[[Insert]]("1")`. `ChildPos` appends.
 - `AttributeForIndex` does not allocate a local name that is not an NCName.
-
----
-
-The sections below are the original roadmap. The Dafny checkpoint and the Phase 4 scoreboard are the current record. Verification counts, “not started” lists, and the `DepthBound` axiom note in these sections describe that roadmap.
-
-## Phase 0 — Compat Policy  `phase1/compat-policy`
-
-### Normative reference decisions (`DESIGN.md`)
-
-All decisions are recorded in `DESIGN.md`. Summary:
-
-| Reference | Cited in ECMA-357 | This implementation targets |
-|---|---|---|
-| ECMAScript | 3rd Ed. (1999) | ES2025 |
-| XML | 1.0 2nd Ed. (2000) | 1.0 5th Ed. (2008) |
-| Namespaces in XML | 1.0 (1999) | 1.0 3rd Ed. (2009) |
-| XML Information Set | 1st Ed. (2001) | 2nd Ed. (2004) |
-| XPath | 1.0 (1999) | 3.1 (2017) |
-| XML Schema | 1.0 (2001) | 1.1 (2012) |
-| DOM | Level 2 (2000) | Living Standard |
-| Unicode / ISO 10646 | 2.0–2.1 / 2003 | 16.0 / 2020 |
-
-`specs/ecma357-structured.xml` and `specs/ecma357.reqif` are generated from `references/ECMA-357_2nd_edition_december_2005.pdf` (ECMA-357 2nd Edition, December 2005).
-
-### Data model decisions (`DESIGN.md`)
-
-- **Normative reference**: XDM 3.1 (replaces XML Infoset as primary model reference)
-- **Concrete backing store**: DOM Living Standard nodes
-- **E4X `XML` type**: thin mutable wrapper over a DOM `Node`
-- **E4X `XMLList` type**: mutable sequence facade over `Node[]` + `TargetObject`/`TargetProperty`
-- **Schema typed values**: deferred; side table keyed on DOM node identity when needed
-- **`LocalNsBindings` vs `ComputedNsBindings`**: E4X §9.1.1.13 explicitly does not require namespace inheritance; `LocalNsBindings` (per-node stored) is E4X semantics, `ComputedNsBindings` (ancestor walk) is XDM/XPath semantics. **Precedence:** for `[[InScopeNamespaces]]`, ECMA-357 §9.1.1.13 and `LocalNsBindings` win over XDM `dm:namespace-bindings`. The runtime stores the set in a `WeakMap` keyed by the element. It does not write `xmlns` attributes, because `AddNamespaceBinding` does not change `attrIds` or `ToXMLString`. `ComputedNsBindings` stays oracle-only.
-
----
-
-## Phase 1 — Formal Specification (Dafny)
-
-### Read-only E4X prototype (`dafny/Types.dfy`, `Core.dfy`, `Prototype.dfy`, `Lemmas.dfy`)
-
-**71 checks, 0 errors.** Verify with:
-```
-dafny verify dafny/Types.dfy dafny/Core.dfy dafny/Prototype.dfy dafny/Lemmas.dfy
-```
-
-| File | ECMA-357 sections | Content |
-|---|---|---|
-| `Types.dfy` | §9.1, §9.2, §13.2, §13.3 | `XMLNode` datatype, `XMLList`, `Namespace`, `QName`, `WellFormed` |
-| `Core.dfy` | §9.1.1.1, §9.1.1.6 | `[[Get]](P)` (read path), `[[HasProperty]](P)` |
-| `Prototype.dfy` | §13.4.4 | `attributes()`, `children()`, `comments()`, `elements()`, `hasComplexContent()`, `hasSimpleContent()`, `length()`, `localName()`, `name()`, `nodeKind()`, `processingInstructions()`, `text()` |
-| `Lemmas.dfy` | — | 15 machine-checked invariants (L1–L15) |
-
-**Key design notes:**
-- Immutable `datatype` tree (no parent pointer; read-only subset does not require it)
-- `WellFormed` as a `requires` precondition; constructors carry `ensures WellFormed`
-- `XMLPropertyKey` discriminated union separates §10.6 `ToXMLName` parsing from `[[Get]]` logic
-- Correctly captures `children()` vs `elements("*")` distinction (L14/L15)
-
-**Out of scope** (left for Phase 2):
-- `[[Put]]`, `[[Delete]]`, `[[DeepCopy]]`, `[[Append]]`
-- `toString()` / `toXMLString()` serialisation
-- `XMLList.[[Get]]` / `[[Put]]`
-- XML constructor / parser
-- `for-each-in` (intentionally removed in E5X)
-
-### XDM reference model (`dafny/Xdm.dfy`)
-
-**32 checks, 0 errors.** Verify with:
-```
-dafny verify dafny/Xdm.dfy
-```
-
-This is the **XDM conceptual union layer** — the shared E4X/XDM node model
-that will underpin the mutable Phase 2 work. Separate from the existing
-prototype (different module, different design approach: map-based `NodeStore`
-instead of immutable `datatype`).
-
-| Element | Status |
-|---|---|
-| Types: `NodeId`, `QName`, `NamespaceBinding`, `XdmNodeData`, `NodeStore` | ✅ Proved |
-| `WellFormed` predicate: `RefsExist`, `ParentConsistency`, `ChildrenHaveCorrectParent`, `AttrsHaveCorrectParent`, `AttrsAreAttributes`, `ChildrenAreNonAttributes`, `UniqueAttrNames`, `UniqueChildIds`, `Acyclic` | ✅ Proved |
-| Helper lemmas: `AncestorCountStabilize`, `AncestorCountMonotone`, `DepthDecreases`, `NotOwnAncestor`, `SelfParentCycles`, `NoMutualAncestry`, `EmptyStoreIsWellFormed` | ✅ Proved |
-| Ghost accessors: `StringValue`, `NodeName`, `ComputedNsBindings`, `TypedValue` | ✅ Proved |
-| `DepthBound` lemma | ⏳ `assume {:axiom} false` — ancestor-set distinctness / pigeonhole proof pending |
-
-### E4X mutation layer (`dafny/E4xMutations.dfy`)
-
-**29 checks, 0 errors.** Verify with:
-```
-dafny verify dafny/E4xMutations.dfy
-```
-
-| Method | E4X internal method | Proof status |
-|---|---|---|
-| `AddNamespaceBinding` | `[[AddInScopeNamespace]]` | ✅ Fully proved |
-| `DeleteChild` | `[[DeleteByIndex]]` | ✅ Fully proved (WellFormed + Acyclic) |
-| `InsertChild` | `[[Insert]]` | ✅ `WellFormed_NoDepth` fully proved; `Acyclic` assumes `DepthBound` |
-| `ReplaceChild` | `[[Replace]]` | ✅ `WellFormed_NoDepth` fully proved; `Acyclic` assumes `DepthBound` |
-
-**Remaining proof gap — `DepthBound`:**
-The only open assumption is in `Xdm.dfy`'s `DepthBound` lemma (`assume {:axiom} false`).
-It states: `AncestorCount(store, id, |store|) < |store|` for any well-formed store and `id ∈ store`.
-Proof strategy: define `AncestorSeq`, show ancestor nodes are distinct and disjoint from `id`,
-then use pigeonhole over `store.Keys`. All supporting lemmas (`ChildrenHaveCorrectParent`,
-`UniqueChildIds`, `NotOwnAncestor`, `NoMutualAncestry`, etc.) are already in place.
-
-### Compiled output (`lib/node-model.js`)
-
-54 KB. Compiled from `E4xMutations.dfy` (which includes `Xdm.dfy`). **Sidecar test oracle — not the production runtime.** Conformance tests for the DOM adapter will be run against this file.
-
-Requires `bignumber.js` (now in `devDependencies`) for Dafny's arbitrary-precision integer runtime.
-
-```powershell
-dafny build --target js dafny/E4xMutations.dfy --output lib/node-model.js
-```
-
----
-
-## Phase 1 — Babel Plugin (existing, `lib/`)
-
-| File | Purpose | Status |
-|---|---|---|
-| `lib/index.js` | Babel plugin: transforms E4X XML literals → `simple4x` runtime calls | ✅ v1.2.2 |
-| `lib/jsxToE4xHelper.js` | JSX-to-E4X helper utilities | ✅ Existing |
-
-The plugin currently delegates all runtime semantics to the `simple4x` npm package.
-The E5X work will eventually replace this dependency with a new runtime backed by the
-DOM node model and FontoXPath.
-
----
-
-## Phase 2 — Roadmap (not started)
-
-### Dafny proofs to close
-
-1. **`DepthBound`** in `Xdm.dfy` — ancestor-set-distinctness + pigeonhole argument (see above)
-2. **`InsertChildWellFormed` `Acyclic`** — blocked on `DepthBound`
-3. **`ReplaceChildWellFormed` `Acyclic`** — blocked on `DepthBound`
-
-### E4X spec coverage to add (per `dafny/README.md` Phase 2 roadmap)
-
-1. `XMLList.[[Get]]` / `[[Put]]` (§9.2.1)
-2. `[[Put]]` / `[[Delete]]` — mutation operators (§9.1.1.2–5)
-3. `[[DeepCopy]]`, `[[Resolve]]`, `[[Append]]` (§9.1.1.7–8)
-4. `toXMLString()` / `toString()` serialisation (§10.1–10.2)
-5. `descendants()` deep traversal (§13.4.4.12)
-
-### Runtime layer
-
-6. DOM adapter: map DOM `Node` properties to E4X `[[Class]]`, `[[Name]]`, `[[Value]]`, `[[Attributes]]`, `[[InScopeNamespaces]]`
-7. `XML` JS class as thin mutable wrapper over DOM node
-8. `XMLList` JS class with `[[TargetObject]]` / `[[TargetProperty]]` write-through
-
-### Query backend
-
-9. FontoXPath integration: `xquery\`…\`` tagged template → FontoXPath evaluation
-10. `query from … where … return` syntactic sugar → XQuery 3.1 translation (Babel plugin extension)
-11. Optional XPath `xpath()` method (Annex A) delegating to FontoXPath
-
----
-
-## How to verify everything
-
-```powershell
-# Read-only E4X prototype (71 checks)
-& "C:\Users\John\dafny\Dafny.exe" verify dafny/Types.dfy dafny/Core.dfy dafny/Prototype.dfy dafny/Lemmas.dfy
-
-# XDM reference model (32 checks)
-& "C:\Users\John\dafny\Dafny.exe" verify dafny/Xdm.dfy
-
-# E4X mutation layer (29 checks)
-& "C:\Users\John\dafny\Dafny.exe" verify dafny/E4xMutations.dfy
-
-# Babel plugin tests
-npm test
-```
-
-Total Dafny verification: **132 checks, 0 errors** (excluding 1 `assume {:axiom} false` in `DepthBound` and 2 `assume {:axiom} Acyclic(store')` in `InsertChild`/`ReplaceChild` that depend on it).
