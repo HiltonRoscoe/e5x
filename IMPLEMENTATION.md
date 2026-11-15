@@ -1,9 +1,9 @@
 # Implementation Status
 
 Working project name: **E5X** (E4X with modern DX). The XQuery annex is deferred.
-Last updated: 2026-11-07
+Last updated: 2026-11-14
 
-The Dafny checkpoint and the Phase 4 scoreboard are the current Dafny record. The overview is the current project status. Phase 6, the query annex, is deferred. Older phase notes further down are the original roadmap and are superseded where they disagree with those two sections.
+The Dafny checkpoint and the Phase 4 scoreboard are the current Dafny record. The overview is the current project status. Phase 6, the query annex, is deferred.
 
 ---
 
@@ -60,6 +60,10 @@ Output is `examples/browser/dist/` (`dist/` is gitignored). `#out` is `Tea`. `ex
 
 Phase 6 is deferred. There is no `xpath` method and no `xquery` template. Annex A and the E5X query syntax stay outside the 133/133 ratio.
 
+## Paired testing
+
+A paired test in `oracle/test/` runs one compiled Dafny declaration and the runtime function on the same inputs. The observable is a string, a boolean, a number, or a sequence of `{ kind, localName, uri, text }`. A mutation also compares the parent link. `null` and `""` stay distinct. `npm run traceability:check` prints each `proven` declaration whose `@oracle-test` does not point at an `oracle/test/` file that loads both the compiled oracle and `packages/runtime`. That list is the backlog. It does not fail the check. `axiomatized` and `out-of-scope` are counted and are not paired. The CI `dafny` job runs `oracle:conformance` and `traceability:check` after the smoke load.
+
 ---
 
 ## Dafny checkpoint
@@ -69,9 +73,9 @@ Recorded 2026-11-06, after `Phase2.dfy` was split into the five modules below. T
 - **Ratio.** 138 units from §8 through §14, 133 covered. In-scope ratio 133/133. In-scope residue is empty. Clauses 1–7 are covered and are not rows. A unit is one numbered clause in that range with its own Syntax or Semantics.
 - **Outside residue units.** §11.1, §11.2.2, §11.2.2.1, §12.1.1, §13.4.4.35. The scoreboard quotes each one. Leftover steps inside covered units are in the scoreboard’s outside-residue table. Scope chain, `with`, `CallMethod`, `[[Prefix]]`, `ToString` and `ToPrimitive` of Boolean, Number, and ordinary Object, and non-integer `prettyIndent` stay in that table. Callers pass `defaultNamespace: string`.
 - **Axioms.** `E4xMutations.dfy` keeps `assume {:axiom} Acyclic(store')` on `InsertChildWellFormed` and `ReplaceChildWellFormed`. `HeapOps.dfy` has none. `DepthBound` in `Xdm.dfy` is proved.
-- **Gate.** `npm run build:dafny`: 696 verified, 0 errors, no warnings; the prototype build verified 565; the mutations build verified 29; smoke tests passed. `npm run oracle:conformance`: 518 passing. `npm run traceability:check`: 62 annotated declarations. `oracle/e4x-core.js` and `oracle/node-model.js` are gitignored and are rebuilt by `build:dafny`.
+- **Gate.** On 2026-11-06, `npm run build:dafny` recorded 696 verified, 0 errors, no warnings; the prototype build verified 565; the mutations build verified 29; smoke tests passed. That verify count was not re-run for the documentation update. On 2026-11-14, `npm run oracle:conformance` reported 522 passing, and `npm run traceability:check` reported 161 annotated declarations (51 proven paired, 84 proven unpaired, 17 axiomatized, 9 out-of-scope). Unpaired proven does not fail the check. `oracle/e4x-core.js` and `oracle/node-model.js` are gitignored and are rebuilt by `build:dafny`.
 - **Layout.** `Lexical.dfy` (`E4XLexical`, §8–§8.3), `Initialiser.dfy` (`E4XInitialiser`, §11.1.4–§11.1.5), `Identifiers.dfy` (`E4XIdentifiers`, §11.1.1–§11.1.3), `Accessors.dfy` (`E4XAccessors`, §11.2.3–§11.2.4), `Statements.dfy` (`E4XStatements`, §12.1–§12.3). `Initialiser` imports `Lexical`. `NatToDigits` is in `Statements`. `scripts/dafny-utils.mjs` lists them in that order, after `Convert.dfy`.
-- **Runtime refinement.** A runtime function may implement a scoreboard row marked covered. `InsertChild` and `ReplaceChild` stay `axiomatized` and name the `Acyclic` gap. `Statements.dfy` `ForEach` verifies the ECMA-357 §12.3 enumeration. `TRACEABILITY.md` still uses the E5X `for-each-in` statement as its `out-of-scope` example. Annex A, FontoXPath, and the E5X query syntax stay outside ECMA-357.
+- **Runtime refinement.** A runtime function may implement a scoreboard row marked covered. `InsertChild` and `ReplaceChild` stay `axiomatized` and name the `Acyclic` gap. `Statements.dfy` `ForEach` verifies the ECMA-357 §12.3 enumeration. `@e5x/syntax` does not parse that statement. Annex A, FontoXPath, and the E5X query syntax stay outside ECMA-357.
 
 ---
 

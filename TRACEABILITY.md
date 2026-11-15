@@ -43,8 +43,9 @@ verified software projects:
   protocol specifications in F\* and extracted verified C implementations, deployed
   in production HTTPS stacks (Firefox, WireGuard).
 
-The E5X project adopts the same discipline: Dafny is the proof language; the
-JavaScript runtime is the extracted/refined implementation.
+The E5X project adopts the same discipline: Dafny is the proof language.
+The compiler emits the oracle JavaScript. `packages/runtime` is a handwritten
+DOM refinement. Paired fixtures check that refinement against the oracle.
 
 ### 2.2 Refinement and Abstraction
 
@@ -91,12 +92,15 @@ Dafny function/method  (dafny/*.dfy)
        ↓  [proved correct by]
 Dafny verifier — 0 errors, 0 warnings
        ↓  [compiled to]
-oracle/node-model.js — reference executable
+oracle/e4x-core.js       — immutable modules
+oracle/node-model.js     — E4xMutations.dfy
        ↓  [conforms to, via]
 Oracle conformance tests  (oracle/test/)
        ↓  [implemented by]
-packages/runtime/src/**/*.js  — production code
+packages/runtime/src/**/*.js  — handwritten DOM refinement
 ```
+
+Both oracle files are gitignored. `npm run dafny:build:js` rebuilds them.
 
 A link is **broken** if:
 - The Dafny function does not exist or does not verify.
@@ -117,7 +121,7 @@ The status must be declared in the JSDoc annotation of every implementing functi
 | `proven` | Dafny verifies with 0 errors, no `assume` | Yes |
 | `axiomatized` | Dafny proof present but includes `assume {:axiom}` | Yes, with documented gap in `IMPLEMENTATION.md` |
 | `unproven` | No Dafny proof exists for this operation | **No** |
-| `out-of-scope` | Operation explicitly excluded from E5X (e.g. `for-each-in`) | Yes, with justification |
+| `out-of-scope` | Operation explicitly excluded from E5X (e.g. `setDOMParser`, a DOM host hook) | Yes, with justification |
 
 The current status of all operations is tracked in `IMPLEMENTATION.md`.
 
@@ -174,31 +178,35 @@ the specific assumption and the blocking dependency:
 /**
  * @proof dafny/E4xMutations.dfy#InsertChild
  * @proof-status axiomatized
- * @proof-gap Acyclic(store') assumed; blocked on DepthBound lemma in Xdm.dfy.
- *   Proof strategy: define AncestorSeq, show ancestors are distinct + pigeonhole.
- *   See IMPLEMENTATION.md §Phase2.
+ * @proof-gap assume {:axiom} Acyclic(store') in InsertChildWellFormed.
+ *   Blocked on a missing precondition: a root must not be inserted under its
+ *   own descendant. DOM throws HierarchyRequestError for that insertion.
+ *   DepthBound is proved. See DESIGN.md, Known gap.
  */
-function insertChild(store, parentId, childNode, index) { ... }
+function insertChildAt(index, child) { ... }
 ```
 
 ### 5.4 Out-of-scope operations
 
 ```js
 /**
- * @ecma357 §12.3 for-each-in statement
+ * @proof dafny/ToXml.dfy#ToXMLFromString
  * @proof-status out-of-scope
- * @rationale Intentionally removed from E5X per design decision in DESIGN.md §3.
+ *   Dafny parses with E4XXmlParse. This is the DOM hosting hook, the same
+ *   kind of hook as setOwnerDocument.
  */
-// Not implemented.
+function setDOMParser(Parser) { ... }
 ```
+
+`Statements.dfy` `ForEach` verifies ECMA-357 §12.3. `@e5x/syntax` does not parse that statement. The host rejection is a syntax limit, not an `out-of-scope` annotation on `ForEach`.
 
 ---
 
 ## 6. CI Enforcement
 
-`.github/workflows/ci.yml` runs the Dafny gate, then lint and `npm test`.
-`oracle:conformance` and `traceability:check` are local commands in
-`package.json`. They are not separate jobs in that workflow.
+`.github/workflows/ci.yml` runs the Dafny gate, then `oracle:conformance` and
+`traceability:check` in the `dafny` job, then lint and `npm test` in the
+`packages` job.
 
 ### 6.1 `dafny:verify` — Proof gate
 
@@ -206,7 +214,8 @@ The `dafny` job runs `npm run dafny:verify` with `DAFNY_SOLVER_PATH` set to
 the system `z3`. The file list is `dafnyFilesForVerify` in
 `scripts/dafny-utils.mjs`. Any error or warning blocks the build. The
 recorded result is the Dafny checkpoint in `IMPLEMENTATION.md`. The same job
-then runs `dafny:build:js` and `dafny:smoke` and uploads `oracle/`.
+then runs `dafny:build:js`, `dafny:smoke`, `oracle:conformance`, and
+`traceability:check`, and uploads `oracle/`.
 
 ### 6.2 `traceability:check` — Annotation gate
 
@@ -227,20 +236,33 @@ A CI script (`scripts/traceability-check.mjs`) performs the following:
    exit with code 1. No implementation without proof.
 
 4. **Coverage matrix output**: Emit `traceability-matrix.json` listing every
-   annotated function with its `@ecma357`, `@proof`, and `@proof-status` values.
-   This is uploaded as a CI artifact for audit.
+   annotated function with its `@ecma357`, `@proof`, `@proof-status`, and
+   `@oracle-test` values. The file is gitignored.
+
+5. **Paired-testing report**: For each `proven` declaration, print a line when
+   `@oracle-test` is missing or does not name a file under `oracle/test/` that
+   loads `e4x-core.js` or `node-model.js` and `packages/runtime`. The list is
+   the backlog. It does not fail the process. `axiomatized` and `out-of-scope`
+   are counted on their own lines and are not required to pair.
 
 ### 6.3 `oracle:conformance` — Behavioral gate
 
-For every operation with `@oracle-test`, the referenced test file runs both:
-- **Oracle**: the compiled `oracle/node-model.js` (Dafny-compiled reference)
-- **Implementation**: the DOM-backed function in `packages/runtime`
+A paired test runs one compiled declaration and the runtime function on the
+same fixture and asserts the same observable. The observable is a string, a
+boolean, a number, or a sequence of `{ kind, localName, uri, text }`. A
+mutation also compares the parent link, recorded as `null` or set. `null` and
+`""` stay distinct. Object identity is not compared.
 
-The test asserts identical output for every input. Any divergence is a
-correctness bug in the implementation, not in the proof.
+The compiled oracle is `oracle/e4x-core.js` for the immutable modules and
+`oracle/node-model.js` for `E4xMutations.dfy`. Agreement on a fixture is
+evidence for that fixture. It is not a proof that the runtime refines Dafny
+for every input.
 
-This implements the **verified oracle pattern** (seL4's approach): the oracle
-is known correct by proof; the implementation is correct iff it agrees.
+An oracle-only file, and a file under `packages/runtime/test/`, do not satisfy
+the paired-testing report. `out-of-scope` functions are not paired.
+`InsertChild` and `ReplaceChild` stay `axiomatized`. A pair for them uses a
+parentless node that is not an ancestor. A cycle stays the runtime
+`HierarchyRequestError` test and is not asserted against the oracle.
 
 ---
 
@@ -250,201 +272,72 @@ is known correct by proof; the implementation is correct iff it agrees.
 
 ```
 oracle/
-  e4x-core.js            — immutable model (Types, Core, Prototype, XMLList, Serialise, Construct, Infoset, XmlNames, XmlParse, ToXml)
-  node-model.js          — Xdm + E4xMutations
+  e4x-core.js            — immutable modules, gitignored, rebuilt by dafny:build:js
+  node-model.js          — E4xMutations.dfy, gitignored, rebuilt by dafny:build:js
   test/
-    core.test.js
-    prototype.test.js
-    nodeKind.test.js
-    list-prototype.test.js
-    serialise.test.js
-    toxmlstring-spec.test.js
-    toxml-spec.test.js
-    mutations.test.js
+    helpers.js
     construct.test.js
+    convert.test.js
+    core.test.js
     get-trap.test.js
+    internal.test.js
+    list-prototype.test.js
+    mutations.test.js
+    names.test.js
+    nodeKind.test.js
+    phase2.test.js       — current suite file
+    phase3.test.js       — current suite file
+    prototype.test.js
+    serialise.test.js
+    toxml-spec.test.js
+    toxmlstring-spec.test.js
 ```
+
+`phase2.test.js` and `phase3.test.js` are part of this suite. They are not a roadmap.
 
 ### 7.2 Test contract
 
-Each conformance test must:
-1. Call the oracle function with a given input.
-2. Call the implementation function with the DOM-equivalent input.
-3. Assert output equivalence.
+A paired conformance test:
 
-Where the oracle returns a Dafny `seq<XMLNode>`, the test adapts the types;
-the semantic content (node kinds, names, values, counts) must agree.
+1. Builds one scenario as a Dafny value and as the DOM value the runtime accepts. Shared constructors live in `oracle/test/helpers.js`. A no-namespace oracle element uses a DOM node whose recorded uri is null or `""`, matching that Dafny option, when linkedom would otherwise stamp the XHTML namespace.
+2. Calls the compiled declaration and the runtime function cited by `@proof`.
+3. Asserts the observable from §6.3. The equality assertion is named `Refinement:`.
+
+A model test may call only the compiled oracle. Those tests stay in this suite and do not clear a `proven` row in the paired-testing report.
 
 ### 7.3 Lemma-to-test mapping
 
-Each proved Dafny lemma in `Lemmas.dfy` generates at least one mandatory
-oracle conformance test. The current mapping:
+`npm run dafny:verify` checks the lemmas in `Lemmas.dfy`. The oracle files
+below name those lemmas in example titles. They are not one file per lemma.
 
-| Lemma | Property tested | File |
-|---|---|---|
-| L1 `LengthAlwaysOne` | `length()` returns 1 for every node kind | `length.test.js` |
-| L2 `NodeKindStringInRange` | `nodeKind()` ∈ valid set | `nodeKind.test.js` |
-| L3 `NumericZeroReturnsSelf` | `get("0")` returns `[x]` | `get.test.js` |
-| L4 `NumericNonZeroReturnsEmpty` | `get("1")` returns `[]` | `get.test.js` |
-| L5 `HasPropertyIffGetNonEmpty` | `hasProperty ⟺ |get| > 0` | `hasProperty.test.js` |
-| L6 `GetAttrQueryReturnsAttrs` | `get("@*")` ⊆ Attribute nodes | `get.test.js` |
-| L7 `GetNamedQueryReturnsElements` | `get("foo")` ⊆ Element nodes | `get.test.js` |
-| L8–L10 | `|text|,|comments|,|elements|` ≤ `|children|` | `children.test.js` |
-| L11 `ChildrenAreNotAttributes` | No child is Attribute | `children.test.js` |
-| L12 `AttributesAreAllAttributes` | Every attribute() result is Attribute | `attributes.test.js` |
-| L13 `SimpleComplexComplement` | `hasSimpleContent ⟺ ¬hasComplexContent` | `content.test.js` |
-| L14 `ChildrenPartition` | `|elem|+|text|+|comments|+|PIs|` = `|children|` | `children.test.js` |
-| L15 `GetWildcardNoneIsChildren` | `get("*")` = `children()` | `get.test.js` |
-
-Property-based testing (fast-check or similar) is recommended for L3–L15 to
-cover randomly generated inputs beyond hand-crafted examples.
+| Lemma | Example file |
+|---|---|
+| L1, L7–L14 | `oracle/test/prototype.test.js` |
+| L2 | `oracle/test/nodeKind.test.js` |
+| L3, L4, L5, L6, L7, L15 | `oracle/test/core.test.js` |
+| L15 | also named in `oracle/test/prototype.test.js` |
 
 ---
 
 ## 8. Proof Gap Policy
 
-An open proof gap is a Dafny `assume {:axiom}` or `assume {:axiom} false`.
+An open proof gap is a Dafny `assume {:axiom}`.
 Proof gaps are tolerated only under the following conditions:
 
-1. **Documented**: The gap is recorded in `IMPLEMENTATION.md` with a description
-   and a proof strategy.
-2. **Tracked**: A corresponding issue exists in the project tracker.
-3. **Annotated**: Every JS function that depends on the axiomatized operation
-   carries `@proof-status axiomatized` and `@proof-gap <description>`.
-4. **Bounded**: The gap does not affect safety-critical properties. A gap in
-   termination (`DepthBound`) is lower severity than a gap in a postcondition.
+1. **Documented**: The gap is the axiom line in the `IMPLEMENTATION.md` checkpoint and the known-gap paragraph in `DESIGN.md`.
+2. **Annotated**: Every JS function that depends on the axiomatized operation carries `@proof-status axiomatized` and `@proof-gap <description>`.
 
-**Current gaps** (as of initial commit):
-- `DepthBound` lemma (`Xdm.dfy`): assumed in `InsertChild` and `ReplaceChild`
-  acyclicity proofs. Proof strategy documented in `IMPLEMENTATION.md §Phase2`.
+**Current gap:** `E4xMutations.dfy` keeps `assume {:axiom} Acyclic(store')` on `InsertChildWellFormed` and `ReplaceChildWellFormed`. `insertChildAt` and `replaceChildAt` in `packages/runtime/src/XML.js` carry that `@proof-gap`. The DOM throws `HierarchyRequestError` when a root is inserted under its own descendant. `DepthBound` in `Xdm.dfy` is proved. It is not this gap.
 
-Operations whose proofs contain only the `DepthBound` axiom may be implemented
-with status `axiomatized`, not `unproven`.
+This repository does not require a tracker issue for the gap.
 
 ---
 
 ## 9. Proof Inventory
 
-The following Dafny proof artifacts are available as of the initial commit.
-Each is a valid target for a `@proof` tag. This table is regenerated by
-`scripts/traceability-check.mjs` on every CI run.
+`scripts/traceability-check.mjs` checks each `@proof file#name` by searching that `.dfy` file for a `function`, `method`, `lemma`, or `predicate` of that name. Each run writes gitignored `traceability-matrix.json` from the JSDoc tags. That file is the machine-readable inventory.
 
-### Types.dfy
-`WellFormed`, `WellFormedList`, `NodeKindString`, `QNameToString`, `QNamePrototypeToString`, `ParsePropertyKey`, `ParseNat`,
-`IsNonNegativeIntString`, `MakeElement`, `MakeText`, `MakeAttribute`, `MakeComment`, `MakePI`
-
-### Core.dfy
-`Get`, `HasProperty`, `ElemNameMatches`, `AttrNameMatches`,
-`FilterAttrs`, `FilterChildrenWildcard`, `FilterChildrenNamed`, `FilterChildrenByUri`,
-`AttrExists`, `ChildExistsWildcard`, `ChildExistsNamed`, `FilterByKind`
-
-### Prototype.dfy
-`length`, `nodeKind`, `localName`, `name`, `children`, `attributes`, `elements`,
-`text`, `comments`, `processingInstructions`, `hasComplexContent`, `hasSimpleContent`
-
-### Lemmas.dfy (L1–L15 + auxiliaries)
-`LengthAlwaysOne`, `NodeKindStringInRange`, `NumericZeroReturnsSelf`,
-`NumericNonZeroReturnsEmpty`, `HasPropertyIffGetNonEmpty`, `GetAttrQueryReturnsAttrs`,
-`GetNamedQueryReturnsElements`, `TextSubsetOfChildren`, `CommentsSubsetOfChildren`,
-`ElementsSubsetOfChildren`, `ChildrenAreNotAttributes`, `AttributesAreAllAttributes`,
-`SimpleComplexComplement`, `ChildrenPartition`, `GetWildcardNoneIsChildren`
-
-### Xdm.dfy
-`WellFormed` (NodeStore), `WellFormed_NoDepth`, `Acyclic`, `AncestorCount`,
-`RefsExist`, `ParentConsistency`, `ChildrenHaveCorrectParent`, `AttrsHaveCorrectParent`,
-`AttrsAreAttributes`, `ChildrenAreNonAttributes`, `UniqueAttrNames`, `UniqueChildIds`,
-`StringValue`, `NodeName`, `ComputedNsBindings`, `TypedValue`,
-lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
-`SelfParentCycles`, `NotOwnAncestor`, `NoMutualAncestry`, `EmptyStoreIsWellFormed`
-
-### E4xMutations.dfy
-`AddNamespaceBinding`, `DeleteChild`, `InsertChild`, `ReplaceChild`,
-`LocalNsBindings`, `SetParent`, plus helper lemmas
-
-### Serialise.dfy
-`EscapeText`, `EscapeAttr`, `EscapeElementValue`, `EscapeAttributeValue`,
-`QNameStr`, `ToXMLString`, `ToXMLStringSpec`, `ToXMLStringList`,
-`Serializable`, `FreshPrefix`, `ToString`,
-`SerialiseChildren`, `SerialiseAttr`, `SerialiseAttrs`, `SerialiseAttrsFromElement`
-
-### Settings.dfy
-`DefaultSettings`, `Settings`, `SetSettings`
-
-### Infoset.dfy
-`MapInfoItemToXML`, `MapChildList`, `MapAttrList`, `MapNamespaces`
-
-### XmlNames.dfy
-`Char`, `NameStartChar`, `NameChar`, `Name`, `NCName`, `NCNameStart`, `NCNameChar`
-
-### XmlParse.dfy
-`ParseElementString`, `ParseElement`, `ParseContent`
-
-### ToXml.dfy
-`ToXMLFromString`, `ToXMLListFromString`, `ParentString`
-
-### Names.dfy
-`NamespacePrototypeToString`, `QNamesEqual`, `NamespacesEqual`, `NamespaceZero`,
-`NamespaceCopy`, `NamespaceFromUriString`, `NamespaceFromQName`, `NamespaceTwo`,
-`IsXmlName`, `IsXmlNameQName`, `ToAttributeName`, `AddNamespace`,
-`NamespacePrefixRejected`, `QNameCopy`, `QNameConstruct`, `GetNamespace`,
-`AddInScopeNamespace`, `InScopeNamespacesMethod`, `NamespaceQueryOmitted`,
-`NamespaceQueryPrefix`, `NamespaceDeclarations`, `RemoveNamespace`,
-`SetLocalName`, `SetNamespace`
-
-### E4XListPrototype.dfy
-`length`, `children`, `attributes`, `elements`, `text`, `comments`,
-`processingInstructions`, `hasComplexContent`, `hasSimpleContent`, `valueOf`, `Get`, `HasProperty`, `ListContainsElement`
-
-### Construct.dfy
-`CreateText`, `CreateComment`, `CreatePI`, `CreateAttribute`, `CreateElement`, `CreateList`
-
-### Internal.dfy
-`DeepCopy`, `Copy`, `DeleteByIndex`, `Descendants`, `DescendantsMethod`,
-`ListDescendants`, `AppendXml`, `AppendList`, `ContentEquals`, `XmlEqual`,
-`ListEquals`, `Contains`, `ListContains`, `DefaultValue`, `ResolveValue`, `PropertyIsEnumerable`,
-`HasOwnPropertyInstance`, `Normalize`, `ToStringList`, `ToStringListSimple`, `ToStringListXml`,
-`DefaultValueList`, `DeepCopyList`, `CopyList`, `XmlAddition`, `TypeofE4X`, `HasInstance`,
-`ListAttribute`, `HasOwnPropertyList`, `PropertyIsEnumerableList`,
-`ChildIndex`, `ChildIndexList`, `NormalizeList`, `WellFormedListSkipTwo`, `MergedTextWellFormed`
-
-### Convert.dfy
-`anyname`, `AttributeNameToString`, `ToXMLDispatch`, `ToXMLListDispatch`,
-`ToAttributeNameDispatch`, `ToXMLNameString`, `ToXMLName`
-
-### Lexical.dfy
-`ContextKeywordSpelling`, `IsContextKeyword`, `ContextKeywordIsIdentifier`,
-`MatchE4XPunctuator`, `XmlName`, `ReadTagElement`, `ReadContentElement`,
-`BalancedHoleEnd`, `MarkupRaw`
-
-### Initialiser.dfy
-`AssembleXml`, `AssembleXmlList`, `XmlInitialiser`, `XmlListInitialiser`
-
-### Identifiers.dfy
-`AttributeFromSelector`, `AttributeFromQualified`, `AttributeFromExpression`,
-`QualifiedIdentifier`, `WildcardIdentifier`
-
-### Accessors.dfy
-`DescendantsByIdent`, `DescendantsByProperty`, `FilterAccessor`
-
-### Statements.dfy
-`InitialXmlContext`, `DefaultXmlNamespace`, `ForIn`, `ForEach`
-
-### Heap.dfy
-`ChildIndex`, `ParentOf`, `ListParent`, `InScopeNamespacesOf`,
-`NamespaceDeclarationsOf`, `NamespaceOfOmitted`, `NamespaceOfPrefix`,
-`HeapGet`, `ListGet`
-
-### HeapOps.dfy
-`HeapDeepCopy`
-
-### HeapMut.dfy
-`XmlDeleteByIndex`, `XmlDelete`, `XmlInsert`, `XmlReplace`, `XmlPut`,
-`AppendChild`, `PrependChild`, `InsertChildAfter`, `InsertChildBefore`,
-`SetChildren`, `ReplaceCall`, `AssignXml`, `DeleteXmlRef`, `ListDelete`,
-`DeleteListRef`, `XmlResolve`, `ListResolve`, `ListPut`, `AssignList`,
-`ListAppend`, `HeapAddInScope`, `HeapDeepCopyList`
-
-`scripts/traceability-check.mjs` rewrites `traceability-matrix.json` (gitignored) from the JSDoc tags on each run. That file is the machine-readable inventory. The names above are the Dafny declarations those tags may cite.
+Module roles are in `dafny/README.md`. This policy does not keep a second list of declaration names.
 
 ---
 
@@ -452,38 +345,28 @@ lemmas: `DepthDecreases`, `AncestorCountStabilize`, `AncestorCountMonotone`,
 
 When implementing a new ECMA-357 operation in `packages/runtime`:
 
-1. **Identify the spec section.** Locate the normative algorithm in ECMA-357 2nd Ed.
+1. **Identify the spec section.** Locate the normative algorithm in ECMA-357 2nd Edition. The module that owns the clause is the one named in the `IMPLEMENTATION.md` scoreboard.
 
 2. **Write the Dafny proof first.**
-   - Add a `function` or `method` to the appropriate `.dfy` file.
+   - Add a `function` or `method` to that module.
    - Add at least one `lemma` establishing a non-trivial property.
    - Run `npm run dafny:verify` and confirm 0 errors, 0 warnings.
    - Commit the proof before writing any JS.
 
-3. **Write the oracle conformance test.**
-   - In `oracle/test/`, add a test that invokes both oracle and DOM implementation.
-   - The test may reference the new Dafny lemma as documentation of what it checks.
+3. **Land the oracle test and the runtime function in the same change.**
+   - Add the JS function with `@proof`, `@proof-status proven`, `@ecma357`, `@lemmas`, and `@oracle-test` annotations.
+   - In `oracle/test/`, add a test that calls the compiled declaration and the runtime function on one fixture. The test does not have to exist before the function does.
+   - `npm run oracle:conformance` compares the observable from §6.3. Agreement on that fixture does not transfer the Dafny proof onto every input.
 
-4. **Implement in the runtime.**
-   - Add the JS function with `@proof`, `@proof-status proven`, `@ecma357`,
-     `@lemmas`, and `@oracle-test` annotations.
-   - Ensure the oracle conformance test passes.
-
-5. **Submit for review.** CI enforces §6; review enforces semantic correctness
-   (that the JS function actually matches the Dafny specification it claims).
+4. **Submit for review.** CI enforces §6. Review checks that the JS function matches the Dafny specification it claims.
 
 ---
 
 ## 11. Deferred Automation
 
-The following checks are planned but not yet implemented.
-They are part of the traceability system once the runtime package is non-empty.
+`scripts/traceability-check.mjs` and `oracle/test/*.test.js` exist. The CI `dafny` job runs both. There is no `scripts/gen-oracle-stubs.mjs` and no coverage badge.
 
-- **`scripts/traceability-check.mjs`** — annotation parser and matrix generator
-- **`scripts/gen-oracle-stubs.mjs`** — scaffolds oracle test files from lemma inventory
-- **`oracle/test/*.test.js`** — conformance test files (one per proved operation)
-- **Property-based testing harness** — fast-check integration for lemma properties
-- **Coverage badge** — ratio of proven operations to total spec operations
+The open report is the paired-testing backlog. On 2026-11-14 that report listed 84 `proven` declarations whose `@oracle-test` does not name an `oracle/test/` file that loads the compiled oracle and `packages/runtime`. The check prints the list and exits 0. The backlog is not a merge blocker.
 
 ---
 

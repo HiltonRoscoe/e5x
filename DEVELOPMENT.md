@@ -25,7 +25,7 @@ This runs:
 3. `dafny:build:js` — compiles the prototype modules to `oracle/e4x-core.js` and `E4xMutations.dfy` to `oracle/node-model.js`. Both are gitignored.
 4. `dafny:smoke` — smoke-loads those artifacts in Node.
 
-The recorded result is the Dafny checkpoint in `IMPLEMENTATION.md`. Phases that do not change `dafny/` leave that checkpoint in place.
+The recorded verify result is the Dafny checkpoint in `IMPLEMENTATION.md`. This page does not copy those counts. Phases that do not change `dafny/` leave that checkpoint in place.
 
 ## JavaScript checks
 ```sh
@@ -95,5 +95,28 @@ npm publish --access public -w @e5x/babel-plugin
 
 Confirm with `npm view @e5x/runtime version` (and the same for `@e5x/syntax` and `@e5x/babel-plugin`). Consumers then run `npm install @e5x/runtime`. Bump the `version` in the package you are shipping, and the `@e5x/runtime` range in the other two when the runtime version moves, before the next publish.
 
+## Publish
+The root package is `"private": true`. Do not publish it. Publish from a clean `master` (or the release commit) after `npm test`. The scope `@e5x` has to exist on npmjs.com before the first publish; creating it is a step in the npm website UI, then `npm login` on this machine.
+
+From the repository root, dry-run each tarball and read the file list. `files` should keep out `test/`, `dafny/`, and `oracle/`:
+
+```sh
+npm publish --dry-run --access public -w @e5x/runtime
+npm publish --dry-run --access public -w @e5x/syntax
+npm publish --dry-run --access public -w @e5x/babel-plugin
+```
+
+Publish in this order. `syntax` depends on `runtime`, and the Babel plugin peers it. Wait until each version is visible on the registry before the next publish:
+
+```sh
+npm publish --access public -w @e5x/runtime
+npm publish --access public -w @e5x/syntax
+npm publish --access public -w @e5x/babel-plugin
+```
+
+Confirm with `npm view @e5x/runtime version` (and the same for `@e5x/syntax` and `@e5x/babel-plugin`). Consumers then run `npm install @e5x/runtime`. Bump the `version` in the package you are shipping, and the `@e5x/runtime` range in the other two when the runtime version moves, before the next publish.
+
 ## CI
-`.github/workflows/ci.yml` runs on pushes to `master`, `main`, and `phase*/**`, and on pull requests. The `dafny` job runs `npm ci`, `dafny:verify`, `dafny:build:js`, and `dafny:smoke`, then uploads `oracle/`. The `packages` job downloads that oracle and runs `npm run lint` and `npm test` on Node 22 and Node 24. `oracle:conformance` and `traceability:check` are local commands. They are not jobs in that workflow.
+`.github/workflows/ci.yml` runs on push to `master`, `main`, and `phase*/**`, and on every pull request. The `dafny` job uses Node 24. It runs `npm ci`, `dafny:verify`, `dafny:build:js`, `dafny:smoke`, `oracle:conformance`, and `traceability:check`, then uploads `oracle/`. The `packages` job downloads that oracle and runs `npm run lint` and `npm test` on Node 22 and Node 24.
+
+This checkout's branch is `master`. A push to `master` does not start that workflow. A pull request does.
