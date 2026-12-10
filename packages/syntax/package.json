@@ -2,19 +2,43 @@
   "name": "@e5x/syntax",
   "version": "0.1.0",
   "description": "E5X syntax — one transform for *.e5x.js, used by the Node loader and the Vite plugin",
+  "license": "MIT",
   "type": "module",
+  "files": [
+    "src",
+    "bin",
+    "README.md"
+  ],
   "main": "./src/index.js",
+  "bin": {
+    "e5x": "./bin/e5x.js"
+  },
   "exports": {
     ".": "./src/index.js",
     "./vite": "./src/vite.js",
     "./register": "./src/register.js"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HiltonRoscoe/e5x.git",
+    "directory": "packages/syntax"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@e5x/runtime": "^0.1.0"
+  },
+  "peerDependencies": {
+    "vite": ">=5"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
   "scripts": {
     "test": "node --test test/*.test.js"
-  },
-  "license": "MIT",
-  "engines": {
-    "node": ">=22.18.0"
   },
   "devDependencies": {
     "vite": "^7.1.12"

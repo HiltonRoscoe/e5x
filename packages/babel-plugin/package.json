@@ -1,21 +1,36 @@
 {
   "name": "@e5x/babel-plugin",
   "version": "0.1.0",
-  "description": "Babel plugin for E5X — transforms E4X XML literals into createElement calls (Babel 7+8)",
-  "main": "src/index.js",
+  "description": "Babel 7 plugin that turns JSX-shaped XML literals into @e5x/runtime createElement calls",
+  "license": "MIT",
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HiltonRoscoe/e5x.git",
+    "directory": "packages/babel-plugin"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@babel/helper-module-imports": "^7.27.1",
+    "@babel/helper-plugin-utils": "^7.27.1",
+    "@babel/parser": "^7.28.0",
+    "@babel/plugin-syntax-jsx": "^7.27.1"
+  },
+  "peerDependencies": {
+    "@babel/core": "^7.23.0",
+    "@e5x/runtime": "^0.1.0"
+  },
   "scripts": {
     "test": "mocha test/**/*.test.js",
     "lint": "echo 'No lint configured yet'"
-  },
-  "dependencies": {
-    "@babel/helper-module-imports": "*",
-    "@babel/helper-plugin-utils": "*",
-    "@babel/parser": "*",
-    "@babel/plugin-syntax-jsx": "*"
-  },
-  "peerDependencies": {
-    "@babel/core": "^7.23.0 || ^8.0.0"
-  },
-  "devDependencies": {},
-  "license": "MIT"
+  }
 }

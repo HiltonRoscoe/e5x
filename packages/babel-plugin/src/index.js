@@ -10,7 +10,8 @@
  * Key differences from the old simple4x approach:
  *   - Builds an AST node tree directly (no XML string serialization at runtime)
  *   - Runtime calls are composable: dynamic children, spread attrs, fragments all work naturally
- *   - Compatible with both Babel 7 (^7.23.0) and Babel 8 (^8.0.0)
+ *   - Babel 7 (^7.23.0). This plugin parses JSX, not E4X punctuators.
+ *     Gate it with overrides on a filename other than *.e5x.js.
  *
  * Runtime API surface expected from @e5x/runtime:
  *   createElement(tag: string, attrs: object|null, ...children: any[]): XML
@@ -23,14 +24,8 @@ const { declare } = require('@babel/helper-plugin-utils');
 const { addNamed } = require('@babel/helper-module-imports');
 const { parseExpression } = require('@babel/parser');
 
-// Load @babel/plugin-syntax-jsx — may differ between Babel 7 and 8
-let syntaxJsx;
-try {
-  const m = require('@babel/plugin-syntax-jsx');
-  syntaxJsx = m.default || m;
-} catch {
-  syntaxJsx = null; // Babel 8 may bundle JSX syntax differently
-}
+const syntaxJsxModule = require('@babel/plugin-syntax-jsx');
+const syntaxJsx = syntaxJsxModule.default || syntaxJsxModule;
 
 const RUNTIME_PACKAGE = '@e5x/runtime';
 
@@ -42,7 +37,7 @@ const RUNTIME_STATE_KEY = '__e5xRt';
 // =============================================================================
 
 module.exports = declare(function e5xPlugin(api, options) {
-  api.assertVersion('^7.23.0 || ^8.0.0-0');
+  api.assertVersion('^7.23.0');
 
   const t = api.types;
   const runtimePkg = (options && options.runtime) || RUNTIME_PACKAGE;

@@ -402,6 +402,8 @@ All decisions are recorded in `DESIGN.md`. Summary:
 
 ---
 
+> **Historical notes.** From here through "How to verify everything", the text is the original roadmap. Where it disagrees with the overview, the Dafny checkpoint, or the Phase 4 scoreboard, those sections win. There is no `lib/` directory. The Babel plugin is `packages/babel-plugin`, it targets Babel 7, and it calls `@e5x/runtime` rather than `simple4x`. Phase 2 is done. `bignumber.js` is a root devDependency of the Dafny oracle, not a dependency of `@e5x/runtime`.
+
 ## Phase 1 — Formal Specification (Dafny)
 
 ### Read-only E4X prototype (`dafny/Types.dfy`, `Core.dfy`, `Prototype.dfy`, `Lemmas.dfy`)

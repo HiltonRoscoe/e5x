@@ -2,11 +2,45 @@
   "name": "@e5x/runtime",
   "version": "0.1.0",
   "description": "E5X runtime — DOM-backed XML and XMLList, QName, and Namespace",
-  "private": false,
-  "main": "src/index.js",
+  "license": "MIT",
+  "type": "commonjs",
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "node": {
+        "import": "./src/index.mjs",
+        "require": "./src/index.js"
+      },
+      "default": "./src/index.js"
+    },
+    "./node": {
+      "types": "./src/node.d.ts",
+      "node": {
+        "import": "./src/node.mjs",
+        "require": "./src/node.js"
+      },
+      "default": "./src/node.js"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HiltonRoscoe/e5x.git",
+    "directory": "packages/runtime"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "linkedom": "^0.18.15"
+  },
   "scripts": {
     "test": "mocha test/**/*.test.js",
     "lint": "echo 'No lint yet' && exit 0"
-  },
-  "license": "MIT"
+  }
 }
