@@ -7,6 +7,9 @@
  * `unproven` fails the process.
  *
  * Writes traceability-matrix.json at the repo root. That file is gitignored.
+ * Prints a non-failing paired-testing report. A proven declaration is paired
+ * when @oracle-test names an oracle/test file that loads the compiled oracle
+ * and packages/runtime. Axiomatized and out-of-scope rows are counted.
  */
 
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -54,10 +57,37 @@ function tag(doc, name) {
   return match ? match[1].trim() : null;
 }
 
+const pairCache = new Map();
+
+function oracleTestPath(doc) {
+  const raw = tag(doc, 'oracle-test');
+  if (!raw) return '';
+  return raw.split(/\s+/)[0];
+}
+
+function fileCallsBoth(rel) {
+  if (pairCache.has(rel)) return pairCache.get(rel);
+  const normalized = rel.replace(/\\/g, '/');
+  let paired = false;
+  if (normalized.startsWith('oracle/test/')) {
+    try {
+      const body = readFileSync(path.join(repoRoot, ...normalized.split('/')), 'utf8');
+      const hasOracle = body.includes('e4x-core.js') || body.includes('node-model.js');
+      const hasRuntime = body.includes('packages/runtime');
+      paired = hasOracle && hasRuntime;
+    } catch {
+      paired = false;
+    }
+  }
+  pairCache.set(rel, paired);
+  return paired;
+}
+
 function checkTarget(file, name, doc) {
   const proof = tag(doc, 'proof');
   const status = tag(doc, 'proof-status');
   const ecma = tag(doc, 'ecma357') ?? '';
+  const oracleTest = oracleTestPath(doc);
   if (!proof) errors.push(`${file}: ${name} is missing @proof`);
   if (!status) errors.push(`${file}: ${name} is missing @proof-status`);
   if (status && !STATUSES.has(status)) {
@@ -94,7 +124,8 @@ function checkTarget(file, name, doc) {
     name,
     proof: proof ?? '',
     status: status ?? '',
-    ecma357: ecma
+    ecma357: ecma,
+    oracleTest
   });
 }
 
@@ -147,6 +178,28 @@ writeFileSync(
   JSON.stringify(matrix, null, 2) + '\n',
   'utf8'
 );
+
+const unpairedProven = [];
+let axiomatized = 0;
+let outOfScope = 0;
+let pairedProven = 0;
+for (const row of matrix) {
+  if (row.status === 'axiomatized') axiomatized += 1;
+  else if (row.status === 'out-of-scope') outOfScope += 1;
+  else if (row.status === 'proven') {
+    if (row.oracleTest && fileCallsBoth(row.oracleTest)) pairedProven += 1;
+    else unpairedProven.push(row);
+  }
+}
+process.stdout.write(
+  `paired-testing report: ${pairedProven} proven paired, ${unpairedProven.length} proven unpaired, ` +
+  `${axiomatized} axiomatized, ${outOfScope} out-of-scope.\n`
+);
+process.stdout.write('axiomatized and out-of-scope are counted and are not required to pair.\n');
+for (const row of unpairedProven) {
+  const where = row.oracleTest ? row.oracleTest : 'no @oracle-test';
+  process.stdout.write(`unpaired proven: ${row.file} ${row.name} ${row.proof} (${where})\n`);
+}
 
 if (errors.length) {
   process.stderr.write(errors.join('\n') + '\n');

@@ -5,6 +5,7 @@
 // child() accepts a canonical digit string only.
 
 const { QName } = require('./QName');
+const { elementUri, attributeUri } = require('./nameuri');
 
 const FILTER_MSG =
   'E5X: filter accepts { true: true }, { false: true }, { kind }, or { localName }. ' +
@@ -33,6 +34,10 @@ function requireStringKey(p) {
 }
 
 function storedUri(node) {
+  // [[Name]].uri is the stamp from the parser. linkedom's namespaceURI is
+  // the XHTML namespace for every element, so a QName query uses the stamp.
+  if (node.nodeType === 1) return elementUri(node);
+  if (node.nodeType === 2) return attributeUri(node);
   const actual = node.namespaceURI;
   if (actual == null) return null;
   return actual;

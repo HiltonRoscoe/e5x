@@ -234,4 +234,29 @@ describe('settings and spec serialisation', () => {
       oracleXml('<order><item>Tea</item></order>', 'urn:order', XML.settings())
     );
   });
+
+  it('stamps a prefixed element with that prefix and queries it by QName', () => {
+    XML.setDefaultNamespace('urn:order');
+    XML.setSettings({ prettyPrinting: false });
+    const cac = 'urn:cac';
+    const cbc = 'urn:cbc';
+    const doc = xml`<Order xmlns:cac=${cac} xmlns:cbc=${cbc}><cac:LineItem><cbc:ID>1</cbc:ID></cac:LineItem></Order>`;
+    const lines = doc.descendants(new QName(new Namespace('cac', cac), 'LineItem'));
+    assert.strictEqual(lines.length(), 1);
+    const line = lines.item(0);
+    assert.strictEqual(line.localName(), 'LineItem');
+    assert.strictEqual(line.namespace().uri, cac);
+    assert.strictEqual(line.ID.toString(), '1');
+    assert.strictEqual(line.ID.item(0).namespace().uri, cbc);
+    assert.strictEqual(
+      doc.toXMLString(),
+      '<Order xmlns="urn:order" xmlns:cac="' + cac + '" xmlns:cbc="' + cbc +
+        '"><cac:LineItem><cbc:ID>1</cbc:ID></cac:LineItem></Order>'
+    );
+  });
+
+  it('rejects an unbound namespace prefix', () => {
+    XML.setDefaultNamespace('urn:order');
+    assert.throws(() => xml`<Order><cac:LineItem/></Order>`, /unbound namespace prefix/);
+  });
 });

@@ -49,10 +49,10 @@ npm run example:vite
 `example:node` is the short consumer path (`@e5x/runtime/node`). `example:order` is the conformance sample. The Vite script is:
 
 ```sh
-node ./node_modules/vite/bin/vite.js build --config ./examples/browser/vite.config.js
+npm run example:browser
 ```
 
-That writes `examples/browser/dist/` (`dist/` is gitignored). The syntax test reads `#out` back with headless Edge when `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` is installed. `examples/browser/index.html` is the separate IIFE page. `scripts/bundle-browser-example.mjs` regenerates `examples/browser/e5x.js`. Do not hand-edit that file.
+This serves the browser examples locally; `examples/browser/order.html` is the Vite page, and `examples/browser/index.html` is the separate IIFE page. To build the Vite page into `examples/browser/dist/` (`dist/` is gitignored), run `npm run example:browser:build`. Regenerate the IIFE bundle with `npm run example:browser:bundle`; do not hand-edit `examples/browser/e5x.js`.
 
 Phase 6, the query annex, is deferred. Do not add FontoXPath, `xpath`, or an `xquery` template under that deferral.
 

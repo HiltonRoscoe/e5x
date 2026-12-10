@@ -2,6 +2,8 @@
 
 E5X is a fresh implementation of ECMAScript for XML (ECMA-357), written from scratch with a formal verification layer backed by [Dafny](https://dafny.org/). It is not a fork of any existing project.
 
+Using the packages is described in [README.md](README.md). Commands, the Dafny gate, and CI are in [DEVELOPMENT.md](DEVELOPMENT.md).
+
 ## Repository layout
 
 ```
@@ -44,10 +46,14 @@ node --import @e5x/syntax/register ./examples/node/order.e5x.js
 ```
 
 Phase 6 is deferred. This tree does not depend on FontoXPath, and it has no `xpath` method and no `xquery` template.
+- Node.js ≥ 22.18.0
+- Dafny 4.x for the formal verification layer (see [DEVELOPMENT.md](DEVELOPMENT.md))
 
 ## Dafny
 
-The `dafny/` directory contains the formal specification. All `.dfy` files must verify with 0 errors before any PR is merged. See `dafny/BUILD.md` for the full resolver order and environment variables.
+The `dafny/` directory contains the formal specification. All `.dfy` files must verify with 0 errors before any PR is merged. The resolver order and environment variables are in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+Phase 6 is deferred. This tree does not depend on FontoXPath, and it has no `xpath` method and no `xquery` template.
 
 ## License
 

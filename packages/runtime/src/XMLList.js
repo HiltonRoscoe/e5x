@@ -519,7 +519,8 @@ class XMLList {
   /**
    * @proof dafny/Types.dfy#XMLList
    * @proof-status out-of-scope
-   *   Iteration yields the sequence in order. ECMA-357 `for-each-in` is removed from E5X.
+   *   Iteration walks this list in order. `ForEach` in `Statements.dfy` is the
+   *   verified ECMA-357 §12.3 enumeration. `@e5x/syntax` does not parse that statement.
    */
   [Symbol.iterator]() { return this[LIST_ITEMS][Symbol.iterator](); }
 
