@@ -31,8 +31,11 @@
 
 const { assert } = require('chai');
 const BigNumber = require('bignumber.js');
+const { parseHTML } = require('linkedom');
 const oracle = require('../e4x-core.js');
 const h = require('./helpers');
+const { XML, setDefaultNamespace } = require('../../packages/runtime/src/index');
+const { setNameUri } = require('../../packages/runtime/src/nameuri');
 
 const { _dafny, E4XTypes, E4XHeap, E4XHeapMut } = oracle;
 const Hd = E4XHeap.__default;
@@ -435,5 +438,178 @@ describe('ECMA-357 §9 and §13 parent and mutation', () => {
     const shortened = M.DeleteListRef(store, items, numKey(0));
     assert.strictEqual(shortened[1].items.length, 0);
     assert.ok(at(shortened[0], child.id).parent.is_None);
+  });
+});
+
+function dafnyKind(dafnySlot) {
+  if (dafnySlot.kind.is_Element) return 'element';
+  if (dafnySlot.kind.is_Attribute) return 'attribute';
+  if (dafnySlot.kind.is_Text) return 'text';
+  if (dafnySlot.kind.is_Comment) return 'comment';
+  return 'processing-instruction';
+}
+
+function dafnyNode(dafnyStore, id) {
+  const dafnySlot = at(dafnyStore, id);
+  const kind = dafnyKind(dafnySlot);
+  const named = dafnySlot.name.is_Some;
+  let text = '';
+  if (kind === 'text' || kind === 'comment' || kind === 'attribute') text = h.dafnyStr(dafnySlot.value);
+  else if (kind === 'element') {
+    text = [...dafnySlot.childIds]
+      .filter(cid => dafnyKind(at(dafnyStore, cid)) === 'text')
+      .map(cid => h.dafnyStr(at(dafnyStore, cid).value))
+      .join('');
+  }
+  return {
+    kind,
+    localName: named ? h.dafnyStr(dafnySlot.name.value.localName) : '',
+    uri: named ? h.dafnyStringOption(dafnySlot.name.value.uri) : null,
+    text,
+    parent: dafnySlot.parent.is_None ? null : 'set'
+  };
+}
+
+function dafnyChildren(dafnyStore, id) {
+  return [...at(dafnyStore, id).childIds].map(cid => dafnyNode(dafnyStore, cid));
+}
+
+function runtimeNode(runtimeXml) {
+  const kind = runtimeXml.nodeKind();
+  const runtimeName = kind === 'text' || kind === 'comment' ? null : runtimeXml.name();
+  let text = '';
+  if (kind === 'text' || kind === 'comment') text = runtimeXml.toString();
+  else if (kind === 'element') {
+    const runtimeKids = runtimeXml.children();
+    const parts = [];
+    for (let i = 0; i < runtimeKids.length(); i++) {
+      if (runtimeKids.item(i).nodeKind() === 'text') parts.push(runtimeKids.item(i).toString());
+    }
+    text = parts.join('');
+  }
+  return {
+    kind,
+    localName: runtimeName ? runtimeName.localName : '',
+    uri: runtimeName ? runtimeName.uri : null,
+    text,
+    parent: runtimeXml.parent() == null ? null : 'set'
+  };
+}
+
+function runtimeChildren(runtimeXml) {
+  const runtimeKids = runtimeXml.children();
+  const out = [];
+  for (let i = 0; i < runtimeKids.length(); i++) out.push(runtimeNode(runtimeKids.item(i)));
+  return out;
+}
+
+function runtimeElement(domDocument, local, uri) {
+  const domNode = domDocument.createElement(local);
+  setNameUri(domNode, uri);
+  return new XML(domNode);
+}
+
+describe('Heap mutation refinement', () => {
+  function domDocument() {
+    return parseHTML('<!DOCTYPE html><html></html>').document;
+  }
+
+  it('Refinement: [[Put]] of a name and [[Delete]] of that name', () => {
+    let dafnyStore = Hd.EmptyStore();
+    const dafnyRoot = addEl(dafnyStore, 'root');
+    dafnyStore = dafnyRoot.store;
+    const dafnyPut = M.XmlPut(dafnyStore, dafnyRoot.id, childQuery('item', null), vstring('hi'), ds('http://default'));
+    assert.ok(dafnyPut.is_PutStore);
+
+    const runtimeXml = runtimeElement(domDocument(), 'root', null);
+    setDefaultNamespace('http://default');
+    try {
+      runtimeXml.item = 'hi';
+      assert.deepStrictEqual(runtimeChildren(runtimeXml), dafnyChildren(dafnyPut.store, dafnyRoot.id));
+    } finally {
+      setDefaultNamespace('');
+    }
+
+    const dafnyRemoved = M.XmlDelete(dafnyPut.store, dafnyRoot.id, childQuery('item', null));
+    assert.ok(dafnyRemoved.is_DeleteStore);
+    const dafnyGone = at(dafnyRemoved.store, at(dafnyPut.store, dafnyRoot.id).childIds[0]);
+    setDefaultNamespace('http://default');
+    try {
+      const runtimeChild = runtimeXml.children().item(0);
+      delete runtimeXml.item;
+      assert.deepStrictEqual(runtimeChildren(runtimeXml), dafnyChildren(dafnyRemoved.store, dafnyRoot.id));
+      assert.strictEqual(runtimeNode(runtimeChild).parent, dafnyGone.parent.is_None ? null : 'set');
+    } finally {
+      setDefaultNamespace('');
+    }
+  });
+
+  // XmlInsert of one VString or VXml replaces the child at an occupied index.
+  // applyInsert shifts that child. prependChild and insertChildAfter(null)
+  // are paired on an empty parent, where both results are the one new child.
+  // insertChildBefore(null) inserts at the length, which both sides append.
+  it('Refinement: append, prepend, insert, setChildren, and replace', () => {
+    const document = domDocument();
+
+    let dafnyStore = Hd.EmptyStore();
+    const dafnyRoot = addEl(dafnyStore, 'root');
+    dafnyStore = dafnyRoot.store;
+    const runtimeXml = runtimeElement(document, 'root', null);
+    const dafnyAppended = M.AppendChild(dafnyStore, dafnyRoot.id, vstring('hi'));
+    runtimeXml.appendChild('hi');
+    assert.deepStrictEqual(runtimeChildren(runtimeXml), dafnyChildren(dafnyAppended.store, dafnyRoot.id));
+
+    dafnyStore = Hd.EmptyStore();
+    const dafnyPreRoot = addEl(dafnyStore, 'root');
+    dafnyStore = dafnyPreRoot.store;
+    const dafnyExtra = addEl(dafnyStore, 'extra');
+    dafnyStore = dafnyExtra.store;
+    const dafnyPrepended = M.PrependChild(dafnyStore, dafnyPreRoot.id, vxml(dafnyExtra.id));
+    const runtimePre = runtimeElement(document, 'root', null);
+    runtimePre.prependChild(runtimeElement(document, 'extra', null));
+    assert.deepStrictEqual(runtimeChildren(runtimePre), dafnyChildren(dafnyPrepended.store, dafnyPreRoot.id));
+
+    dafnyStore = Hd.EmptyStore();
+    const dafnyAfterRoot = addEl(dafnyStore, 'root');
+    dafnyStore = dafnyAfterRoot.store;
+    const dafnyAfter = addEl(dafnyStore, 'after');
+    dafnyStore = dafnyAfter.store;
+    const dafnyInsertedAfter = M.InsertChildAfter(dafnyStore, dafnyAfterRoot.id, none(), vxml(dafnyAfter.id));
+    const runtimeAfter = runtimeElement(document, 'root', null);
+    runtimeAfter.insertChildAfter(null, runtimeElement(document, 'after', null));
+    assert.deepStrictEqual(
+      runtimeChildren(runtimeAfter),
+      dafnyChildren(dafnyInsertedAfter.store, dafnyAfterRoot.id)
+    );
+
+    dafnyStore = Hd.EmptyStore();
+    const dafnyBeforeRoot = addEl(dafnyStore, 'root');
+    dafnyStore = dafnyBeforeRoot.store;
+    const dafnySeeded = M.AppendChild(dafnyStore, dafnyBeforeRoot.id, vstring('hi'));
+    dafnyStore = dafnySeeded.store;
+    const dafnyBefore = addEl(dafnyStore, 'before');
+    dafnyStore = dafnyBefore.store;
+    const dafnyInsertedBefore = M.InsertChildBefore(
+      dafnyStore, dafnyBeforeRoot.id, none(), vxml(dafnyBefore.id)
+    );
+    const runtimeBefore = runtimeElement(document, 'root', null);
+    runtimeBefore.appendChild('hi');
+    runtimeBefore.insertChildBefore(null, runtimeElement(document, 'before', null));
+    assert.deepStrictEqual(
+      runtimeChildren(runtimeBefore),
+      dafnyChildren(dafnyInsertedBefore.store, dafnyBeforeRoot.id)
+    );
+
+    dafnyStore = Hd.EmptyStore();
+    const dafnyHost = addEl(dafnyStore, 'textHost');
+    dafnyStore = dafnyHost.store;
+    const runtimeHost = runtimeElement(document, 'textHost', null);
+    const dafnySet = M.SetChildren(dafnyStore, dafnyHost.id, vstring('t'), ds(''));
+    runtimeHost.setChildren('t');
+    assert.deepStrictEqual(runtimeChildren(runtimeHost), dafnyChildren(dafnySet.store, dafnyHost.id));
+
+    const dafnyReplaced = M.ReplaceCall(dafnySet.store, dafnyHost.id, numKey(0), vstring('z'));
+    runtimeHost.replace(0, 'z');
+    assert.deepStrictEqual(runtimeChildren(runtimeHost), dafnyChildren(dafnyReplaced.store, dafnyHost.id));
   });
 });

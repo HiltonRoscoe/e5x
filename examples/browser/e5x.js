@@ -55,6 +55,7 @@ class Namespace {
    * @ecma357 §13.2.2 Namespace constructor
    * @proof dafny/Names.dfy#NamespaceZero
    * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
    *   No arguments is NamespaceZero. One Namespace is NamespaceCopy.
    *   One string is NamespaceFromUriString. One QName whose uri is not
    *   null is NamespaceFromQName; a null uri throws. Two strings are
@@ -204,6 +205,7 @@ class QName {
    * @ecma357 §13.3.2 QName constructor
    * @proof dafny/Names.dfy#QNameConstruct
    * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
    */
   constructor(a, b) {
     if (a === BUILD) {
@@ -286,6 +288,7 @@ class QName {
    *
    * @proof dafny/Types.dfy#QNameToString
    * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
    * @returns {string}
    */
   toString() {
@@ -1694,7 +1697,7 @@ class XML {
    * @ecma357 §13.4.4.3 XML.prototype.appendChild (child)
    * @proof dafny/HeapMut.dfy#AppendChild
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {string|XML|import('./XMLList').XMLList} child
    * @returns {XML}
    */
@@ -1708,7 +1711,7 @@ class XML {
    * @ecma357 §13.4.4.29 XML.prototype.prependChild (value)
    * @proof dafny/HeapMut.dfy#PrependChild
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {string|XML|import('./XMLList').XMLList} value
    * @returns {XML}
    */
@@ -1722,7 +1725,7 @@ class XML {
    * @ecma357 §13.4.4.19 XML.prototype.insertChildBefore (child1, child2)
    * @proof dafny/HeapMut.dfy#InsertChildBefore
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {XML|null|undefined} child1
    * @param {string|XML|import('./XMLList').XMLList} child2
    * @returns {XML|undefined}
@@ -1737,7 +1740,7 @@ class XML {
    * @ecma357 §13.4.4.18 XML.prototype.insertChildAfter (child1, child2)
    * @proof dafny/HeapMut.dfy#InsertChildAfter
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {XML|null|undefined} child1
    * @param {string|XML|import('./XMLList').XMLList} child2
    * @returns {XML|undefined}
@@ -1752,7 +1755,7 @@ class XML {
    * @ecma357 §13.4.4.33 XML.prototype.setChildren (value)
    * @proof dafny/HeapMut.dfy#SetChildren
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {string|XML|import('./XMLList').XMLList} value
    * @returns {XML}
    */
@@ -1767,7 +1770,7 @@ class XML {
    * @ecma357 §13.4.4.32 XML.prototype.replace (propertyName, value)
    * @proof dafny/HeapMut.dfy#ReplaceCall
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {string|number|QName} propertyName
    * @param {string|XML|import('./XMLList').XMLList} value
    * @returns {XML}
@@ -2316,7 +2319,8 @@ class XMLList {
   /**
    * @proof dafny/Types.dfy#XMLList
    * @proof-status out-of-scope
-   *   Iteration yields the sequence in order. ECMA-357 `for-each-in` is removed from E5X.
+   *   Iteration walks this list in order. `ForEach` in `Statements.dfy` is the
+   *   verified ECMA-357 §12.3 enumeration. `@e5x/syntax` does not parse that statement.
    */
   [Symbol.iterator]() { return this[LIST_ITEMS][Symbol.iterator](); }
 
@@ -3468,7 +3472,7 @@ function applyListUpdate(list, update) {
  * @ecma357 §9.1.1.2 [[Put]] (P, V)
  * @proof dafny/HeapMut.dfy#XmlPut
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|object} prop
  * @param {string|XML|XMLList} value
@@ -3503,7 +3507,7 @@ function putXml(xml, prop, value) {
  * @ecma357 §9.1.1.3 [[Delete]] (P)
  * @proof dafny/HeapMut.dfy#XmlDelete
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|object} prop
  * @returns {boolean}
@@ -3616,7 +3620,7 @@ function deleteList(list, prop) {
  * @ecma357 §13.4.4.3 XML.prototype.appendChild (child)
  * @proof dafny/HeapMut.dfy#AppendChild
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|XML|XMLList} child
  * @returns {XML}
@@ -3635,7 +3639,7 @@ function appendChild(xml, child) {
  * @ecma357 §13.4.4.29 XML.prototype.prependChild (value)
  * @proof dafny/HeapMut.dfy#PrependChild
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|XML|XMLList} child
  * @returns {XML}
@@ -3660,7 +3664,7 @@ function childNode(child1) {
  * @ecma357 §13.4.4.18 XML.prototype.insertChildAfter (child1, child2)
  * @proof dafny/HeapMut.dfy#InsertChildAfter
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {XML|null|undefined} child1
  * @param {string|XML|XMLList} child2
@@ -3689,7 +3693,7 @@ function insertChildAfter(xml, child1, child2) {
  * @ecma357 §13.4.4.19 XML.prototype.insertChildBefore (child1, child2)
  * @proof dafny/HeapMut.dfy#InsertChildBefore
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {XML|null|undefined} child1
  * @param {string|XML|XMLList} child2
@@ -3717,7 +3721,7 @@ function insertChildBefore(xml, child1, child2) {
  * @ecma357 §13.4.4.33 XML.prototype.setChildren (value)
  * @proof dafny/HeapMut.dfy#SetChildren
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|XML|XMLList} value
  * @returns {XML}
@@ -3755,7 +3759,7 @@ function replaceKey(propertyName) {
  * @ecma357 §13.4.4.32 XML.prototype.replace (propertyName, value)
  * @proof dafny/HeapMut.dfy#ReplaceCall
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|number|QName} propertyName
  * @param {string|XML|XMLList} value
@@ -3824,8 +3828,11 @@ factories["fromString.js"] = function (require, module, exports) {
 // parse it, and unwrap the children. The uri is not escaped. A quote in
 // the uri makes the wrapper ill-formed and the parse fails.
 // ignoreComments, ignoreProcessingInstructions, and ignoreWhitespace come
-// from the settings cell. linkedom does not apply xmlns, so each element
-// records the default namespace from that wrapper.
+// from the settings cell. linkedom does not apply xmlns: a prefixed tag
+// keeps the prefix in localName, and namespaceURI is the XHTML namespace.
+// The stamp records [[Name]].uri from the in-scope prefix, and renames the
+// element to the local part. An unprefixed element keeps the default
+// namespace. A prefixed element does not also take an empty-prefix binding.
 //
 // The fragment must pass AssembleXmlList before the host parser sees it.
 // A lenient DOMParser would otherwise repair a mismatched tag.
@@ -3867,28 +3874,76 @@ function parentString(s) {
   return "<parent xmlns='" + getDefaultNamespace().uri + "'>" + s + '</parent>';
 }
 
-function stamp(node, inherited) {
+function xmlnsPrefixOf(attr) {
+  const raw = attr.name || attr.nodeName || '';
+  if (raw.startsWith('xmlns:')) return raw.slice(6);
+  if (attr.prefix === 'xmlns' && attr.localName && attr.localName !== 'xmlns') {
+    return attr.localName;
+  }
+  return '';
+}
+
+function prefixedTag(node) {
+  if (node.prefix) return { prefix: node.prefix, local: node.localName };
+  const raw = node.localName || node.nodeName || '';
+  const colon = raw.indexOf(':');
+  if (colon <= 0) return null;
+  return { prefix: raw.slice(0, colon), local: raw.slice(colon + 1) };
+}
+
+function renameElement(node, local) {
+  const doc = node.ownerDocument;
+  const created = doc.createElement(local);
+  for (const attr of Array.from(node.attributes)) {
+    const copy = doc.createAttribute(attr.name || attr.localName);
+    copy.value = attr.value;
+    created.setAttributeNode(copy);
+  }
+  while (node.firstChild) created.appendChild(node.firstChild);
+  if (node.parentNode) node.parentNode.replaceChild(created, node);
+  return created;
+}
+
+function stamp(node, inheritedUri, inheritedPrefixes) {
   if (node.nodeType !== 1) return;
-  let uri = inherited;
+  let defaultUri = inheritedUri;
   if (typeof node.hasAttribute === 'function' && node.hasAttribute('xmlns')) {
     const declared = node.getAttribute('xmlns');
-    uri = declared === '' ? null : declared;
+    defaultUri = declared === '' ? null : declared;
     node.removeAttribute('xmlns');
   }
   const prefixed = [];
   if (node.attributes) {
     for (const attr of Array.from(node.attributes)) {
-      const raw = attr.name || attr.nodeName || '';
-      if (raw.startsWith('xmlns:')) {
-        prefixed.push({ prefix: raw.slice(6), uri: attr.value });
-        node.removeAttribute(raw);
-      }
+      const prefix = xmlnsPrefixOf(attr);
+      if (!prefix) continue;
+      prefixed.push({ prefix, uri: attr.value });
+      node.removeAttribute(attr.name || attr.nodeName);
     }
   }
-  setNameUri(node, uri);
-  if (uri !== null) addBinding(node, '', uri);
-  for (const decl of prefixed) addBinding(node, decl.prefix, decl.uri);
-  for (const child of Array.from(node.childNodes)) stamp(child, uri);
+  const prefixes = new Map(inheritedPrefixes);
+  for (const decl of prefixed) prefixes.set(decl.prefix, decl.uri);
+
+  const tag = prefixedTag(node);
+  let target = node;
+  let nameUri = defaultUri;
+  if (tag) {
+    if (!prefixes.has(tag.prefix)) {
+      throw new TypeError('E5X: unbound namespace prefix "' + tag.prefix + '".');
+    }
+    nameUri = prefixes.get(tag.prefix);
+    if (node.localName !== tag.local) target = renameElement(node, tag.local);
+  }
+
+  setNameUri(target, nameUri);
+  // An empty prefix binding is the default namespace. A prefixed element
+  // keeps the prefix binding only, so toXMLString can reuse an ancestor's
+  // xmlns:prefix instead of repeating xmlns on every child.
+  if (!tag && nameUri !== null) addBinding(target, '', nameUri);
+  for (const decl of prefixed) addBinding(target, decl.prefix, decl.uri);
+  for (const child of Array.from(target.childNodes)) {
+    stamp(child, defaultUri, prefixes);
+  }
 }
 
 function isXmlWhitespace(s) {
@@ -3939,7 +3994,7 @@ function parseParent(s) {
   // An empty uri is None. A host that drops the xmlns attribute still
   // starts the walk from that cell; a real xmlns attribute replaces it.
   const fallback = getDefaultNamespace().uri;
-  stamp(root, fallback === '' ? null : fallback);
+  stamp(root, fallback === '' ? null : fallback, new Map());
   prune(root);
   return root;
 }
@@ -4117,6 +4172,7 @@ factories["navigate.js"] = function (require, module, exports) {
 // child() accepts a canonical digit string only.
 
 const { QName } = require('./QName');
+const { elementUri, attributeUri } = require('./nameuri');
 
 const FILTER_MSG =
   'E5X: filter accepts { true: true }, { false: true }, { kind }, or { localName }. ' +
@@ -4145,6 +4201,10 @@ function requireStringKey(p) {
 }
 
 function storedUri(node) {
+  // [[Name]].uri is the stamp from the parser. linkedom's namespaceURI is
+  // the XHTML namespace for every element, so a QName query uses the stamp.
+  if (node.nodeType === 1) return elementUri(node);
+  if (node.nodeType === 2) return attributeUri(node);
   const actual = node.namespaceURI;
   if (actual == null) return null;
   return actual;

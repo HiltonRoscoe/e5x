@@ -34,6 +34,10 @@ jobs:
           DAFNY_SOLVER_PATH: /usr/bin/z3
       - name: Dafny smoke test
         run: npm run dafny:smoke
+      - name: Oracle conformance
+        run: npm run oracle:conformance
+      - name: Traceability check
+        run: npm run traceability:check
       - name: Upload oracle artifact
         uses: actions/upload-artifact@v4
         with:
