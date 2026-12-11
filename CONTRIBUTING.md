@@ -30,13 +30,3 @@ README.md         Install paths for the three packages
 The `dafny/` directory contains the formal specification. All `.dfy` files must verify with 0 errors before any PR is merged. The resolver order and environment variables are in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 Phase 6 is deferred. This tree does not depend on FontoXPath, and it has no `xpath` method and no `xquery` template.
-
-## Dafny
-
-The `dafny/` directory contains the formal specification. All `.dfy` files must verify with 0 errors before any PR is merged. The resolver order and environment variables are in [DEVELOPMENT.md](DEVELOPMENT.md).
-
-Phase 6 is deferred. This tree does not depend on FontoXPath, and it has no `xpath` method and no `xquery` template.
-
-## License
-
-MIT. All code in this repository is original work.

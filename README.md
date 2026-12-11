@@ -15,7 +15,7 @@ order.descendants(new QName(null, 'item'));     // every item element
 
 That language is ECMAScript for XML. Ecma standardized it as ECMA-357, and people called it E4X. It was part of ActionScript 3, so Adobe Flash, Flex, and AIR applications used it as ordinary language. Adobe XFA forms, the XML forms inside PDF and LiveCycle, used the same idea in their JavaScript. Firefox implemented it for a time. Node and current browsers do not. A file that contains `<order>` is a syntax error there.
 
-E5X is a route from that source to a program that runs now. It implements the ECMA-357 2nd Edition (December 2005) surface on Node and in the browser. 
+E5X provides a modern implementation of that language. It implements the ECMA-357 2nd Edition (December 2005) surface on Node and in the browser. 
 
 ## Why use it
 
@@ -50,7 +50,7 @@ npm ci
 plugins: ['@e5x/babel-plugin']
 ```
 
-The Vite plugin is `e5x()` from `@e5x/syntax/vite`. Run the browser examples locally with `npm run example:browser` (the Vite page is `examples/browser/order.html`); build it with `npm run example:browser:build`. `examples/browser/index.html` is the separate IIFE page, backed by `examples/browser/e5x.js`; regenerate that bundle with `npm run example:browser:bundle` rather than editing it by hand.
+The Vite plugin is `e5x()` from `@e5x/syntax/vite`. 
 
 ## Node needs a DOM
 
@@ -116,7 +116,7 @@ These forms do not run:
 
 - `base..name` is still emitted as `descendants("name")`. The runtime throws `TypeError: E5X: descendants does not query a residue string. Pass "*", "@name", or a QName.` The proved call takes a `QName`, as in the example.
 - `::` with a raw string namespace, or with a `QName` whose uri is null, is a syntax error.
-- Any other filter predicate, including `for each`, is a syntax error. The message names `filter`'s closed tests and `for...of`.
+- Any other filter predicate, including `for each`, is a syntax error. 
 - `default xml namespace` writes one namespace cell. It does not walk a scope chain.
 - `setName` and `new QName("local")` are left as written.
 
@@ -134,7 +134,7 @@ These forms do not run:
 | `prettyPrinting` | `true` |
 | `prettyIndent` | `2` |
 
-`XML.setSettings()` with no argument, `null`, or `undefined` restores that record. A non-integer `prettyIndent` throws `E5X: prettyIndent must be an integer.`
+`XML.setSettings()` with no argument, `null`, or `undefined` restores the default record.
 
 ## Further reading
 
