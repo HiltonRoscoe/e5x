@@ -2,7 +2,7 @@
 This document describes the local development flow for this repository: the Dafny gate, the package tests, and the `*.e5x.js` host.
 
 ## Prerequisites
-- Node.js `>=22.18.0` (see `package.json` `engines`)
+- Node.js `>=22` (see `package.json` `engines`)
 - npm (matching your Node install)
 - Dafny 4.x (required for `build:dafny`)
 
@@ -11,7 +11,7 @@ This document describes the local development flow for this repository: the Dafn
 npm ci
 ```
 
-`@e5x/syntax` depends on Vite. `.npmrc` sets `legacy-peer-deps=true` because `@babel/helper-plugin-utils` 8 peers `@babel/core` 8 while this repository uses `@babel/core` 7. `npm ci` uses the committed lockfile.
+`@e5x/babel-plugin` depends on Babel 7 helpers and peers `@babel/core` `^7.23.0`. The root devDependency is `@babel/core` 7. Vite is a devDependency of `@e5x/syntax` for the browser example, and an optional peer for apps that use the Vite plugin. The transform does not import Vite.
 
 ## Dafny pipeline
 Run the full Dafny gate:
@@ -41,10 +41,12 @@ npm run lint
 The loader and the Vite plugin share `packages/syntax/src/transform.js`. From the repository root:
 
 ```sh
-node --import @e5x/syntax/register ./examples/node/order.e5x.js
+npm run example:node    # examples/node/tea.mjs and tea.e5x.js
+npm run example:order   # examples/node/order.e5x.js
+npm run example:vite
 ```
 
-The Vite page:
+`example:node` is the short consumer path (`@e5x/runtime/node`). `example:order` is the conformance sample. The Vite script is:
 
 ```sh
 node ./node_modules/vite/bin/vite.js build --config ./examples/browser/vite.config.js
@@ -72,5 +74,26 @@ Optional override:
 - `npm run dafny:build:js` writes `oracle/e4x-core.js` and `oracle/node-model.js`.
 - Those files are gitignored. Do not edit them.
 
+## Publish
+The root package is `"private": true`. Do not publish it. Publish from a clean `master` (or the release commit) after `npm test`. The scope `@e5x` has to exist on npmjs.com before the first publish; creating it is a step in the npm website UI, then `npm login` on this machine.
+
+From the repository root, dry-run each tarball and read the file list. `files` should keep out `test/`, `dafny/`, and `oracle/`:
+
+```sh
+npm publish --dry-run --access public -w @e5x/runtime
+npm publish --dry-run --access public -w @e5x/syntax
+npm publish --dry-run --access public -w @e5x/babel-plugin
+```
+
+Publish in this order. `syntax` depends on `runtime`, and the Babel plugin peers it. Wait until each version is visible on the registry before the next publish:
+
+```sh
+npm publish --access public -w @e5x/runtime
+npm publish --access public -w @e5x/syntax
+npm publish --access public -w @e5x/babel-plugin
+```
+
+Confirm with `npm view @e5x/runtime version` (and the same for `@e5x/syntax` and `@e5x/babel-plugin`). Consumers then run `npm install @e5x/runtime`. Bump the `version` in the package you are shipping, and the `@e5x/runtime` range in the other two when the runtime version moves, before the next publish.
+
 ## CI
-`.github/workflows/ci.yml` runs on pushes to `main` and `phase*/**`, and on pull requests. The `dafny` job runs `npm ci`, `dafny:verify`, `dafny:build:js`, and `dafny:smoke`, then uploads `oracle/`. The `packages` job downloads that oracle and runs `npm run lint` and `npm test` on Node 22 and Node 24. `oracle:conformance` and `traceability:check` are local commands. They are not jobs in that workflow.
+`.github/workflows/ci.yml` runs on pushes to `master`, `main`, and `phase*/**`, and on pull requests. The `dafny` job runs `npm ci`, `dafny:verify`, `dafny:build:js`, and `dafny:smoke`, then uploads `oracle/`. The `packages` job downloads that oracle and runs `npm run lint` and `npm test` on Node 22 and Node 24. `oracle:conformance` and `traceability:check` are local commands. They are not jobs in that workflow.

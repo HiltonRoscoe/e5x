@@ -12,14 +12,15 @@ packages/
 dafny/            Formal specification (Dafny 4.x)
 oracle/           Conformance sidecar. oracle/*.js is rebuilt by build:dafny and is gitignored
 scripts/          Dafny pipeline, browser bundle, and the traceability check
-examples/         Node programs (order.mjs, order.e5x.js) and the browser pages
+examples/         Node programs (tea.mjs, tea.e5x.js, order.mjs, order.e5x.js) and the browser pages
 DESIGN.md         Normative reference policy and the XDM-over-DOM rationale
 IMPLEMENTATION.md Current status. Phase 6, the query annex, is deferred
+README.md         Install paths for the three packages
 ```
 
 ## Prerequisites
 
-- Node.js ≥ 22.18.0
+- Node.js ≥ 22
 - Dafny 4.x for the formal verification layer (see `dafny/BUILD.md`)
 
 ## Development

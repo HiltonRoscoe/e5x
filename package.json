@@ -15,23 +15,23 @@
     "test": "npm run test --workspaces --if-present",
     "oracle:conformance": "mocha oracle/test/**/*.test.js",
     "traceability:check": "node ./scripts/traceability-check.mjs",
-    "lint": "npm run lint --workspaces --if-present"
+    "lint": "npm run lint --workspaces --if-present",
+    "example:node": "node ./examples/node/tea.mjs && node --import @e5x/syntax/register ./examples/node/tea.e5x.js",
+    "example:order": "node --import @e5x/syntax/register ./examples/node/order.e5x.js",
+    "example:vite": "node ./node_modules/vite/bin/vite.js build --config ./examples/browser/vite.config.js"
   },
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=22"
   },
   "license": "MIT",
-  "dependencies": {
-    "bignumber.js": "^11.1.5"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HiltonRoscoe/e5x.git"
   },
   "devDependencies": {
     "@babel/core": "^7.29.13",
-    "@babel/helper-module-imports": "^8.0.0",
-    "@babel/helper-plugin-utils": "^8.0.1",
-    "@babel/parser": "^8.1.0",
-    "@babel/plugin-syntax-jsx": "^8.0.1",
+    "bignumber.js": "^11.1.5",
     "chai": "^6.3.0",
-    "linkedom": "^0.18.15",
     "mocha": "^12.0.3"
   }
 }
