@@ -29,6 +29,8 @@ const { assert } = require('chai');
 const BigNumber = require('bignumber.js');
 const oracle = require('../e4x-core.js');
 const h = require('./helpers');
+const { QName } = require('../../packages/runtime/src/QName');
+const { Namespace } = require('../../packages/runtime/src/Namespace');
 
 const { _dafny, E4XTypes, E4XSettings, E4XNames, E4XInternal, E4XPrototype } = oracle;
 const T = E4XTypes.__default;
@@ -461,5 +463,105 @@ describe('§13.4.4.26 normalize', () => {
   it('leaves a text node unchanged', () => {
     const text = h.makeText(oracle, 'a');
     assert.strictEqual(h.dafnyStr(I.Normalize(text).value), 'a');
+  });
+});
+
+describe('QName and Namespace refinement', () => {
+  function runtimeQNameFields(runtimeQName) {
+    return {
+      uri: runtimeQName.uri,
+      localName: runtimeQName.localName,
+      text: runtimeQName.toString()
+    };
+  }
+
+  function dafnyQNameFields(dafnyQName) {
+    return {
+      uri: qUri(dafnyQName),
+      localName: qLocal(dafnyQName),
+      text: h.dafnyStr(T.QNameToString(dafnyQName))
+    };
+  }
+
+  it('Refinement: *, a null namespace, a Namespace, and a copy', () => {
+    const dafnyStar = N.QNameConstruct(ds('*'), E4XNames.QNameNsArg.create_QnAbsent());
+    const runtimeStar = new QName('*');
+    assert.deepStrictEqual(runtimeQNameFields(runtimeStar), dafnyQNameFields(dafnyStar));
+
+    const dafnyNull = N.QNameConstruct(ds('a'), E4XNames.QNameNsArg.create_QnNull());
+    const runtimeNull = new QName(null, 'a');
+    assert.deepStrictEqual(runtimeQNameFields(runtimeNull), dafnyQNameFields(dafnyNull));
+
+    const dafnyNamed = N.QNameConstruct(
+      ds('a'),
+      E4XNames.QNameNsArg.create_QnNamespace(namespace('u', 'p'))
+    );
+    const runtimeNs = new Namespace('p', 'u');
+    const runtimeNamed = new QName(runtimeNs, 'a');
+    assert.deepStrictEqual(runtimeQNameFields(runtimeNamed), dafnyQNameFields(dafnyNamed));
+
+    const dafnyCopied = N.QNameCopy(dafnyNamed);
+    const runtimeCopied = new QName(new QName(runtimeNs, 'a'));
+    assert.deepStrictEqual(runtimeQNameFields(runtimeCopied), dafnyQNameFields(dafnyCopied));
+  });
+
+  it('Refinement: empty uri still uses the brace encoding', () => {
+    const dafnyNamed = N.QNameConstruct(
+      ds('a'),
+      E4XNames.QNameNsArg.create_QnNamespace(namespace('', null))
+    );
+    const runtimeNamed = new QName(new Namespace(''), 'a');
+    assert.deepStrictEqual(runtimeQNameFields(runtimeNamed), dafnyQNameFields(dafnyNamed));
+  });
+
+  function runtimeNamespaceFields(runtimeNs) {
+    return { uri: runtimeNs.uri, prefix: runtimeNs.prefix };
+  }
+
+  function dafnyNamespaceFields(dafnyNs) {
+    return { uri: nsUri(dafnyNs), prefix: nsPrefix(dafnyNs) };
+  }
+
+  it('Refinement: Namespace zero, copy, QName, and two strings', () => {
+    assert.deepStrictEqual(
+      runtimeNamespaceFields(new Namespace()),
+      dafnyNamespaceFields(N.NamespaceZero())
+    );
+
+    const dafnyFromUri = N.NamespaceFromUriString(ds('u'));
+    const runtimeFromUri = new Namespace(new Namespace('u'));
+    assert.deepStrictEqual(
+      runtimeNamespaceFields(runtimeFromUri),
+      dafnyNamespaceFields(N.NamespaceCopy(dafnyFromUri))
+    );
+
+    const dafnyFromQName = N.NamespaceFromQName(qname('http://e', 'a'));
+    const runtimeQName = new QName(new Namespace('http://e'), 'a');
+    const runtimeFromQName = new Namespace(runtimeQName);
+    assert.deepStrictEqual(
+      runtimeNamespaceFields(runtimeFromQName),
+      dafnyNamespaceFields(dafnyFromQName)
+    );
+
+    const runtimePrefixed = new Namespace('p', 'http://e');
+    const dafnyPrefixed = N.NamespaceTwo(some(ds('p')), ds('http://e'));
+    assert.deepStrictEqual(
+      runtimeNamespaceFields(runtimePrefixed),
+      dafnyNamespaceFields(dafnyPrefixed)
+    );
+
+    const runtimeCleared = new Namespace('p:q', 'http://e');
+    const dafnyCleared = N.NamespaceTwo(some(ds('p:q')), ds('http://e'));
+    assert.deepStrictEqual(
+      runtimeNamespaceFields(runtimeCleared),
+      dafnyNamespaceFields(dafnyCleared)
+    );
+
+    const runtimeEmpty = new Namespace('', '');
+    const dafnyEmpty = N.NamespaceTwo(some(ds('')), ds(''));
+    assert.deepStrictEqual(
+      runtimeNamespaceFields(runtimeEmpty),
+      dafnyNamespaceFields(dafnyEmpty)
+    );
   });
 });

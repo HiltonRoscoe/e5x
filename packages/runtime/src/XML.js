@@ -1253,7 +1253,7 @@ class XML {
    * @ecma357 §13.4.4.3 XML.prototype.appendChild (child)
    * @proof dafny/HeapMut.dfy#AppendChild
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {string|XML|import('./XMLList').XMLList} child
    * @returns {XML}
    */
@@ -1267,7 +1267,7 @@ class XML {
    * @ecma357 §13.4.4.29 XML.prototype.prependChild (value)
    * @proof dafny/HeapMut.dfy#PrependChild
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {string|XML|import('./XMLList').XMLList} value
    * @returns {XML}
    */
@@ -1281,7 +1281,7 @@ class XML {
    * @ecma357 §13.4.4.19 XML.prototype.insertChildBefore (child1, child2)
    * @proof dafny/HeapMut.dfy#InsertChildBefore
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {XML|null|undefined} child1
    * @param {string|XML|import('./XMLList').XMLList} child2
    * @returns {XML|undefined}
@@ -1296,7 +1296,7 @@ class XML {
    * @ecma357 §13.4.4.18 XML.prototype.insertChildAfter (child1, child2)
    * @proof dafny/HeapMut.dfy#InsertChildAfter
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {XML|null|undefined} child1
    * @param {string|XML|import('./XMLList').XMLList} child2
    * @returns {XML|undefined}
@@ -1311,7 +1311,7 @@ class XML {
    * @ecma357 §13.4.4.33 XML.prototype.setChildren (value)
    * @proof dafny/HeapMut.dfy#SetChildren
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {string|XML|import('./XMLList').XMLList} value
    * @returns {XML}
    */
@@ -1326,7 +1326,7 @@ class XML {
    * @ecma357 §13.4.4.32 XML.prototype.replace (propertyName, value)
    * @proof dafny/HeapMut.dfy#ReplaceCall
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {string|number|QName} propertyName
    * @param {string|XML|import('./XMLList').XMLList} value
    * @returns {XML}

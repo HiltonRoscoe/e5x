@@ -571,7 +571,7 @@ function applyListUpdate(list, update) {
  * @ecma357 §9.1.1.2 [[Put]] (P, V)
  * @proof dafny/HeapMut.dfy#XmlPut
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|object} prop
  * @param {string|XML|XMLList} value
@@ -606,7 +606,7 @@ function putXml(xml, prop, value) {
  * @ecma357 §9.1.1.3 [[Delete]] (P)
  * @proof dafny/HeapMut.dfy#XmlDelete
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|object} prop
  * @returns {boolean}
@@ -719,7 +719,7 @@ function deleteList(list, prop) {
  * @ecma357 §13.4.4.3 XML.prototype.appendChild (child)
  * @proof dafny/HeapMut.dfy#AppendChild
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|XML|XMLList} child
  * @returns {XML}
@@ -738,7 +738,7 @@ function appendChild(xml, child) {
  * @ecma357 §13.4.4.29 XML.prototype.prependChild (value)
  * @proof dafny/HeapMut.dfy#PrependChild
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|XML|XMLList} child
  * @returns {XML}
@@ -763,7 +763,7 @@ function childNode(child1) {
  * @ecma357 §13.4.4.18 XML.prototype.insertChildAfter (child1, child2)
  * @proof dafny/HeapMut.dfy#InsertChildAfter
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {XML|null|undefined} child1
  * @param {string|XML|XMLList} child2
@@ -792,7 +792,7 @@ function insertChildAfter(xml, child1, child2) {
  * @ecma357 §13.4.4.19 XML.prototype.insertChildBefore (child1, child2)
  * @proof dafny/HeapMut.dfy#InsertChildBefore
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {XML|null|undefined} child1
  * @param {string|XML|XMLList} child2
@@ -820,7 +820,7 @@ function insertChildBefore(xml, child1, child2) {
  * @ecma357 §13.4.4.33 XML.prototype.setChildren (value)
  * @proof dafny/HeapMut.dfy#SetChildren
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|XML|XMLList} value
  * @returns {XML}
@@ -858,7 +858,7 @@ function replaceKey(propertyName) {
  * @ecma357 §13.4.4.32 XML.prototype.replace (propertyName, value)
  * @proof dafny/HeapMut.dfy#ReplaceCall
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
  * @param {string|number|QName} propertyName
  * @param {string|XML|XMLList} value

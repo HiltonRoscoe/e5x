@@ -1,99 +1,143 @@
 # E5X
 
-E5X is ECMAScript for XML (ECMA-357) for current JavaScript: a DOM-backed `XML` runtime, plus an optional compiler for `*.e5x.js`. The XQuery annex is deferred.
+E5X puts XML literals and XML queries back into JavaScript.
 
-You call the runtime from normal JavaScript. You add `@e5x/syntax` only when you want the E4X punctuation. You add the Babel plugin only when a Babel 7 pipeline should treat JSX-looking literals as XML. Node 22 or newer.
-
-| You write | Install | What you get |
-|---|---|---|
-| `` xml`<order/>` `` in `.js` / `.mjs` | `@e5x/runtime` | No build step |
-| `<order/>`, `order.@id`, `order..*` in `*.e5x.js` | `@e5x/syntax` | Node loader and Vite plugin. It depends on the runtime |
-| `<order/>` inside Babel, file not named `*.e5x.js` | `@e5x/babel-plugin` and `@e5x/runtime` | JSX literals become `createElement`. Not `.@`, `..`, or `::` |
-
-## Node, no compiler
-
-```sh
-npm install @e5x/runtime
-```
+JavaScript once let you write XML in the source and then read it the way you read an object. A value could be a tree, a child could be a property, and an attribute or a descendant could be named with a punctuator:
 
 ```js
-import { xml } from '@e5x/runtime/node';
-
-const name = 'Tea';
-const order = xml`<order id="1"><item>${name}</item></order>`;
-console.log(order.child('0').toString()); // Tea
-```
-
-`@e5x/runtime/node` is the Node entry. It creates a document with `linkedom`. Browsers import `@e5x/runtime` and use the platform `DOMParser`. `order.item` and assignment go through the `XML` proxy. `order.@id` is not JavaScript.
-
-`examples/node/tea.mjs` is this snippet.
-
-## E4X punctuation
-
-```sh
-npm install @e5x/syntax
-```
-
-`app.e5x.js`:
-
-```js
-import '@e5x/runtime/node';
-
 const name = 'Tea';
 const order = <order id="1"><item>{name}</item></order>;
-console.log(order.@*.toString());                  // 1
-console.log(order..*.(localName == 'item').toString()); // Tea
+
+order.item.toString();                         // Tea
+order.@id;                                      // the attribute
+order.descendants(new QName(null, 'item'));     // every item element
 ```
 
-```sh
-node --import @e5x/syntax/register app.e5x.js
-npx @e5x/syntax app.e5x.js
-```
+That language is ECMAScript for XML. Ecma standardized it as ECMA-357, and people called it E4X. It was part of ActionScript 3, so Adobe Flash, Flex, and AIR applications used it as ordinary language. Adobe XFA forms, the XML forms inside PDF and LiveCycle, used the same idea in their JavaScript. Firefox implemented it for a time. Node and current browsers do not. A file that contains `<order>` is a syntax error there.
 
-Import `@e5x/runtime/node` in Node. The transform injects `import { xml } from '@e5x/runtime'`, and that entry does not set up a DOM. The two entries share one runtime, so the side-effect import is enough. Skip it in the browser.
+E5X is a route from that source to a program that runs now. It implements the ECMA-357 2nd Edition (December 2005) surface on Node and in the browser. 
 
-`order..item` throws. The name is outside the proved descendant query. Use `order..*` or `descendants(new QName(null, 'item'))`. Filters accept `localName`, `nodeKind`, `true`, and `false`. `for each` is a syntax error. Use `for...of`.
+## Why use it
 
-Vite:
+**Lift an application that already speaks this language.** A Flash, Flex, or AIR program, or an XFA form, often keeps its data in XML and reaches that data with E4X literals, attributes, descendants, and namespaces. When the player or the form runtime is no longer the place that code can run, the XML logic still has to go somewhere. E5X is the language piece of that move: the same literals, queries, and edits, hosted by Node or a page. 
 
-```js
-import { e5x } from '@e5x/syntax/vite';
+**Write new code in the same syntax.** When the data is an order, a form, a configuration file expressed as XML, it can be represented directly in the source, without having to convert it to objects first. 
 
-export default { plugins: [e5x()] };
-```
+This is not a full implementation of ECMA-357. The tables further down list the forms that run.
 
-`examples/node/tea.e5x.js` is the short file. `examples/node/order.e5x.js` is the conformance sample.
+## Setup
 
-## Babel, only if you already use Babel 7
-
-The plugin parses JSX, then emits `createElement`. It will rewrite React components if you enable it for the whole project. Keep it on a different extension from `*.e5x.js`.
-
-```sh
-npm install @e5x/runtime
-npm install --save-dev @e5x/babel-plugin
-```
-
-```js
-// babel.config.js
-module.exports = {
-  overrides: [
-    { test: /\.e5xml\.jsx?$/, plugins: ['@e5x/babel-plugin'] }
-  ]
-};
-```
-
-## In this repository
+Node.js `>=22.18.0`. From the repository root:
 
 ```sh
 npm ci
-npm test
-npm run example:node
-npm run example:order
-npm run example:vite
 ```
 
-Dafny is how the runtime is checked. It is not part of installing the packages. See `DEVELOPMENT.md`.
+`.npmrc` sets `legacy-peer-deps=true` because `@babel/helper-plugin-utils` 8 peers `@babel/core` 8 while this repository uses `@babel/core` 7.
 
-## For contributors
+## Pick a host
 
-`DESIGN.md` is the normative-reference policy. `IMPLEMENTATION.md` is the current status. The overview, the Dafny checkpoint, and the Phase 4 scoreboard win where older notes disagree. `CONTRIBUTING.md` is the repo map.
+| Host | Use it for |
+|---|---|
+| `*.e5x.js` and `node --import @e5x/syntax/register` | E4X punctuators: `@`, `..`, `::`, the closed filters, and `default xml namespace` |
+| `` xml`...` `` and `` xmlList`...` `` from `@e5x/runtime` | The same literals in ordinary JavaScript, without those punctuators |
+| `@e5x/babel-plugin` | JSX-shaped literals in ordinary `.js`. `+=` of a literal becomes `addXml` |
+| Browser | A page that already has `document` and `DOMParser` |
+
+`@e5x/babel-plugin` peers `@babel/core` `^7.23.0 || ^8.0.0`:
+
+```js
+plugins: ['@e5x/babel-plugin']
+```
+
+The Vite plugin is `e5x()` from `@e5x/syntax/vite`. Run the browser examples locally with `npm run example:browser` (the Vite page is `examples/browser/order.html`); build it with `npm run example:browser:build`. `examples/browser/index.html` is the separate IIFE page, backed by `examples/browser/e5x.js`; regenerate that bundle with `npm run example:browser:bundle` rather than editing it by hand.
+
+## Node needs a DOM
+
+`@e5x/runtime` stores XML on DOM nodes and parses strings with `DOMParser`. In a browser, the global `document` and `DOMParser` are enough. In Node, call both hooks before the first literal. `linkedom` is a dev dependency of this repository. It is not a dependency of `@e5x/runtime`.
+
+Missing hooks throw:
+
+- `E5X: no DOM document. Call setOwnerDocument(doc) before createElement.`
+- `E5X: no DOMParser. In Node, call setDOMParser(DOMParser) from linkedom.`
+
+## Example
+
+`examples/node/order.e5x.js` and `examples/node/order.mjs` are assertion programs. The same calls look like this:
+
+```js
+import { createRequire } from 'node:module';
+import { setDOMParser, setOwnerDocument, QName, XML } from '@e5x/runtime';
+
+const require = createRequire(import.meta.url);
+const { DOMParser, parseHTML } = require('linkedom');
+const { document } = parseHTML('<!DOCTYPE html><html></html>');
+setOwnerDocument(document);
+setDOMParser(DOMParser);
+
+const name = 'Tea';
+const order = <order id="1"><item>{name}</item></order>;
+
+order.descendants(new QName(null, 'item')).toString(); // Tea
+order.children().(localName == 'item');
+
+XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
+const printed = order.toXMLString();
+```
+
+Run the repository program from the repository root:
+
+```sh
+node --import @e5x/syntax/register ./examples/node/order.e5x.js
+```
+
+In ordinary JavaScript the filter is `order.children().filter({ localName: 'item' })`, and the literal is `` xml`<order id="1"><item>${name}</item></order>` ``.
+
+`examples/node/ubl-order-invoice.e5x.js` reads a UBL 2.1 Order and writes the Invoice for it: the seller becomes the accounting supplier, each `cac:LineItem` becomes a `cac:InvoiceLine`, and the payable amount is the sum of the line amounts.
+
+```sh
+node --import @e5x/syntax/register ./examples/node/ubl-order-invoice.e5x.js
+```
+
+## Syntax that runs
+
+`@e5x/syntax` lowers `*.e5x.js` onto `@e5x/runtime`. Ordinary `.js` stays on the Babel plugin.
+
+| Source | Result |
+|---|---|
+| `<order>…</order>` and `<>…</>` | `xml` / `xmlList` tagged templates |
+| `base.@name`, `base.@*` | `base.attribute("name")`, `base.attributes()` |
+| `base..*` | `base.descendants("*")` |
+| `ns::local` when `ns` is a `Namespace` or a `QName` with a uri | `new QName(...)` |
+| `base.(localName == "…")`, `base.(nodeKind == "…")`, `base.(true)`, `base.(false)` | `base.filter(...)` |
+| `default xml namespace = "…"` | `XML.setDefaultNamespace("…")` |
+
+These forms do not run:
+
+- `base..name` is still emitted as `descendants("name")`. The runtime throws `TypeError: E5X: descendants does not query a residue string. Pass "*", "@name", or a QName.` The proved call takes a `QName`, as in the example.
+- `::` with a raw string namespace, or with a `QName` whose uri is null, is a syntax error.
+- Any other filter predicate, including `for each`, is a syntax error. The message names `filter`'s closed tests and `for...of`.
+- `default xml namespace` writes one namespace cell. It does not walk a scope chain.
+- `setName` and `new QName("local")` are left as written.
+
+`QName.prototype.toString` uses the brace form `{uri}local`. A null uri returns the local name. That is `QNameToString`, not ECMA-357 §13.3.4.2.
+
+## Settings
+
+`XML.setSettings` starts from these defaults:
+
+| Property | Default |
+|---|---|
+| `ignoreComments` | `true` |
+| `ignoreProcessingInstructions` | `true` |
+| `ignoreWhitespace` | `true` |
+| `prettyPrinting` | `true` |
+| `prettyIndent` | `2` |
+
+`XML.setSettings()` with no argument, `null`, or `undefined` restores that record. A non-integer `prettyIndent` throws `E5X: prettyIndent must be an integer.`
+
+## Further reading
+
+- [DEVELOPMENT.md](DEVELOPMENT.md) — commands, the Dafny gate, and CI
+- [IMPLEMENTATION.md](IMPLEMENTATION.md) — clause record and scoreboard
+- [DESIGN.md](DESIGN.md) — which editions this tree targets, and why XML values are DOM nodes

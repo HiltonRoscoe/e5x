@@ -162,10 +162,12 @@ DOM nodes do not carry typed values natively. Schema type information, when need
 ## Dafny Reference Specification
 
 ### Files
-- `dafny/Xdm.dfy` — XDM reference model: types, `WellFormed`, `AncestorCount`/`Acyclic`, and the four XDM read accessor ghost functions (`StringValue`, `NodeName`, `ComputedNsBindings`, `TypedValue`). 21 checks, 0 errors.
-- `dafny/E4xMutations.dfy` — E4X-specific layer: `LocalNsBindings`, `SetParent`, and the four mutation methods. 15 checks, 0 errors.
+- `dafny/Xdm.dfy` — XDM reference model: types, `WellFormed`, `AncestorCount`/`Acyclic`, and the four XDM read accessor ghost functions (`StringValue`, `NodeName`, `ComputedNsBindings`, `TypedValue`).
+- `dafny/E4xMutations.dfy` — E4X-specific layer: `LocalNsBindings`, `SetParent`, and the four mutation methods.
 - `oracle/node-model.js` — compiled from `E4xMutations.dfy` (includes `Xdm.dfy`). **Sidecar test oracle only — not the production runtime.** The production runtime uses DOM nodes. Conformance tests for the DOM adapter are run against this file.
 - `oracle/e4x-core.js` — compiled from the immutable E4X modules, including `Construct.dfy`.
+
+Verify counts are the Dafny checkpoint in `IMPLEMENTATION.md`.
 
 ### Proof status
 | Element | Status |

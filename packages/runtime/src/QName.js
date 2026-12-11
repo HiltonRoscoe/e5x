@@ -27,6 +27,7 @@ class QName {
    * @ecma357 §13.3.2 QName constructor
    * @proof dafny/Names.dfy#QNameConstruct
    * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
    */
   constructor(a, b) {
     if (a === BUILD) {
@@ -109,6 +110,7 @@ class QName {
    *
    * @proof dafny/Types.dfy#QNameToString
    * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
    * @returns {string}
    */
   toString() {

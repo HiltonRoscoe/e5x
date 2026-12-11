@@ -25,6 +25,7 @@ class Namespace {
    * @ecma357 §13.2.2 Namespace constructor
    * @proof dafny/Names.dfy#NamespaceZero
    * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
    *   No arguments is NamespaceZero. One Namespace is NamespaceCopy.
    *   One string is NamespaceFromUriString. One QName whose uri is not
    *   null is NamespaceFromQName; a null uri throws. Two strings are
