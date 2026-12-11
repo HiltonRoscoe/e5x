@@ -25,7 +25,30 @@ E5X provides a modern implementation of that language. It implements the ECMA-35
 
 This is not a full implementation of ECMA-357. The tables further down list the forms that run.
 
-## Setup
+## Install from npm
+
+E5X is published as npm packages you can install and use directly in your project; you do not need to clone this repository. Browse the [E5X packages on npm](https://www.npmjs.com/settings/e5x/packages).
+
+- For E4X punctuation in `*.e5x.js` files, install `@e5x/syntax` (it also installs `@e5x/runtime`):
+
+  ```sh
+  npm install @e5x/syntax
+  ```
+
+- For the runtime and tagged-template API only:
+
+  ```sh
+  npm install @e5x/runtime
+  ```
+
+- For JSX-shaped XML literals with Babel, install `@e5x/runtime` and `@e5x/babel-plugin`:
+
+  ```sh
+  npm install @e5x/runtime
+  npm install --save-dev @e5x/babel-plugin
+  ```
+
+## Repository setup
 
 Node.js `>=22.18.0`. From the repository root:
 
