@@ -154,6 +154,7 @@ describe('navigation', () => {
 
     const node = oracleNode(SOURCE);
     const oracleFilter = Acc.FilterAccessor(
+      Stmt.InitialScopeChain(),
       FB.create_FilterXml(node),
       FT.create_FilterLocalName(ds('order'))
     );

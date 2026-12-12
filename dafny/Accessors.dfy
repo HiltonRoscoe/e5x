@@ -3,14 +3,17 @@
 // Normative text: references/ECMA-357_2nd_edition_december_2005.pdf
 //
 // The base is already XML or XMLList. A residue string does not become
-// a ChildQuery. The filter predicate is a closed set of tests. with is
-// not modeled.
+// a ChildQuery. The filter predicate is FilterTrue, FilterFalse,
+// FilterKind, or FilterLocalName. §11.2.4 steps 6.a and 6.d push and
+// pop a frame that holds the item and does not carry
+// [[DefaultNamespace]]. Steps 6.b and 6.c stay residue.
 
 module E4XAccessors {
 
   import opened E4XTypes
   import opened E4XInternal
   import opened E4XConvert
+  import opened E4XScope
 
   // -------------------------------------------------------------------------
   // §11.2.3 XML descendant accessor
@@ -114,12 +117,17 @@ module E4XAccessors {
   // -------------------------------------------------------------------------
   // §11.2.4 XML filtering predicate
   //
-  // Steps 6.a–6.d push the item, evaluate an ECMAScript expression under
-  // with, and convert the result with ToBoolean. The scope chain and with
-  // are not modeled. The predicate is a closed set of tests: always, never,
-  // node kind, and an element local name. For XML, ToXMLList is the
+  // Step 6.a adds list[i] to the front of the scope chain. That frame
+  // holds the one XML value and does not carry [[DefaultNamespace]], so
+  // §12.1.1 skips it. Step 6.d removes that frame. The match is one of
+  // the four tests on the framed node: always, never, node kind, and an
+  // element local name. Steps 6.b and 6.c (evaluate Expression,
+  // ToBoolean of a general value) are not this predicate. There is no
+  // expression evaluator and no CallMethod. For XML, ToXMLList is the
   // one-item list from §10.4. Targets are not stored. Each match is
   // [[Append]] in list order. Any other base type throws.
+  //
+  // order.(x > 1) is not one of the four tests.
   // -------------------------------------------------------------------------
   datatype FilterTest =
     | FilterTrue
@@ -156,9 +164,25 @@ module E4XAccessors {
     case FilterLocalName(localName) => ElementNamed(node, localName)
   }
 
-  function FilterItems(items: XMLList, test: FilterTest): XMLList
+  // §11.2.4 step 6.a. PopScopeFrame of this chain is step 6.d.
+  function PushWithFrame(chain: ScopeChain, node: XMLNode): ScopeChain
+    ensures |PushWithFrame(chain, node)| == |chain| + 1
+    ensures PushWithFrame(chain, node)[0] == WithXml(node)
+    ensures !PushWithFrame(chain, node)[0].CarriesDefault?
+    ensures PushWithFrame(chain, node)[1..] == chain
+    ensures PopScopeFrame(PushWithFrame(chain, node)) == chain
+    ensures GetDefaultNamespace(PushWithFrame(chain, node)) ==
+      GetDefaultNamespace(chain)
+  {
+    [WithXml(node)] + chain
+  }
+
+  // Steps 6.a and 6.d around one of the four tests. The bool is Holds
+  // of the framed node. Steps 6.b and 6.c are not called.
+  function FilterItems(chain: ScopeChain, items: XMLList, test: FilterTest): XMLList
     requires WellFormedList(items)
-    ensures WellFormedList(FilterItems(items, test))
+    ensures WellFormedList(FilterItems(chain, items, test))
+    ensures |items| == 0 ==> FilterItems(chain, items, test) == []
     decreases |items|
   {
     if |items| == 0 then []
@@ -166,26 +190,80 @@ module E4XAccessors {
       WellFormedListDrop(items);
       assert WellFormed(items[0]);
       assert WellFormedList([items[0]]);
-      var rest := FilterItems(items[1..], test);
-      if Holds(test, items[0]) then
+      var pushed := PushWithFrame(chain, items[0]);
+      var kept := Holds(test, pushed[0].node);
+      var restored := PopScopeFrame(pushed);
+      assert restored == chain;
+      assert GetDefaultNamespace(pushed) == GetDefaultNamespace(chain);
+      var rest := FilterItems(chain, items[1..], test);
+      if kept then
         ConcatWellFormed([items[0]], rest);
         [items[0]] + rest
       else rest
   }
 
-  function FilterAccessor(base: FilterBase, test: FilterTest): FilterOutcome
+  // The four tests do not read the outer chain, so two chains keep the
+  // same nodes. Each item is still pushed and popped on its own chain.
+  lemma FourTestsIgnoreChain(
+    chain: ScopeChain,
+    other: ScopeChain,
+    items: XMLList,
+    test: FilterTest
+  )
+    requires WellFormedList(items)
+    ensures FilterItems(chain, items, test) == FilterItems(other, items, test)
+    decreases |items|
+  {
+    if |items| >= 1 {
+      WellFormedListDrop(items);
+      FourTestsIgnoreChain(chain, other, items[1..], test);
+    }
+  }
+
+  // Step 6.a puts this node on the front. Step 6.d takes that frame
+  // off, and the kept sequence is still the four tests.
+  lemma FilterPopsEachItem(chain: ScopeChain, items: XMLList, test: FilterTest)
+    requires WellFormedList(items)
+    ensures |items| == 0 ==> FilterItems(chain, items, test) == []
+    ensures |items| >= 1 ==>
+      var pushed := PushWithFrame(chain, items[0]);
+      pushed[0] == WithXml(items[0]) &&
+      !pushed[0].CarriesDefault? &&
+      PopScopeFrame(pushed) == chain &&
+      GetDefaultNamespace(pushed) == GetDefaultNamespace(chain) &&
+      (Holds(test, items[0]) ==>
+        FilterItems(chain, items, test) ==
+          [items[0]] + FilterItems(chain, items[1..], test)) &&
+      (!Holds(test, items[0]) ==>
+        FilterItems(chain, items, test) == FilterItems(chain, items[1..], test))
+    decreases |items|
+  {
+    if |items| >= 1 {
+      WellFormedListDrop(items);
+    }
+  }
+
+  function FilterAccessor(chain: ScopeChain, base: FilterBase, test: FilterTest): FilterOutcome
     requires FilterWellFormed(base)
-    ensures FilterAccessor(base, test).FilterNodes? ==>
-      WellFormedList(FilterAccessor(base, test).items)
+    ensures base.FilterOther? ==>
+      FilterAccessor(chain, base, test) == FilterTypeError
+    ensures FilterAccessor(chain, base, test).FilterNodes? ==>
+      WellFormedList(FilterAccessor(chain, base, test).items)
+    ensures !base.FilterOther? && base.FilterXml? ==>
+      FilterAccessor(chain, base, test) ==
+        FilterNodes(FilterItems(chain, [base.node], test))
+    ensures !base.FilterOther? && base.FilterList? ==>
+      FilterAccessor(chain, base, test) ==
+        FilterNodes(FilterItems(chain, base.items, test))
   {
     if base.FilterOther? then FilterTypeError
     else if base.FilterXml? then
       var listed := ToXMLListDispatch(ToXmlListXml(base.node));
       assert listed == ToXmlListValue([base.node]);
-      FilterNodes(FilterItems(listed.items, test))
+      FilterNodes(FilterItems(chain, listed.items, test))
     else
       var listed := ToXMLListDispatch(ToXmlListItems(base.items));
       assert listed == ToXmlListValue(base.items);
-      FilterNodes(FilterItems(listed.items, test))
+      FilterNodes(FilterItems(chain, listed.items, test))
   }
 }
