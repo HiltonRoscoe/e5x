@@ -1,5 +1,6 @@
 // Names.dfy — ECMA-357 2nd Edition (December 2005) name and namespace
-// operations that do not need [[Parent]] or a scope chain.
+// operations. [[Parent]] walks stay in Heap.dfy. QNameConstruct takes the
+// caller's scope chain when the namespace is omitted.
 //
 // Normative text: references/ECMA-357_2nd_edition_december_2005.pdf
 //
@@ -19,9 +20,9 @@
 //   non-empty uri and an empty prefix fail isXMLName and leave the prefix
 //   undefined.
 //
-//   §13.3.2 step 4.b.i calls GetDefaultNamespace (§12.1.1), which walks
-//   the ECMA-262 scope chain. new QName(name) for a name other than "*"
-//   is not defined. new QName() is that case (the name becomes "").
+//   §13.3.2 step 3, ToString of a Name that is not already a string, is
+//   not defined. A string namespace argument is not a QNameNsArg. The
+//   prefix-preserving NOTE on steps 6 and 7 is not applied.
 //
 //   §13.4.4.35 setName calls new QName(name) and then [[AddInScopeNamespace]]
 //   on [[Parent]] for an attribute. It is not defined here.
@@ -36,6 +37,7 @@ module E4XNames {
 
   import opened E4XTypes
   import opened E4XXmlNames
+  import opened E4XScope
 
   // -------------------------------------------------------------------------
   // §13.2.4.2 Namespace.prototype.toString
@@ -188,13 +190,25 @@ module E4XNames {
   // §13.3.2 QName constructor
   //
   // QNameCopy is step 1.a (Name is a QName and Namespace is omitted).
-  // QNameConstruct is steps 5–7 for a local name that is already a string.
+  // QNameConstruct is steps 4–7 for a local name that is already a string.
   // When Name is itself a QName and Namespace is supplied, step 1.b replaces
   // Name with Name.localName before these steps. The caller passes that string.
-  // QnAbsent is defined only for local name "*": step 4.a.i sets Namespace
-  // to null. Any other omitted Namespace needs GetDefaultNamespace().
-  // QnNull is step 6. QnNamespace is step 7: uri is Namespace.uri.
-  // [[Prefix]] is not stored.
+  // Step 2's omitted or undefined Name is the empty string. new QName() is
+  // QNameConstruct("", QnAbsent, chain). ToString of any other Name is not
+  // accepted here.
+  // QnAbsent is step 4, Namespace not specified.
+  //   Step 4.a.i, Name == "*", sets Namespace to null, then step 6.
+  //   Step 4.b.i, every other local name, sets Namespace to
+  //   GetDefaultNamespace(). The chain must contain a carrying frame.
+  //   §12.1.1 step 2's TypeError is that missing frame. The note says the
+  //   global object has one, so the requires is that note.
+  //   Step 7.a is new Namespace(Namespace), which is NamespaceCopy, then
+  //   step 7.b stores Namespace.uri. That is QnNamespace.
+  // QnNull is an explicit null Namespace, step 6. QnNamespace is a Namespace
+  // argument, step 7. A string namespace is not a QNameNsArg.
+  // [[Prefix]] is not stored. The NOTE on steps 6 and 7 is not applied.
+  // The chain is unused for "*", QnNull, and QnNamespace. Callers of those
+  // shapes omit it.
   // -------------------------------------------------------------------------
   datatype QNameNsArg =
     | QnAbsent
@@ -207,17 +221,62 @@ module E4XNames {
     q
   }
 
-  function QNameConstruct(name: string, nsArg: QNameNsArg): QName
-    requires nsArg.QnAbsent? ==> name == "*"
-    ensures QNameConstruct(name, nsArg).localName == name
+  function QNameConstruct(name: string, nsArg: QNameNsArg, chain: ScopeChain := []): QName
+    requires nsArg.QnAbsent? && name != "*" ==> HasDefault(chain)
+    decreases if nsArg.QnAbsent? then 1 else 0
+    ensures QNameConstruct(name, nsArg, chain).localName == name
     ensures nsArg.QnNamespace? ==>
-      QNameConstruct(name, nsArg).uri == Some(nsArg.ns.uri)
-    ensures !nsArg.QnNamespace? ==> QNameConstruct(name, nsArg).uri == None
+      QNameConstruct(name, nsArg, chain).uri == Some(nsArg.ns.uri)
+    ensures nsArg.QnNull? ==>
+      QNameConstruct(name, nsArg, chain).uri == None
+    ensures nsArg.QnAbsent? && name == "*" ==>
+      QNameConstruct(name, nsArg, chain) == QNameConstruct(name, QnNull, chain)
+    ensures nsArg.QnAbsent? && name != "*" ==>
+      GetDefaultNamespace(chain).GotDefault? &&
+      QNameConstruct(name, nsArg, chain) ==
+        QNameConstruct(name,
+          QnNamespace(NamespaceCopy(GetDefaultNamespace(chain).ns)), chain) &&
+      QNameConstruct(name, nsArg, chain).uri ==
+        Some(GetDefaultNamespace(chain).ns.uri)
   {
     match nsArg
-    case QnAbsent => QName(None, name)
+    case QnAbsent =>
+      if name == "*" then QNameConstruct(name, QnNull, chain)
+      else
+        var walked := GetDefaultNamespace(chain);
+        QNameConstruct(name, QnNamespace(NamespaceCopy(walked.ns)), chain)
     case QnNull => QName(None, name)
     case QnNamespace(ns) => QName(Some(ns.uri), name)
+  }
+
+  // Step 4.b.i reads the innermost carrying frame. A frame that does not
+  // carry [[DefaultNamespace]] is skipped. "*" stays a null uri. new QName()
+  // stores the walked uri, and NamespaceZero's empty uri stays Some(""),
+  // not None. Two namespaces that differ only in prefix build equal QNames.
+  lemma QNameOmittedNamespaceUsesWalk(inner: Namespace, outer: Namespace)
+    ensures QNameConstruct("local", QnAbsent, [CarriesDefault(inner), CarriesDefault(outer)]) ==
+      QName(Some(inner.uri), "local")
+    ensures QNameConstruct("local", QnAbsent, [NoDefaultNamespace, CarriesDefault(outer)]) ==
+      QName(Some(outer.uri), "local")
+    ensures QNameConstruct("", QnAbsent, [CarriesDefault(NamespaceZero())]) ==
+      QName(Some(""), "")
+    ensures QNameConstruct("", QnAbsent, [CarriesDefault(NamespaceZero())]).uri.Some?
+    ensures QNameConstruct("*", QnAbsent, [CarriesDefault(inner)]) == QName(None, "*")
+    ensures QNameConstruct("*", QnAbsent, [CarriesDefault(outer)]) ==
+      QNameConstruct("*", QnAbsent, [])
+    ensures QNamesEqual(
+      QNameConstruct("local", QnAbsent, [CarriesDefault(Namespace(inner.uri, Some("p")))]),
+      QNameConstruct("local", QnAbsent, [CarriesDefault(Namespace(inner.uri, None))]))
+    ensures QNameConstruct("local", QnNull, [CarriesDefault(inner)]) == QName(None, "local")
+    ensures QNameConstruct("local", QnNamespace(inner), [CarriesDefault(outer)]) ==
+      QName(Some(inner.uri), "local")
+    ensures QNameCopy(QName(Some(inner.uri), "local")) == QName(Some(inner.uri), "local")
+  {
+    var hidden := [CarriesDefault(inner), CarriesDefault(outer)];
+    assert GetDefaultNamespace(hidden) == GotDefault(inner);
+    var skipped := [NoDefaultNamespace, CarriesDefault(outer)];
+    assert GetDefaultNamespace(skipped) == GetDefaultNamespace([CarriesDefault(outer)]);
+    assert GetDefaultNamespace([CarriesDefault(outer)]) == GotDefault(outer);
   }
 
   // -------------------------------------------------------------------------
