@@ -24,6 +24,10 @@ if (byName.toString() !== 'Tea') fail('descendants');
 // this item's uri is null, so the walk does not include it.
 if (order..item.length() !== 0) fail('descendant uri');
 
+// new QName("local") is left as written. The constructor uses that walk.
+// setName is not a method in this tree, and a prefix is not stored.
+if (new QName('item').uri !== '' || new QName().localName !== '') fail('omitted qname');
+
 default xml namespace = 'urn:order';
 const inNamespace = <order><item>{name}</item></order>;
 if (inNamespace..item.toString() !== 'Tea') fail('descendant');
@@ -32,6 +36,10 @@ default xml namespace = '';
 const starred = order..*;
 const byFilter = starred.(localName == 'item');
 if (byFilter.toString() !== 'Tea') fail('filter');
+
+// A child key compared with a string. order.(x > 1) is not this form.
+if (order.(item == 'Tea').length() !== 1) fail('child equals');
+if (order.(item == 'Tea').item(0).localName() !== 'order') fail('child equals node');
 
 const named = order.item.(localName == 'item');
 if (named.toString() !== 'Tea') fail('named');
@@ -49,11 +57,33 @@ const ns = new Namespace('urn:extra');
 const qual = ns::item;
 if (qual.localName !== 'item' || qual.uri !== 'urn:extra') fail('qual');
 
+// A string qualifier is NamespaceFromUriString. The prefix stays unset.
+const fromString = 'urn:extra'::item;
+if (fromString.localName !== 'item' || fromString.uri !== 'urn:extra') fail('string qual');
+
 const list = <>{name}<b/></>;
 if (list.length() !== 2) fail('list');
 if (list[0].toString() !== 'Tea') fail('list text');
 
 default xml namespace = 'urn:order';
+
+// The constructor walks the namespace this statement just wrote.
+if (new QName('item').uri !== 'urn:order') fail('walked qname');
+
+// A function that contains the statement hides the outer uri. The pop restores it.
+function innerItem() {
+  default xml namespace = 'urn:inner';
+  return new QName('item').uri;
+}
+if (innerItem() !== 'urn:inner') fail('inner namespace');
+if (new QName('item').uri !== 'urn:order') fail('outer namespace');
+
+// for each binds this order, not its children.
+// break and continue in that body are the host loop, not a completion record.
+const eachNames = [];
+for each (const node in order) eachNames.push(node.localName());
+if (eachNames.length !== 1 || eachNames[0] !== 'order') fail('for each');
+
 XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
 const printedOrder = <order><item>{name}</item></order>;
 if (printedOrder.namespace().uri !== 'urn:order') fail('namespace');

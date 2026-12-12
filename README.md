@@ -39,7 +39,7 @@ npm ci
 
 | Host | Use it for |
 |---|---|
-| `*.e5x.js` and `node --import @e5x/syntax/register` | E4X punctuators: `@`, `..`, `::`, the closed filters, and `default xml namespace` |
+| `*.e5x.js` and `node --import @e5x/syntax/register` | E4X punctuators: `@`, `..`, `::`, filters, `for each`, and `default xml namespace` |
 | `` xml`...` `` and `` xmlList`...` `` from `@e5x/runtime` | The same literals in ordinary JavaScript, without those punctuators |
 | `@e5x/babel-plugin` | JSX-shaped literals in ordinary `.js`. `+=` of a literal becomes `addXml` |
 | Browser | A page that already has `document` and `DOMParser` |
@@ -79,7 +79,9 @@ const name = 'Tea';
 const order = <order id="1"><item>{name}</item></order>;
 
 order.descendants(new QName(null, 'item')).toString(); // Tea
+order..item;                                            // empty until the default namespace matches
 order.children().(localName == 'item');
+order.(item == 'Tea');
 
 XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
 const printed = order.toXMLString();
@@ -90,6 +92,8 @@ Run the repository program from the repository root:
 ```sh
 node --import @e5x/syntax/register ./examples/node/order.e5x.js
 ```
+
+`order..item` on that first order is empty: the walked uri is `""` and the item's uri is null. After `default xml namespace = 'urn:order'`, `inNamespace..item` is `Tea`. `new QName("item")` uses the same walk.
 
 In ordinary JavaScript the filter is `order.children().filter({ localName: 'item' })`, and the literal is `` xml`<order id="1"><item>${name}</item></order>` ``.
 
@@ -107,18 +111,20 @@ node --import @e5x/syntax/register ./examples/node/ubl-order-invoice.e5x.js
 |---|---|
 | `<order>…</order>` and `<>…</>` | `xml` / `xmlList` tagged templates |
 | `base.@name`, `base.@*` | `base.attribute("name")`, `base.attributes()` |
-| `base..*` | `base.descendants("*")` |
-| `ns::local` when `ns` is a `Namespace` or a `QName` with a uri | `new QName(...)` |
-| `base.(localName == "…")`, `base.(nodeKind == "…")`, `base.(true)`, `base.(false)` | `base.filter(...)` |
-| `default xml namespace = "…"` | `XML.setDefaultNamespace("…")` |
+| `base..name`, `base..*` | `base.descendants("name")`, `base.descendants("*")` |
+| `ns::local`, `"uri"::local`, `*::local`, and a null-uri `QName` qualifier | `new QName(...)` |
+| `base.(localName == "…")`, `base.(nodeKind == "…")`, `base.(true)`, `base.(false)`, `base.(item == "Tea")` | `base.filter(...)` |
+| `default xml namespace = "…"` | `XML.setDefaultNamespace("…")`. A nested function pushes a frame and pops it |
+| `for each (lhs in expr)` and `for each (lhs of expr)` | `for (lhs of forEachValues(expr))` |
+| `new QName()` and `new QName("local")` | Left as written. The constructor walks the default namespace |
 
 These forms do not run:
 
-- `base..name` is still emitted as `descendants("name")`. The runtime throws `TypeError: E5X: descendants does not query a residue string. Pass "*", "@name", or a QName.` The proved call takes a `QName`, as in the example.
-- `::` with a raw string namespace, or with a `QName` whose uri is null, is a syntax error.
-- Any other filter predicate, including `for each`, is a syntax error. 
-- `default xml namespace` writes one namespace cell. It does not walk a scope chain.
-- `setName` and `new QName("local")` are left as written.
+- An arbitrary filter, including `order.(x > 1)`, is a syntax error. The message points at `filter` and `for...of`.
+- A `for each` body that depends on `break`, `continue`, a label, or a completion record. The host loop's own control flow is not that proof.
+- Prefix preservation. `setName` is left as written. This tree has no `XML.prototype.setName`.
+- `::` with `null`, `new QName()`, or `new QName(name)` other than `"*"` is a syntax error.
+- A descendant name that is a canonical integer, or a spelling such as `1.0`, `0x10`, or `1e2`, throws. Boolean, Number, and Object names throw.
 
 `QName.prototype.toString` uses the brace form `{uri}local`. A null uri returns the local name. That is `QNameToString`, not ECMA-357 §13.3.4.2.
 

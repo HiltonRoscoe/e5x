@@ -2,8 +2,10 @@
  * @e5x/syntax lowering.
  *
  * ECMA-357 2nd Edition (December 2005).
- * Each row of the Phase 5 table, the rejected filter, and `for each`.
+ * Each row of the syntax-host table, the rejected filter, and `for each`.
  * `for each` lowers onto for-of over the §12.3 value sequence.
+ * break and continue in that body stay the host loop.
+ * setName is left as written. This tree has no XML.prototype.setName.
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -163,6 +165,7 @@ describe('§11.1.2 qualified identifier', () => {
   });
 
   it('leaves new QName("local") and setName as written', () => {
+    // The constructor walks the chain. setName is not rewritten into a method.
     const out = code('new QName("local");\nsetName("a");\n');
     assert.match(out, /new QName\("local"\)/);
     assert.match(out, /setName\("a"\)/);

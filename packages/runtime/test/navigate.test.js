@@ -82,8 +82,8 @@ function fingerRuntime(xmlNode) {
   };
 }
 
-function oracleDescendants(node, ident) {
-  const outcome = Acc.DescendantsByIdent(DX.create_DescXml(node), ds(ident));
+function oracleDescendants(node, ident, chain = Stmt.InitialScopeChain()) {
+  const outcome = Acc.DescendantsByIdent(DX.create_DescXml(node), ds(ident), chain);
   assert.strictEqual(outcome.is_DescNodes, true, ident);
   return [...outcome.items].map(fingerOracle);
 }
@@ -325,6 +325,13 @@ describe('navigation', () => {
     assert.throws(() => forEachValues(null), TypeError);
     assert.throws(() => forEachValues([]), TypeError);
     assert.throws(() => forEachValues(new QName(null, 'item')), TypeError);
+  });
+
+  it('does not expose setName', () => {
+    const order = new XML(SOURCE);
+    assert.strictEqual(typeof order.setLocalName, 'function');
+    assert.notStrictEqual(typeof order.setName, 'function');
+    assert.strictEqual(order.setName.length(), 0);
   });
 
   it('does not append list items when those items are the named descendants', () => {
