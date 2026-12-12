@@ -185,12 +185,35 @@ describe('§11.2.4 filtering predicate', () => {
     assert.match(out, /base\.filter\(\{ false: true \}\)/);
   });
 
+  it('lowers a child key compared with a string', () => {
+    const out = code([
+      'order.(item == "Tea")',
+      "list.(item == 'Tea')",
+      'base.(* == "Tea")',
+      'order.( item == "Tea" )'
+    ].join('\n'));
+    assert.match(out, /order\.filter\(\{ child: "item", equals: "Tea" \}\)/);
+    assert.match(out, /list\.filter\(\{ child: "item", equals: "Tea" \}\)/);
+    assert.match(out, /base\.filter\(\{ child: "\*", equals: "Tea" \}\)/);
+    assert.doesNotMatch(out, /\bwith\b/);
+  });
+
   it('rejects any other filter and points at for...of', () => {
-    assert.throws(() => code('base.(x > 1)'), (err) => {
-      assert.match(err.message, /filter/);
-      assert.match(err.message, /for\.\.\.of/);
-      return true;
-    });
+    for (const src of [
+      'base.(x > 1)',
+      'order.(x > 1)',
+      'order.(item > "Tea")',
+      'order.(foo())',
+      'order.(@id == "1")',
+      'order.("Tea" == item)'
+    ]) {
+      assert.throws(() => code(src), (err) => {
+        assert.ok(err instanceof SyntaxError);
+        assert.match(err.message, /filter/);
+        assert.match(err.message, /for\.\.\.of/);
+        return true;
+      });
+    }
   });
 });
 

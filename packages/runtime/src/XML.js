@@ -786,14 +786,16 @@ class XML {
   }
 
   /**
-   * Keep this XML value when the closed test holds. The value is filtered as
-   * a one-item list. A general callback is rejected.
+   * Keep this XML value when the test holds. The value is filtered as
+   * a one-item list. The test is one of the four closed tests, or
+   * { child, equals }: [[Get]] of that child key has one child and that
+   * child equals the string. A general callback is rejected.
    *
    * @ecma357 §11.2.4 XML filtering predicate operator
    * @proof dafny/Accessors.dfy#FilterAccessor
    * @proof-status proven
    * @oracle-test packages/runtime/test/navigate.test.js
-   * @param {{ true?: true, false?: true, kind?: string, localName?: string }} test
+   * @param {{ true: true } | { false: true } | { kind: string } | { localName: string } | { child: string, equals: string }} test
    * @returns {import('./XMLList').XMLList}
    */
   filter(test) {

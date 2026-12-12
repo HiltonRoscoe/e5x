@@ -19,7 +19,8 @@ export type XmlFilter =
   | { localName: string }
   | { kind: string }
   | { true: true }
-  | { false: true };
+  | { false: true }
+  | { child: string; equals: string };
 
 export class Namespace {
   constructor();
