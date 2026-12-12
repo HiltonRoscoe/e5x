@@ -176,7 +176,7 @@ const XML_MEMBERS = new Set([
   'elements', 'text', 'comments', 'processingInstructions', 'hasComplexContent',
   'hasSimpleContent', 'valueOf', 'toXMLString', 'toString', '_get', '_hasProperty',
   'addNamespace', 'inScopeNamespaces', 'namespace', 'namespaceDeclarations',
-  'removeNamespace', 'setLocalName', 'setNamespace',
+  'removeNamespace', 'setLocalName', 'setName', 'setNamespace',
   'removeChildAt', 'insertChildAt', 'replaceChildAt',
   'appendChild', 'prependChild', 'insertChildBefore', 'insertChildAfter',
   'setChildren', 'replace',
@@ -187,7 +187,7 @@ const XML_MEMBERS = new Set([
 
 /**
  * Property trap. String keys are [[Get]], [[Put]], and [[Delete]].
- * DOM_NODE stays a host slot so setLocalName can retarget the wrapper.
+ * DOM_NODE stays a host slot so setLocalName and setName can retarget the wrapper.
  *
  * @ecma357 §9.1.1.1 [[Get]](P), §9.1.1.2 [[Put]](P, V), §9.1.1.3 [[Delete]](P)
  * @proof dafny/Core.dfy#Get
@@ -1111,6 +1111,25 @@ class XML {
    */
   setNamespace(ns) {
     const next = require('./nsops').setNamespace(this[DOM_NODE], ns);
+    if (next !== this[DOM_NODE]) this[DOM_NODE] = next;
+    return this;
+  }
+
+  /**
+   * Step 3 is new QName(name). A string other than "*" uses the default
+   * namespace. Text and comment return unchanged. An attribute with a parent
+   * records the step 6 namespace on that parent. The element's own in-scope
+   * list does not change. A stored prefix is not applied.
+   *
+   * @ecma357 §13.4.4.35 XML.prototype.setName (name)
+   * @proof dafny/Names.dfy#SetName
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/set-name.test.js
+   * @param {string|QName} name
+   * @returns {XML}
+   */
+  setName(name) {
+    const next = require('./nsops').setName(this[DOM_NODE], name);
     if (next !== this[DOM_NODE]) this[DOM_NODE] = next;
     return this;
   }
