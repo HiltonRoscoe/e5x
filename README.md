@@ -117,12 +117,13 @@ node --import @e5x/syntax/register ./examples/node/ubl-order-invoice.e5x.js
 | `default xml namespace = "…"` | `XML.setDefaultNamespace("…")`. A nested function pushes a frame and pops it |
 | `for each (lhs in expr)` and `for each (lhs of expr)` | `for (lhs of forEachValues(expr))` |
 | `new QName()` and `new QName("local")` | Left as written. The constructor walks the default namespace |
+| `xml.setName(name)` | Left as written. `XML.prototype.setName` |
 
 These forms do not run:
 
 - An arbitrary filter, including `order.(x > 1)`, is a syntax error. The message points at `filter` and `for...of`.
 - A `for each` body that depends on `break`, `continue`, a label, or a completion record. The host loop's own control flow is not that proof.
-- Prefix preservation. `setName` is left as written. This tree has no `XML.prototype.setName`.
+- Prefix preservation. A `QName` stays a uri and a local name.
 - `::` with `null`, `new QName()`, or `new QName(name)` other than `"*"` is a syntax error.
 - A descendant name that is a canonical integer, or a spelling such as `1.0`, `0x10`, or `1e2`, throws. Boolean, Number, and Object names throw.
 

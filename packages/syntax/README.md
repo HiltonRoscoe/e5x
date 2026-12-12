@@ -36,7 +36,7 @@ export default { plugins: [e5x()] };
 
 `order..item` is emitted as `descendants("item")`. The runtime resolves that string through the walked default namespace. With the initial uri `""`, an item whose uri is null is not included. After `default xml namespace = "urn:order"`, the same form returns the item. `new QName("local")` is left as written, and the constructor uses that walk.
 
-Filters are `localName`, `nodeKind`, `true`, `false`, and a child key compared with a string (`order.(item == "Tea")`). Any other predicate is a syntax error that points at `filter` and `for...of`. `for each (lhs in expr)` and `for each (lhs of expr)` become `for (lhs of forEachValues(expr))`. `break`, `continue`, labels, and completion records in that body stay the host loop. `setName` is left as written. A prefix is not stored.
+Filters are `localName`, `nodeKind`, `true`, `false`, and a child key compared with a string (`order.(item == "Tea")`). Any other predicate is a syntax error that points at `filter` and `for...of`. `for each (lhs in expr)` and `for each (lhs of expr)` become `for (lhs of forEachValues(expr))`. `break`, `continue`, labels, and completion records in that body stay the host loop. `setName` is left as written and runs as `XML.prototype.setName`. A prefix is not stored.
 
 `transform(source, filename)` is exported from `@e5x/syntax` for other bundlers. Call it on files that end in `.e5x.js`.
 

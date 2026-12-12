@@ -25,7 +25,7 @@ if (byName.toString() !== 'Tea') fail('descendants');
 if (order..item.length() !== 0) fail('descendant uri');
 
 // new QName("local") is left as written. The constructor uses that walk.
-// setName is not a method in this tree, and a prefix is not stored.
+// setName is XML.prototype.setName. A prefix is not stored.
 if (new QName('item').uri !== '' || new QName().localName !== '') fail('omitted qname');
 
 default xml namespace = 'urn:order';

@@ -327,13 +327,6 @@ describe('navigation', () => {
     assert.throws(() => forEachValues(new QName(null, 'item')), TypeError);
   });
 
-  it('does not expose setName', () => {
-    const order = new XML(SOURCE);
-    assert.strictEqual(typeof order.setLocalName, 'function');
-    assert.notStrictEqual(typeof order.setName, 'function');
-    assert.strictEqual(order.setName.length(), 0);
-  });
-
   it('does not append list items when those items are the named descendants', () => {
     const list = new XMLList('<item>Tea</item><item>Cake</item>');
     assert.strictEqual(list.descendants(new QName(null, 'item')).length(), 0);

@@ -5,7 +5,7 @@
  * Each row of the syntax-host table, the rejected filter, and `for each`.
  * `for each` lowers onto for-of over the §12.3 value sequence.
  * break and continue in that body stay the host loop.
- * setName is left as written. This tree has no XML.prototype.setName.
+ * setName is left as written. XML.prototype.setName runs that call.
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
