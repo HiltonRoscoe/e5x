@@ -8,8 +8,9 @@
 //   §13.2.2 step 3.b is NamespaceFromQName. The argument is a QName whose
 //   uri is not null. The step assigns n.uri and does not assign n.prefix.
 //   The NOTE that copies QName.[[Prefix]] is not applied, so the prefix
-//   stays undefined. A null uri is step 3.c, which calls ToString. That
-//   step is not defined here.
+//   stays undefined. A null uri is step 3.c. ToString of null is the
+//   string "null" (the Null row only). NamespaceFromNullUriQName is that
+//   row. Boolean, Number, and Object ToString are not defined here.
 //
 //   §13.2.2 steps 4.e–4.f are NamespaceTwo. isXMLName on a string is
 //   NCName of that string (§13.1.2.1). A prefix that fails it becomes
@@ -99,6 +100,30 @@ module E4XNames {
     ensures NamespaceFromQName(q).prefix.None?
   {
     Namespace(q.uri.value, None)
+  }
+
+  // ECMA-262 ToString, the Null row only. ToString(null) is "null".
+  // Boolean, Number, and Object are not this function.
+  function ToStringNull(): string
+    ensures ToStringNull() == "null"
+  {
+    "null"
+  }
+
+  // §13.2.2 step 3.c when uriValue is a QName and uriValue.uri is null.
+  // Step 3.b does not apply. ToString of that null is "null", which is
+  // not the empty string, so step 3.c.iii leaves the prefix undefined.
+  // new QName("*") and new QName(null, "x") are both this row. The
+  // prefix NOTE is not applied.
+  function NamespaceFromNullUriQName(q: QName): Namespace
+    requires q.uri.None?
+    ensures NamespaceFromNullUriQName(q) == NamespaceFromUriString(ToStringNull())
+    ensures NamespaceFromNullUriQName(q) == Namespace("null", None)
+    ensures NamespaceFromNullUriQName(q).prefix.None?
+    ensures NamespaceFromNullUriQName(q).uri == "null"
+  {
+    assert q.uri.None?;
+    NamespaceFromUriString(ToStringNull())
   }
 
   predicate NamespacePrefixRejected(prefix: Option<string>, uri: string) {

@@ -8,6 +8,8 @@
  * @proof dafny/Settings.dfy#SetSettings
  * @proof dafny/Names.dfy#NamespaceFromUriString
  * @proof dafny/Names.dfy#NamespaceFromQName
+ * @proof dafny/Names.dfy#ToStringNull
+ * @proof dafny/Names.dfy#NamespaceFromNullUriQName
  * @proof dafny/Names.dfy#IsXmlName
  * @proof dafny/Names.dfy#NamespaceTwo
  * @proof dafny/Names.dfy#ToAttributeName
@@ -109,6 +111,16 @@ describe('§13.2.2 Namespace constructor and §13.2.4.2 toString', () => {
     const emptyUri = N.NamespaceFromQName(qname('', 'a'));
     assert.strictEqual(nsUri(emptyUri), '');
     assert.strictEqual(nsPrefix(emptyUri), null);
+  });
+
+  it('step 3.c stringifies a null uri as "null" and leaves the prefix undefined', () => {
+    assert.strictEqual(h.dafnyStr(N.ToStringNull()), 'null');
+    const star = N.NamespaceFromNullUriQName(qname(null, '*'));
+    assert.strictEqual(nsUri(star), 'null');
+    assert.strictEqual(nsPrefix(star), null);
+    const named = N.NamespaceFromNullUriQName(qname(null, 'x'));
+    assert.strictEqual(nsUri(named), 'null');
+    assert.strictEqual(nsPrefix(named), null);
   });
 
   it('sets an undefined prefix for a non-empty uri string and an empty prefix for ""', () => {

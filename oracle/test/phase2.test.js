@@ -430,10 +430,42 @@ describe('§11.1.2 qualified identifiers and §11.1.3 wildcard', () => {
     assert.strictEqual(qUri(fromQ.q), 'http://e');
     assert.strictEqual(qLocal(fromQ.q), 'Body');
 
-    assert.strictEqual(
-      Ident.QualifiedIdentifier(QN.create_QualQName(qname(null, 'soap')), ds('Body')).is_QualUnresolved,
-      true
+    const fromNull = Ident.QualifiedIdentifier(
+      QN.create_QualQName(qname(null, 'soap')),
+      ds('Body')
     );
+    assert.strictEqual(fromNull.is_QualValue, true);
+    assert.strictEqual(qUri(fromNull.q), 'null');
+    assert.strictEqual(qLocal(fromNull.q), 'Body');
+
+    const fromStar = Ident.QualifiedIdentifier(
+      QN.create_QualQName(qname(null, '*')),
+      ds('item')
+    );
+    assert.strictEqual(qUri(fromStar.q), 'null');
+    assert.strictEqual(qLocal(fromStar.q), 'item');
+
+    const fromNullX = Ident.QualifiedIdentifier(
+      QN.create_QualQName(qname(null, 'x')),
+      ds('item')
+    );
+    assert.strictEqual(qUri(fromNullX.q), 'null');
+    assert.strictEqual(qLocal(fromNullX.q), 'item');
+
+    const fromString = Ident.QualifiedIdentifier(
+      QN.create_QualString(ds('http://e')),
+      ds('Body')
+    );
+    assert.strictEqual(qUri(fromString.q), 'http://e');
+    assert.strictEqual(qLocal(fromString.q), 'Body');
+
+    const fromEmpty = Ident.QualifiedIdentifier(
+      QN.create_QualString(ds('')),
+      ds('Body')
+    );
+    assert.strictEqual(fromEmpty.is_QualValue, true);
+    assert.strictEqual(qUri(fromEmpty.q), '');
+
     assert.strictEqual(
       Ident.QualifiedIdentifier(QN.create_QualResidue(), ds('Body')).is_QualUnresolved,
       true
