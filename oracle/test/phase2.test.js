@@ -592,4 +592,26 @@ describe('§12.2 for-in and §12.3 for-each-in', () => {
     assert.strictEqual(Stmt.ForIn(EB.create_EnumOther()).is_EnumTypeError, true);
     assert.strictEqual(Stmt.ForEach(EB.create_EnumOther()).is_EnumTypeError, true);
   });
+
+  it('agrees with the runtime value sequence on one XML value', () => {
+    const { parseHTML, DOMParser } = require('linkedom');
+    const {
+      XML, forEachValues, setDOMParser, setOwnerDocument
+    } = require('../../packages/runtime/src/index');
+    const { document } = parseHTML('<!DOCTYPE html><html></html>');
+    setOwnerDocument(document);
+    setDOMParser(DOMParser);
+
+    const root = element('order', null, [element('item', null, [])]);
+    const values = Stmt.ForEach(EB.create_EnumXml(root));
+    assert.strictEqual(values.is_EnumValues, true);
+    assert.strictEqual(values.items.length, 1);
+    assert.strictEqual(localOf(values.items[0]), 'order');
+
+    const order = new XML('<order><item>Tea</item></order>');
+    const seq = forEachValues(order);
+    assert.strictEqual(seq.length, 1);
+    assert.strictEqual(seq[0].localName(), 'order');
+    assert.strictEqual(seq[0], order);
+  });
 });

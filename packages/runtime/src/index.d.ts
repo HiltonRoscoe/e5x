@@ -140,6 +140,9 @@ export function setOwnerDocument(doc: Document): void;
 
 export function isXMLName(name: string): boolean;
 
+/** §12.3 value sequence. An XML value is that node. An XMLList is its items. */
+export function forEachValues(base: unknown): XML[];
+
 export function settings(): XmlSettings;
 export function setSettings(settings?: Partial<XmlSettings> | null): void;
 export function defaultSettings(): XmlSettings;

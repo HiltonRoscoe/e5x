@@ -3,11 +3,12 @@
  *
  * ECMA-357 2nd Edition (December 2005).
  * Each row of the Phase 5 table, the rejected filter, and `for each`.
+ * `for each` lowers onto for-of over the §12.3 value sequence.
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import path from 'node:path';
@@ -138,11 +139,33 @@ describe('§12.1 default xml namespace', () => {
   });
 });
 
-describe('for each', () => {
-  it('is a syntax error with the filter pointer', () => {
-    assert.throws(() => code('for each (const x of list) {}'), (err) => {
-      assert.match(err.message, /filter/);
-      assert.match(err.message, /for\.\.\.of/);
+describe('§12.3 for each', () => {
+  it('lowers both spellings onto for-of over the value sequence', () => {
+    const inn = code('for each (const x in list) { if (x) break; }');
+    assert.match(inn, /for \(const x of forEachValues\(list\)\) \{ if \(x\) break; \}/);
+    assert.match(inn, /import \{ forEachValues \} from '@e5x\/runtime'/);
+    assert.doesNotMatch(inn, /for each/);
+
+    const ofEach = code('for each (let item of order..item) {}');
+    assert.match(ofEach, /for \(let item of forEachValues\(order\.descendants\("item"\)\)\)/);
+
+    const bare = code('for each (var x in <order/>) {}');
+    assert.match(bare, /for \(var x of forEachValues\(xml`<order\/>`\)\)/);
+    assert.match(bare, /import \{ xml, forEachValues \} from '@e5x\/runtime'/);
+
+    const nested = code('for each (const node in order.(localName == "item")) {}');
+    assert.match(nested, /for \(const node of forEachValues\(order\.filter\(\{ localName: "item" \}\)\)\)/);
+
+    const quoted = code('for each (const x in `a)b`) {}');
+    assert.match(quoted, /for \(const x of forEachValues\(`a\)b`\)\)/);
+
+    const commented = code('for each (const x /*)*/ in list) {}');
+    assert.match(commented, /for \(const x \/\*\)\*\/ of forEachValues\(list\)\)/);
+  });
+
+  it('rejects a header that is not (lhs in expr) or (lhs of expr)', () => {
+    assert.throws(() => code('for each (const x) {}'), (err) => {
+      assert.match(err.message, /for each expects \(lhs in expr\) or \(lhs of expr\)/);
       return true;
     });
   });
@@ -151,6 +174,39 @@ describe('for each', () => {
     const out = code("const s = 'for each';\n// for each\nfor (const x of list) {}\n");
     assert.match(out, /for each/);
     assert.match(out, /for \(const x of list\)/);
+    assert.doesNotMatch(out, /forEachValues/);
+  });
+
+  it('runs the value sequence, not the children', () => {
+    const dir = mkdtempSync(path.join(repo, '.e5x-each-'));
+    const file = path.join(dir, 'each.e5x.js');
+    writeFileSync(file, [
+      "import '@e5x/runtime/node';",
+      'const order = <order><item>Tea</item><item>Cake</item></order>;',
+      'const names = [];',
+      'for each (const node in order) names.push(node.localName());',
+      'const texts = [];',
+      'for each (const node of order.children()) texts.push(node.toString());',
+      'let threw = false;',
+      'try { for each (const node in 1) names.push("no"); } catch (e) { threw = e instanceof TypeError; }',
+      'console.log(JSON.stringify({ names, texts, threw }));',
+      ''
+    ].join('\n'));
+    try {
+      const run = spawnSync(process.execPath, [
+        '--import',
+        './packages/syntax/src/register.js',
+        file
+      ], { encoding: 'utf8', cwd: repo });
+      assert.strictEqual(run.status, 0, run.stderr || run.stdout);
+      assert.deepStrictEqual(JSON.parse(run.stdout), {
+        names: ['order'],
+        texts: ['Tea', 'Cake'],
+        threw: true
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

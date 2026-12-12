@@ -11,6 +11,7 @@
  * Editors: HeapMut.dfy ([[Put]], [[Delete]], appendChild, replace) and Internal.dfy (addXml).
  * Constructors: Construct.dfy (createElement, createList).
  * Literals: Initialiser.dfy (xml, xmlList) and ToXml.dfy (string constructors).
+ * Statements: Statements.dfy ForEach (forEachValues).
  */
 const { XML, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS,
         escapeText, escapeAttr, serialiseNode,
@@ -24,6 +25,7 @@ const { xml, xmlList } = require('./template');
 const { setDOMParser } = require('./fromString');
 const { isXMLName } = require('./xmlname');
 const { addXml } = require('./edit');
+const { forEachValues } = require('./navigate');
 
 module.exports = {
   XML, QName, XMLList, Namespace, NoNamespace,
@@ -31,6 +33,6 @@ module.exports = {
   escapeText, escapeAttr, serialiseNode,
   DOM_NODE_KIND, VALID_NODE_KINDS,
   createElement, createList, setOwnerDocument,
-  xml, xmlList, setDOMParser, isXMLName, addXml,
+  xml, xmlList, setDOMParser, isXMLName, addXml, forEachValues,
   settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
 };

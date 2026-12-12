@@ -21,13 +21,24 @@
  *                       Any other predicate is a syntax error. The message
  *                       points at filter's closed tests and at for...of.
  *   §12.1               default xml namespace = "…"  → XML.setDefaultNamespace
+ *   §12.3               for each (lhs in expr)
+ *                       for each (lhs of expr)       → for (lhs of forEachValues(expr))
+ *                       The sequence is Statements.dfy ForEach. An XML value
+ *                       is that one node, an XMLList is its items, and any
+ *                       other value throws TypeError. Children are not
+ *                       enumerated. Break, continue, labels, and completion
+ *                       records stay the host loop.
  *
- * `for each` is the same syntax error. setName and new QName("local") stay
- * as written. The Babel plugin is not used here.
+ * A filter outside the closed tests is a syntax error. The message points
+ * at filter's closed tests and at for...of. setName and new QName("local")
+ * stay as written. The Babel plugin is not used here.
  */
 
 const CLOSED =
   "E5X: this syntax is outside filter's closed tests (localName, nodeKind, true, and false). Use for...of.";
+
+const FOR_EACH =
+  'E5X: for each expects (lhs in expr) or (lhs of expr).';
 
 const QUAL =
   'E5X: :: with a raw string namespace or a null-uri QName is not rewritten. A Namespace or a QName with a uri uses new QName.';
@@ -41,7 +52,7 @@ const PAREN_KEYWORDS = new Set([
   'if', 'while', 'for', 'switch', 'catch', 'with', 'function', 'class'
 ]);
 
-const IMPORT_ORDER = ['xml', 'xmlList', 'XML', 'QName', 'Namespace'];
+const IMPORT_ORDER = ['xml', 'xmlList', 'XML', 'QName', 'Namespace', 'forEachValues'];
 
 /**
  * @param {string} source
@@ -373,7 +384,12 @@ function scan(source, ctx, endOnBrace) {
         const look = skipWsFrom(i);
         const gap = s.slice(i, look);
         if (/^[ \t]*$/.test(gap) && wordAt(look, 'each')) {
-          syntaxError(CLOSED, ctx.source, i - word.length);
+          const lowered = lowerForEach(s, look + 4, ctx, i - word.length);
+          out += lowered.code;
+          i = lowered.end;
+          expect = 'expr';
+          afterDot = false;
+          continue;
         }
       }
 
@@ -702,6 +718,158 @@ function readQualLocal(s, i) {
   while (j < s.length && /[ \t]/.test(s[j])) j++;
   if (s[j] === '*') return { text: '*', end: j + 1 };
   return readXmlIdent(s, j);
+}
+
+/**
+ * §12.3. Both spellings lower onto for-of over ForEach's value sequence.
+ * The host loop's break, continue, and labels are not step 6.b.vi.
+ * @param {string} s
+ * @param {number} at index just after the word `each`
+ * @param {{ needs: Set<string>, source: string, filename: string }} ctx
+ * @param {number} errorAt
+ */
+function lowerForEach(s, at, ctx, errorAt) {
+  let open = at;
+  while (open < s.length && /[ \t\r\n\f]/.test(s[open])) open++;
+  if (s[open] !== '(') syntaxError(FOR_EACH, s, errorAt);
+  const header = readForEachHeader(s, open);
+  const lhs = scan(header.lhs.trim(), ctx, false).code.trim();
+  const expr = scan(header.expr.trim(), ctx, false).code.trim();
+  if (!lhs || !expr) syntaxError(FOR_EACH, s, errorAt);
+  ctx.needs.add('forEachValues');
+  return { code: `for (${lhs} of forEachValues(${expr}))`, end: header.end };
+}
+
+function keywordAt(s, i, word) {
+  if (!s.startsWith(word, i)) return false;
+  if (i > 0 && isIdentPart(s[i - 1])) return false;
+  return !isIdentPart(s[i + word.length]);
+}
+
+function exprCanStart(last) {
+  return last === '(' || last === '[' || last === '{' || last === ',' || last === '=' ||
+    last === ':' || last === '?' || last === ';' || '+-*/%&|^~!<>'.includes(last);
+}
+
+/**
+ * Split `for each (lhs in/of expr)` at the header keyword. Strings, comments,
+ * templates, and nested brackets stay inside lhs or expr.
+ * @param {string} s
+ * @param {number} open index of the opening '('
+ */
+function readForEachHeader(s, open) {
+  let i = open + 1;
+  const stack = [{ paren: 1, bracket: 0, brace: 0, templateExpr: false }];
+  let last = '(';
+  let sepStart = -1;
+  let sepEnd = -1;
+
+  function finish(end) {
+    if (sepStart < 0) syntaxError(FOR_EACH, s, open);
+    return { lhs: s.slice(open + 1, sepStart), expr: s.slice(sepEnd, end - 1), end };
+  }
+
+  while (i < s.length && stack.length) {
+    const frame = stack[stack.length - 1];
+    const c = s[i];
+
+    if (frame.kind === 'string') {
+      if (c === '\\') {
+        i += 2;
+        continue;
+      }
+      if (c === frame.quote) {
+        stack.pop();
+        last = ')';
+      }
+      i++;
+      continue;
+    }
+
+    if (frame.kind === 'template') {
+      if (c === '\\') {
+        i += 2;
+        continue;
+      }
+      if (c === '`') {
+        stack.pop();
+        last = ')';
+        i++;
+        continue;
+      }
+      if (c === '$' && s[i + 1] === '{') {
+        stack.push({ kind: 'code', paren: 0, bracket: 0, brace: 1, templateExpr: true });
+        last = '{';
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+
+    if (c === '/' && s[i + 1] === '/') {
+      const nl = s.indexOf('\n', i);
+      i = nl < 0 ? s.length : nl;
+      continue;
+    }
+    if (c === '/' && s[i + 1] === '*') {
+      const end = s.indexOf('*/', i + 2);
+      if (end < 0) syntaxError('E5X: unterminated comment.', s, i);
+      i = end + 2;
+      continue;
+    }
+    if (c === '\'' || c === '"') {
+      stack.push({ kind: 'string', quote: c });
+      i++;
+      continue;
+    }
+    if (c === '`') {
+      stack.push({ kind: 'template' });
+      i++;
+      continue;
+    }
+    if (c === '/' && exprCanStart(last)) {
+      const end = scanRegex(s, i);
+      i = end;
+      last = ')';
+      continue;
+    }
+
+    if (c === '(') frame.paren++;
+    else if (c === '[') frame.bracket++;
+    else if (c === '{') frame.brace++;
+    else if (c === ')') {
+      frame.paren--;
+      if (frame.paren === 0 && frame.bracket === 0 && frame.brace === 0 &&
+          !frame.templateExpr && stack.length === 1) {
+        return finish(i + 1);
+      }
+    } else if (c === ']') {
+      if (frame.bracket > 0) frame.bracket--;
+    } else if (c === '}') {
+      if (frame.brace > 0) frame.brace--;
+      if (frame.templateExpr && frame.brace === 0 && frame.paren === 0 && frame.bracket === 0) {
+        stack.pop();
+        last = ')';
+        i++;
+        continue;
+      }
+    } else if (
+      stack.length === 1 && frame.paren === 1 && frame.bracket === 0 && frame.brace === 0 &&
+      sepStart < 0 && last !== '.' && (keywordAt(s, i, 'in') || keywordAt(s, i, 'of'))
+    ) {
+      const word = keywordAt(s, i, 'in') ? 'in' : 'of';
+      sepStart = i;
+      sepEnd = i + word.length;
+      last = '(';
+      i = sepEnd;
+      continue;
+    }
+
+    if (!/[ \t\r\n\f]/.test(c)) last = c;
+    i++;
+  }
+  syntaxError(FOR_EACH, s, open);
 }
 
 function matchParen(s, i) {
