@@ -24,6 +24,7 @@ export const {
   setDOMParser,
   isXMLName,
   addXml,
+  forEachValues,
   settings,
   setSettings,
   defaultSettings,

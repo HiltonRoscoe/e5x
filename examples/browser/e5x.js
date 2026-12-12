@@ -2319,8 +2319,9 @@ class XMLList {
   /**
    * @proof dafny/Types.dfy#XMLList
    * @proof-status out-of-scope
-   *   Iteration walks this list in order. `ForEach` in `Statements.dfy` is the
-   *   verified ECMA-357 §12.3 enumeration. `@e5x/syntax` does not parse that statement.
+   *   Iteration walks this list in order. It is an ECMAScript inspection hook.
+   *   `ForEach` in `Statements.dfy` is the §12.3 value sequence. The host loop
+   *   walks that sequence; this iterator is not that statement.
    */
   [Symbol.iterator]() { return this[LIST_ITEMS][Symbol.iterator](); }
 
@@ -4048,6 +4049,7 @@ factories["index.js"] = function (require, module, exports) {
  * Editors: HeapMut.dfy ([[Put]], [[Delete]], appendChild, replace) and Internal.dfy (addXml).
  * Constructors: Construct.dfy (createElement, createList).
  * Literals: Initialiser.dfy (xml, xmlList) and ToXml.dfy (string constructors).
+ * Statements: Statements.dfy ForEach (forEachValues).
  */
 const { XML, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS,
         escapeText, escapeAttr, serialiseNode,
@@ -4061,6 +4063,7 @@ const { xml, xmlList } = require('./template');
 const { setDOMParser } = require('./fromString');
 const { isXMLName } = require('./xmlname');
 const { addXml } = require('./edit');
+const { forEachValues } = require('./navigate');
 
 module.exports = {
   XML, QName, XMLList, Namespace, NoNamespace,
@@ -4068,7 +4071,7 @@ module.exports = {
   escapeText, escapeAttr, serialiseNode,
   DOM_NODE_KIND, VALID_NODE_KINDS,
   createElement, createList, setOwnerDocument,
-  xml, xmlList, setDOMParser, isXMLName, addXml,
+  xml, xmlList, setDOMParser, isXMLName, addXml, forEachValues,
   settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
 };
 
@@ -4729,6 +4732,27 @@ function propertyNamesList(list) {
   return names;
 }
 
+/**
+ * The §12.3 value sequence. An XML value is that one node. An XMLList is
+ * its items, in order. Any other value throws TypeError. Children are not
+ * enumerated. Break, continue, labels, and completion records are the host
+ * loop, not this sequence.
+ *
+ * @ecma357 §12.3 The for-each-in Statement
+ * @proof dafny/Statements.dfy#ForEach
+ * @proof-status proven
+ * @oracle-test oracle/test/phase2.test.js
+ * @param {unknown} base
+ * @returns {import('./XML').XML[]}
+ */
+function forEachValues(base) {
+  const { XML } = require('./XML');
+  const { XMLList } = require('./XMLList');
+  if (base instanceof XML) return [base];
+  if (base instanceof XMLList) return base.toArray();
+  throw new TypeError('E5X: for each expects an XML value or an XMLList.');
+}
+
 module.exports = {
   descendantsOf,
   descendantsList,
@@ -4750,8 +4774,27 @@ module.exports = {
   filterXml,
   filterList,
   propertyNamesXml,
-  propertyNamesList
+  propertyNamesList,
+  forEachValues
 };
+
+};
+factories["node.js"] = function (require, module, exports) {
+'use strict';
+
+// Node entry for `@e5x/runtime/node`.
+// The main entry stays free of a DOM host so browsers use the global
+// DOMParser and document. This file is not evaluated by the browser IIFE:
+// scripts/bundle-browser-example.mjs only loads index.js.
+
+const { DOMParser, parseHTML } = require('linkedom');
+const api = require('./index.js');
+
+const { document } = parseHTML('<!DOCTYPE html><html></html>');
+api.setOwnerDocument(document);
+api.setDOMParser(DOMParser);
+
+module.exports = api;
 
 };
 factories["nsbind.js"] = function (require, module, exports) {

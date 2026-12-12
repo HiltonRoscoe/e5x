@@ -13,6 +13,7 @@
  * @proof dafny/Heap.dfy#ParentOf
  * @proof dafny/Heap.dfy#ListParent
  * @proof dafny/Statements.dfy#ForIn
+ * @proof dafny/Statements.dfy#ForEach
  */
 
 const { assert } = require('chai');
@@ -21,7 +22,7 @@ const oracle = require('../../../oracle/e4x-core.js');
 const h = require('../../../oracle/test/helpers');
 const {
   xml, XML, XMLList, QName, Namespace,
-  setDOMParser, setOwnerDocument, createElement, serialiseNode
+  setDOMParser, setOwnerDocument, createElement, serialiseNode, forEachValues
 } = require('../src/index');
 
 const {
@@ -65,6 +66,11 @@ function fingerOracle(node) {
     local: name ? name.localName : null,
     value: h.dafnyStr(node.value)
   };
+}
+
+function localOfOracle(node) {
+  const name = h.dafnyQNameOption(node.name);
+  return name ? name.localName : null;
 }
 
 function fingerRuntime(xmlNode) {
@@ -245,6 +251,40 @@ describe('navigation', () => {
     assert.strictEqual(new XMLList('<a/><b/>').propertyIsEnumerable('2'), false);
     assert.strictEqual(new XMLList('<a/><b/>').propertyIsEnumerable('title'), false);
     assert.throws(() => order.propertyIsEnumerable(0), TypeError, 'string');
+  });
+
+  it('enumerates for-each values, not children', () => {
+    const order = new XML(SOURCE);
+    const node = oracleNode(SOURCE);
+    const values = Stmt.ForEach(EB.create_EnumXml(node));
+    assert.strictEqual(values.is_EnumValues, true);
+    const seq = forEachValues(order);
+    assert.deepStrictEqual(seq.map(fingerRuntime), [...values.items].map(fingerOracle));
+    assert.strictEqual(seq.length, 1);
+    assert.strictEqual(seq[0].localName(), 'order');
+    assert.strictEqual(seq[0].children().toString(), 'Tea');
+
+    const parsed = ToXml.ToXMLListFromString(
+      ds('<a/><b/>'),
+      ds(''),
+      E4XSettings.__default.DefaultSettings()
+    );
+    assert.strictEqual(parsed.is_ToXmlList, true);
+    const listed = Stmt.ForEach(EB.create_EnumList(parsed.nodes));
+    assert.strictEqual(listed.is_EnumValues, true);
+    assert.deepStrictEqual(
+      [...listed.items].map(localOfOracle),
+      forEachValues(new XMLList('<a/><b/>')).map((item) => item.localName())
+    );
+    assert.deepStrictEqual(forEachValues(new XMLList()).map((item) => item.localName()), []);
+    assert.strictEqual(Stmt.ForEach(EB.create_EnumList(_dafny.Seq.of())).items.length, 0);
+    assert.strictEqual(Stmt.ForEach(EB.create_EnumOther()).is_EnumTypeError, true);
+
+    assert.throws(() => forEachValues(1), TypeError);
+    assert.throws(() => forEachValues('Tea'), TypeError);
+    assert.throws(() => forEachValues(null), TypeError);
+    assert.throws(() => forEachValues([]), TypeError);
+    assert.throws(() => forEachValues(new QName(null, 'item')), TypeError);
   });
 
   it('does not append list items when those items are the named descendants', () => {

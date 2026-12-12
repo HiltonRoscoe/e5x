@@ -519,8 +519,9 @@ class XMLList {
   /**
    * @proof dafny/Types.dfy#XMLList
    * @proof-status out-of-scope
-   *   Iteration walks this list in order. `ForEach` in `Statements.dfy` is the
-   *   verified ECMA-357 §12.3 enumeration. `@e5x/syntax` does not parse that statement.
+   *   Iteration walks this list in order. It is an ECMAScript inspection hook.
+   *   `ForEach` in `Statements.dfy` is the §12.3 value sequence. The host loop
+   *   walks that sequence; this iterator is not that statement.
    */
   [Symbol.iterator]() { return this[LIST_ITEMS][Symbol.iterator](); }
 

@@ -562,6 +562,27 @@ function propertyNamesList(list) {
   return names;
 }
 
+/**
+ * The §12.3 value sequence. An XML value is that one node. An XMLList is
+ * its items, in order. Any other value throws TypeError. Children are not
+ * enumerated. Break, continue, labels, and completion records are the host
+ * loop, not this sequence.
+ *
+ * @ecma357 §12.3 The for-each-in Statement
+ * @proof dafny/Statements.dfy#ForEach
+ * @proof-status proven
+ * @oracle-test oracle/test/phase2.test.js
+ * @param {unknown} base
+ * @returns {import('./XML').XML[]}
+ */
+function forEachValues(base) {
+  const { XML } = require('./XML');
+  const { XMLList } = require('./XMLList');
+  if (base instanceof XML) return [base];
+  if (base instanceof XMLList) return base.toArray();
+  throw new TypeError('E5X: for each expects an XML value or an XMLList.');
+}
+
 module.exports = {
   descendantsOf,
   descendantsList,
@@ -583,5 +604,6 @@ module.exports = {
   filterXml,
   filterList,
   propertyNamesXml,
-  propertyNamesList
+  propertyNamesList,
+  forEachValues
 };
