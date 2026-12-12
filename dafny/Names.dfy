@@ -24,8 +24,10 @@
 //   not defined. A string namespace argument is not a QNameNsArg. The
 //   prefix-preserving NOTE on steps 6 and 7 is not applied.
 //
-//   §13.4.4.35 setName calls new QName(name) and then [[AddInScopeNamespace]]
-//   on [[Parent]] for an attribute. It is not defined here.
+//   §13.4.4.35 setName is SetName when [[Parent]] is absent. Step 7.b,
+//   [[AddInScopeNamespace]] on [[Parent]], is HeapSetName in HeapMut.dfy.
+//   QNamePrefix is None. A Boolean, Number, or Object name is not a
+//   SetNameSource.
 //
 // Printed reading: §13.4.4.31 step 8.a is "p.[[Class]] = \"element\"" in
 // both editions. The overview calls the method on element descendants.
@@ -617,6 +619,237 @@ module E4XNames {
       var renamed := x.(name := Some(QName(Some(ns2.uri), x.name.value.localName)));
       if renamed.kind == Attribute then renamed
       else AddInScopeNamespace(renamed, ns2)
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.4.4.35 setName(name)
+  //
+  // The printed step 3 is "Let n be a new QName created if by calling the
+  // constructor new QName(name)".
+  // Step 1 returns on text and comment.
+  // Step 2.a replaces a null-uri QName with its localName, a string, before
+  // that constructor. Some("") is a uri, so it is not this replacement.
+  // Step 3 is the one-argument constructor. A QName whose uri is present is
+  // QNameCopy (§13.3.2 step 1.a). A string is QNameConstruct with QnAbsent.
+  // "*" stays a null uri. Every other string uses GetDefaultNamespace.
+  // ToString of a Name that is not already a string is not accepted here.
+  // Step 4 sets a processing-instruction uri to the empty string. That is
+  // Some(""), not null.
+  // Step 5 assigns [[Name]].
+  // Step 6 is new Namespace(n.prefix, n.uri). [[Prefix]] is not a field.
+  // QNamePrefix is None, the undefined prefix. A present uri is
+  // NamespaceTwo(None, uri). A null uri is §13.2.2 step 3.c,
+  // NamespaceFromNullUriQName: ToString of null is "null".
+  // Step 7.a returns when an attribute has no [[Parent]]. This node has
+  // none, so an attribute returns after the name update. Step 7.b is
+  // HeapSetName.
+  // Step 8 calls [[AddInScopeNamespace]] on an element. Steps 2.f and 2.g
+  // of that call still do not rewrite names. QNamePrefix is None, so the
+  // namespace prefix is undefined unless the uri is empty. An empty uri
+  // builds prefix "", and step 2.a then returns because the name just
+  // stored has that empty uri. The element's own list does not change.
+  // A Boolean, Number, or Object name is not a SetNameSource.
+  // -------------------------------------------------------------------------
+  function QNamePrefix(q: QName): Option<string>
+    ensures QNamePrefix(q) == None
+  {
+    None
+  }
+
+  datatype SetNameSource =
+    | SetNameOfQName(q: QName)
+    | SetNameOfString(s: string)
+
+  predicate SetNameNeedsDefault(src: SetNameSource) {
+    (src.SetNameOfString? && src.s != "*") ||
+    (src.SetNameOfQName? && src.q.uri.None? && src.q.localName != "*")
+  }
+
+  // Steps 2 and 3. A null-uri QName is the localName string, then the
+  // one-argument constructor. A QName with a uri is the copy.
+  function SetNameConstructed(src: SetNameSource, chain: ScopeChain := []): QName
+    requires SetNameNeedsDefault(src) ==> HasDefault(chain)
+    ensures src.SetNameOfString? ==>
+      SetNameConstructed(src, chain) == QNameConstruct(src.s, QnAbsent, chain)
+    ensures src.SetNameOfQName? && src.q.uri.None? ==>
+      SetNameConstructed(src, chain) ==
+        QNameConstruct(src.q.localName, QnAbsent, chain)
+    ensures src.SetNameOfQName? && src.q.uri.Some? ==>
+      SetNameConstructed(src, chain) == QNameCopy(src.q)
+    ensures SetNameConstructed(src, chain).localName ==
+      if src.SetNameOfString? then src.s else src.q.localName
+  {
+    match src
+    case SetNameOfString(s) => QNameConstruct(s, QnAbsent, chain)
+    case SetNameOfQName(q) =>
+      if q.uri.None? then QNameConstruct(q.localName, QnAbsent, chain)
+      else QNameCopy(q)
+  }
+
+  // Step 4. Only a processing-instruction replaces uri with the empty string.
+  function SetNameAdjusted(kind: NodeKind, src: SetNameSource, chain: ScopeChain := []): QName
+    requires SetNameNeedsDefault(src) ==> HasDefault(chain)
+    ensures kind == ProcessingInstruction ==>
+      SetNameAdjusted(kind, src, chain) ==
+        QName(Some(""), SetNameConstructed(src, chain).localName)
+    ensures kind != ProcessingInstruction ==>
+      SetNameAdjusted(kind, src, chain) == SetNameConstructed(src, chain)
+  {
+    var n := SetNameConstructed(src, chain);
+    if kind == ProcessingInstruction then QName(Some(""), n.localName) else n
+  }
+
+  // Step 6. new Namespace(n.prefix, n.uri), with n.prefix undefined.
+  function SetNameNamespace(n: QName): Namespace
+    ensures n.uri.Some? ==>
+      SetNameNamespace(n) == NamespaceTwo(None, n.uri.value)
+    ensures n.uri.None? ==>
+      SetNameNamespace(n) == NamespaceFromNullUriQName(n)
+    ensures n.uri == Some("") ==>
+      SetNameNamespace(n) == Namespace("", Some(""))
+    ensures n.uri.Some? && n.uri.value != "" ==>
+      SetNameNamespace(n).prefix.None?
+    ensures n.uri.None? ==> SetNameNamespace(n).prefix.None?
+    ensures n.uri == Some("") ==> SetNameNamespace(n).prefix == Some("")
+  {
+    var prefix := QNamePrefix(n);
+    if n.uri.Some? then
+      assert prefix == None;
+      assert NamespaceTwoDefined(prefix, n.uri.value);
+      NamespaceTwo(prefix, n.uri.value)
+    else
+      NamespaceFromNullUriQName(n)
+  }
+
+  lemma RenamedWellFormed(x: XMLNode, q: QName)
+    requires WellFormed(x)
+    requires x.kind == Element || x.kind == Attribute || x.kind == ProcessingInstruction
+    ensures WellFormed(x.(name := Some(q)))
+    ensures (x.(name := Some(q))).name == Some(q)
+    ensures (x.(name := Some(q))).kind == x.kind
+    ensures (x.(name := Some(q))).value == x.value
+    ensures (x.(name := Some(q))).children == x.children
+    ensures (x.(name := Some(q))).attributes == x.attributes
+    ensures (x.(name := Some(q))).inScopeNamespaces == x.inScopeNamespaces
+  {
+    var y := x.(name := Some(q));
+    match x.kind
+    case Element =>
+      assert y.name.Some? && y.value == "" &&
+        y.children == x.children && y.attributes == x.attributes;
+    case Attribute =>
+      assert y.name.Some? && y.children == [] && y.attributes == [] &&
+        y.inScopeNamespaces == [];
+    case Text =>
+    case Comment =>
+    case ProcessingInstruction =>
+      assert y.children == [] && y.attributes == [];
+  }
+
+  // Step 8 does not extend this element's list. An undefined prefix returns
+  // at [[AddInScopeNamespace]] step 2. An empty uri builds prefix "" and
+  // step 2.a returns, because step 5 stored that empty uri on this name.
+  lemma SetNameNamespaceDoesNotExtend(x: XMLNode, n: QName)
+    requires WellFormed(x) && x.kind == Element && x.name == Some(n)
+    ensures AddInScopeNamespace(x, SetNameNamespace(n)) == x
+  {
+    var ns := SetNameNamespace(n);
+    if n.uri.None? {
+      assert ns.prefix.None?;
+      assert AddInScopeNamespace(x, ns) == x;
+    } else if n.uri.value == "" {
+      assert ns == Namespace("", Some(""));
+      assert ns.prefix == Some("");
+      assert x.name.value.uri == Some("");
+      assert AddInScopeNamespace(x, ns) == x;
+    } else {
+      assert ns.prefix.None?;
+      assert AddInScopeNamespace(x, ns) == x;
+    }
+  }
+
+  function SetName(x: XMLNode, src: SetNameSource, chain: ScopeChain := []): XMLNode
+    requires WellFormed(x)
+    requires x.kind != Text && x.kind != Comment && SetNameNeedsDefault(src) ==>
+      HasDefault(chain)
+    ensures WellFormed(SetName(x, src, chain))
+    ensures SetName(x, src, chain).kind == x.kind
+    ensures SetName(x, src, chain).value == x.value
+    ensures SetName(x, src, chain).children == x.children
+    ensures SetName(x, src, chain).attributes == x.attributes
+    ensures SetName(x, src, chain).inScopeNamespaces == x.inScopeNamespaces
+    ensures x.kind == Text || x.kind == Comment ==>
+      SetName(x, src, chain) == x
+    ensures x.kind != Text && x.kind != Comment ==>
+      SetName(x, src, chain).name == Some(SetNameAdjusted(x.kind, src, chain))
+  {
+    if x.kind == Text || x.kind == Comment then x
+    else
+      assert SetNameNeedsDefault(src) ==> HasDefault(chain);
+      var n := SetNameAdjusted(x.kind, src, chain);
+      var ns := SetNameNamespace(n);
+      var renamed := x.(name := Some(n));
+      RenamedWellFormed(x, n);
+      if x.kind == Element then
+        SetNameNamespaceDoesNotExtend(renamed, n);
+        var result := AddInScopeNamespace(renamed, ns);
+        assert result == renamed;
+        result
+      else if x.kind == Attribute then
+        assert ns == SetNameNamespace(n);
+        renamed
+      else
+        assert x.kind == ProcessingInstruction;
+        assert n.uri == Some("");
+        renamed
+  }
+
+  lemma SetNameClause(x: XMLNode, inner: Namespace)
+    requires WellFormed(x)
+    ensures x.kind == Text ==>
+      SetName(x, SetNameOfString("local"), []) == x
+    ensures x.kind == Comment ==>
+      SetName(x, SetNameOfQName(QName(None, "local")), []) == x
+    ensures x.kind == Element ==>
+      SetName(x, SetNameOfString("*"), []).name == Some(QName(None, "*"))
+    ensures x.kind == Element ==>
+      SetNameNamespace(QName(None, "*")) ==
+        NamespaceFromNullUriQName(QName(None, "*"))
+    ensures x.kind == Element ==>
+      SetName(x, SetNameOfString("local"), [CarriesDefault(inner)]).name ==
+        Some(QName(Some(inner.uri), "local"))
+    ensures x.kind == Element ==>
+      SetName(x, SetNameOfQName(QName(None, "local")), [CarriesDefault(inner)]).name ==
+        Some(QName(Some(inner.uri), "local"))
+    ensures x.kind == Element ==>
+      SetName(x, SetNameOfQName(QName(Some(inner.uri), "kept")), []).name ==
+        Some(QName(Some(inner.uri), "kept"))
+    ensures x.kind == Element ==>
+      SetName(x, SetNameOfString("local"), [CarriesDefault(inner)]).inScopeNamespaces ==
+        x.inScopeNamespaces
+    ensures x.kind == Attribute ==>
+      SetName(x, SetNameOfString("*"), []).name == Some(QName(None, "*")) &&
+      SetName(x, SetNameOfString("*"), []).inScopeNamespaces == x.inScopeNamespaces
+    ensures x.kind == ProcessingInstruction ==>
+      SetName(x, SetNameOfString("*"), []).name == Some(QName(Some(""), "*"))
+    ensures x.kind == ProcessingInstruction ==>
+      SetName(x, SetNameOfString("local"), [CarriesDefault(inner)]).name ==
+        Some(QName(Some(""), "local"))
+    ensures QNamePrefix(QName(Some(inner.uri), "local")) == None
+    ensures SetNameNamespace(QName(Some(""), "local")) == NamespaceTwo(None, "")
+    ensures inner.uri != "" ==>
+      SetNameNamespace(QName(Some(inner.uri), "local")) ==
+        NamespaceTwo(None, inner.uri)
+    ensures SetNameNamespace(QName(None, "*")) == Namespace("null", None)
+  {
+    if x.kind == Element {
+      var walked := [CarriesDefault(inner)];
+      assert GetDefaultNamespace(walked) == GotDefault(inner);
+      assert SetNameConstructed(SetNameOfString("local"), walked) ==
+        QName(Some(inner.uri), "local");
+      assert SetNameConstructed(SetNameOfQName(QName(None, "local")), walked) ==
+        QName(Some(inner.uri), "local");
+    }
   }
 
 }
