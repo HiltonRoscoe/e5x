@@ -16,8 +16,10 @@ const { assert } = require('chai');
 const oracle = require('../e4x-core.js');
 const h = require('./helpers');
 
-const { _dafny, E4XTypes, E4XConvert } = oracle;
+const { _dafny, E4XTypes, E4XConvert, E4XScope, E4XStatements } = oracle;
 const C = E4XConvert.__default;
+const Stmt = E4XStatements.__default;
+const Frame = E4XScope.ScopeFrame;
 const N = E4XConvert.NameInput;
 const Tx = E4XConvert.ToXmlArg;
 const Tl = E4XConvert.ToXmlListArg;
@@ -122,29 +124,36 @@ describe('§10.5 ToAttributeName', () => {
 });
 
 describe('§10.6 ToXMLName', () => {
-  function fromString(s) {
-    return C.ToXMLName(N.create_StringName(ds(s)));
+  function chainWith(uri) {
+    const prefix = uri === '' ? some(ds('')) : none();
+    const ns = E4XTypes.Namespace.create_Namespace(ds(uri), prefix);
+    return _dafny.Seq.of(Frame.create_CarriesDefault(ns));
+  }
+
+  function fromString(s, chain = Stmt.InitialScopeChain()) {
+    return C.ToXMLName(N.create_StringName(ds(s)), chain);
   }
 
   it('throws on a canonical index, keeps *, and builds an attribute after @', () => {
-    assert.strictEqual(fromString('0').is_XmlNameTypeError, true);
+    const named = chainWith('http://e');
+    assert.strictEqual(fromString('0', named).is_XmlNameTypeError, true);
     assert.strictEqual(fromString('1').is_XmlNameTypeError, true);
     assert.strictEqual(C.ToXMLName(N.create_UndefinedName()).is_XmlNameTypeError, true);
     assert.strictEqual(C.ToXMLName(N.create_NullName()).is_XmlNameTypeError, true);
     assert.strictEqual(C.ToXMLName(N.create_BooleanName()).is_XmlNameTypeError, true);
     assert.strictEqual(C.ToXMLName(N.create_NumberName()).is_XmlNameTypeError, true);
 
-    const star = fromString('*');
+    const star = fromString('*', named);
     assert.strictEqual(star.is_XmlNameQName, true);
     assert.strictEqual(qUri(star.q), null);
     assert.strictEqual(qLocal(star.q), '*');
 
-    const any = C.ToXMLName(C.anyname());
+    const any = C.ToXMLName(C.anyname(), named);
     assert.strictEqual(any.is_XmlNameQName, true);
     assert.strictEqual(qUri(any.q), null);
     assert.strictEqual(qLocal(any.q), '*');
 
-    const at = fromString('@id');
+    const at = fromString('@id', named);
     assert.strictEqual(at.is_XmlNameAttribute, true);
     assert.strictEqual(qUri(at.name), '');
     assert.strictEqual(qLocal(at.name), 'id');
@@ -155,39 +164,73 @@ describe('§10.6 ToXMLName', () => {
     assert.strictEqual(qUri(atIndex.name), '');
   });
 
-  it('leaves a non-canonical string as residue and does not build a QName', () => {
-    assert.strictEqual(fromString('foo').is_XmlNameResidue, true);
-    assert.strictEqual(fromString('00').is_XmlNameResidue, true);
-    assert.strictEqual(fromString('').is_XmlNameResidue, true);
-    assert.strictEqual(fromString('1.0').is_XmlNameResidue, true);
+  it('builds new QName(s) from the walked uri, and leaves numeric spellings as residue', () => {
+    const initial = Stmt.InitialScopeChain();
+    const foo = fromString('foo', initial);
+    assert.strictEqual(foo.is_XmlNameQName, true);
+    assert.strictEqual(qLocal(foo.q), 'foo');
+    assert.strictEqual(qUri(foo.q), '');
+
+    const empty = fromString('', initial);
+    assert.strictEqual(empty.is_XmlNameQName, true);
+    assert.strictEqual(qLocal(empty.q), '');
+    assert.strictEqual(qUri(empty.q), '');
+
+    const padded = fromString('00', chainWith('http://e'));
+    assert.strictEqual(padded.is_XmlNameQName, true);
+    assert.strictEqual(qLocal(padded.q), '00');
+    assert.strictEqual(qUri(padded.q), 'http://e');
+
+    const inner = fromString('item', _dafny.Seq.of(
+      chainWith('http://inner')[0],
+      chainWith('http://outer')[0]
+    ));
+    assert.strictEqual(qUri(inner.q), 'http://inner');
+    assert.strictEqual(qLocal(inner.q), 'item');
+
+    const skipped = fromString('item', _dafny.Seq.of(
+      Frame.create_NoDefaultNamespace(),
+      chainWith('http://outer')[0]
+    ));
+    assert.strictEqual(qUri(skipped.q), 'http://outer');
+
+    assert.strictEqual(fromString('1.0', initial).is_XmlNameResidue, true);
+    assert.strictEqual(fromString('0x10', initial).is_XmlNameResidue, true);
+    assert.strictEqual(fromString('1e2', initial).is_XmlNameResidue, true);
+    assert.strictEqual(qUri(fromString('element', chainWith('http://e')).q), 'http://e');
   });
 
   it('converts XML and XMLList by ToString, and returns a QName or AttributeName unchanged', () => {
-    const star = C.ToXMLName(N.create_XmlName(h.makeText(oracle, '*')));
+    const chain = Stmt.InitialScopeChain();
+    const star = C.ToXMLName(N.create_XmlName(h.makeText(oracle, '*')), chain);
     assert.strictEqual(star.is_XmlNameQName, true);
     assert.strictEqual(qLocal(star.q), '*');
     assert.strictEqual(qUri(star.q), null);
 
-    const indexed = C.ToXMLName(N.create_XmlName(h.makeText(oracle, '0')));
+    const indexed = C.ToXMLName(N.create_XmlName(h.makeText(oracle, '0')), chain);
     assert.strictEqual(indexed.is_XmlNameTypeError, true);
 
     const named = C.ToXMLName(N.create_XmlName(
       h.makeElement(oracle, 'p', [h.makeText(oracle, '@id')], [])
-    ));
+    ), chain);
     assert.strictEqual(named.is_XmlNameAttribute, true);
     assert.strictEqual(qLocal(named.name), 'id');
 
     const markup = C.ToXMLName(N.create_XmlName(
       h.makeElement(oracle, 'p', [h.makeElement(oracle, 'c', [], [])], [])
-    ));
-    assert.strictEqual(markup.is_XmlNameResidue, true);
+    ), chainWith('http://e'));
+    assert.strictEqual(markup.is_XmlNameQName, true);
+    assert.strictEqual(qUri(markup.q), 'http://e');
+    assert.strictEqual(qLocal(markup.q).startsWith('<'), true);
 
-    const listStar = C.ToXMLName(N.create_ListName(_dafny.Seq.of(h.makeText(oracle, '*'))));
+    const listStar = C.ToXMLName(N.create_ListName(_dafny.Seq.of(h.makeText(oracle, '*'))), chain);
     assert.strictEqual(listStar.is_XmlNameQName, true);
     const listJoin = C.ToXMLName(N.create_ListName(_dafny.Seq.of(
       h.makeText(oracle, 'a'), h.makeText(oracle, 'b')
-    )));
-    assert.strictEqual(listJoin.is_XmlNameResidue, true);
+    )), chain);
+    assert.strictEqual(listJoin.is_XmlNameQName, true);
+    assert.strictEqual(qLocal(listJoin.q), 'ab');
+    assert.strictEqual(qUri(listJoin.q), '');
 
     const q = C.ToXMLName(N.create_QNameName(qname('http://e', 'id')));
     assert.strictEqual(q.is_XmlNameQName, true);

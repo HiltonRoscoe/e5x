@@ -2,11 +2,13 @@
 //
 // Normative text: references/ECMA-357_2nd_edition_december_2005.pdf
 //
-// The base is already XML or XMLList. A residue string does not become
-// a ChildQuery. The filter tests are FilterTrue, FilterFalse,
-// FilterKind, and FilterLocalName. §11.2.4 steps 6.a and 6.d push and
-// pop a frame that holds the item and does not carry
-// [[DefaultNamespace]]. Steps 6.b and 6.c stay residue.
+// The base is already XML or XMLList. A plain name is §10.6.1 step 3,
+// new QName(s), and the walk uses that constructor's uri. 1.0, 0x10,
+// and 1e2 stay residue and do not become a ChildQuery. Boolean, Number,
+// and Object property names stay residue. The filter tests are
+// FilterTrue, FilterFalse, FilterKind, and FilterLocalName. §11.2.4
+// steps 6.a and 6.d push and pop a frame that holds the item and does
+// not carry [[DefaultNamespace]]. Steps 6.b and 6.c stay residue.
 // FramedChildEquals is one further shape on that frame: [[Get]] of a
 // child key compared with a string by §11.5.1 step 4. It is not one of
 // the four tests. Relational operators and calls stay residue.
@@ -26,14 +28,18 @@ module E4XAccessors {
   // read. [[Descendants]] step 1 is ToXMLName(P). The identifier production
   // passes the character string. "*" is QName(None, "*"), which is
   // ChildQuery("*", None). "@..." is an attribute name. A canonical integer
-  // is TypeError. Any other string is XmlNameResidue and the walk is not
-  // called. A PropertyIdentifier uses ToXMLName on that value.
-  // XmlNameQName(q) is ChildQuery(q.localName, q.uri). XmlNameAttribute(name)
-  // is AttrQuery(name.localName, name.uri). uri None matches any namespace.
-  // ToAttributeName("*") is QName(Some(""), "*"), so @* matches attributes
-  // whose uri is Some("") and does not match a null uri. attributes() stays
-  // AttrQuery("*", None). ListDescendants queries element items only and
-  // does not append the items themselves. The existing walk is called.
+  // is TypeError. A plain name is new QName(s): KeyFromName yields
+  // ChildQuery(localName, walked uri) and QueryDescendants runs. 1.0,
+  // 0x10, and 1e2 stay XmlNameResidue and the walk is not called.
+  // Boolean, Number, and Object property names stay residue.
+  // A PropertyIdentifier uses ToXMLName on that value. A string uses the
+  // same constructor. XmlNameQName(q) is ChildQuery(q.localName, q.uri).
+  // XmlNameAttribute(name) is AttrQuery(name.localName, name.uri). uri None
+  // matches any namespace. ToAttributeName("*") is QName(Some(""), "*"),
+  // so @* matches attributes whose uri is Some("") and does not match a
+  // null uri. attributes() stays AttrQuery("*", None). ListDescendants
+  // queries element items only and does not append the items themselves.
+  // The existing walk is called.
   // -------------------------------------------------------------------------
   datatype DescBase =
     | DescXml(node: XMLNode)
@@ -97,25 +103,91 @@ module E4XAccessors {
     case DescKeyOk(key) => DescNodes(QueryDescendants(base, key))
   }
 
-  function DescendantsByIdent(base: DescBase, ident: string): DescOutcome
+  function DescendantsByIdent(base: DescBase, ident: string, chain: ScopeChain := []): DescOutcome
     requires DescWellFormed(base)
-    ensures base.DescOther? ==> DescendantsByIdent(base, ident).DescTypeError?
-    ensures DescendantsByIdent(base, ident).DescNodes? ==>
-      WellFormedList(DescendantsByIdent(base, ident).items)
+    requires PlainNameString(ident) ==> HasDefault(chain)
+    ensures base.DescOther? ==> DescendantsByIdent(base, ident, chain).DescTypeError?
+    ensures DescendantsByIdent(base, ident, chain).DescNodes? ==>
+      WellFormedList(DescendantsByIdent(base, ident, chain).items)
+    ensures !base.DescOther? && ident == "*" ==>
+      DescendantsByIdent(base, ident, chain) ==
+        DescNodes(QueryDescendants(base, ChildQuery("*", None)))
+    ensures !base.DescOther? && IsNonNegativeIntString(ident) ==>
+      DescendantsByIdent(base, ident, chain).DescTypeError?
+    ensures !base.DescOther? && StartsWithAt(ident) && !IsNonNegativeIntString(ident) ==>
+      var named := ToXMLNameString(ident, chain);
+      named.XmlNameAttribute? &&
+      DescendantsByIdent(base, ident, chain) ==
+        DescNodes(QueryDescendants(base, AttrQuery(named.name.localName, named.name.uri)))
+    ensures (!base.DescOther? && OtherNumericSpelling(ident) &&
+        !IsNonNegativeIntString(ident) && !StartsWithAt(ident)) ==>
+      DescendantsByIdent(base, ident, chain).DescResidue?
+    ensures !base.DescOther? && PlainNameString(ident) ==>
+      var walked := GetDefaultNamespace(chain);
+      walked.GotDefault? &&
+      DescendantsByIdent(base, ident, chain) ==
+        DescNodes(QueryDescendants(base, ChildQuery(ident, Some(walked.ns.uri))))
   {
     if base.DescOther? then DescTypeError
-    else ApplyDesc(base, KeyFromName(ToXMLNameString(ident)))
+    else
+      var named := ToXMLNameString(ident, chain);
+      var resolved := KeyFromName(named);
+      ApplyDesc(base, resolved)
   }
 
-  function DescendantsByProperty(base: DescBase, v: NameInput): DescOutcome
+  function DescendantsByProperty(base: DescBase, v: NameInput, chain: ScopeChain := []): DescOutcome
     requires DescWellFormed(base)
     requires NameInputWellFormed(v)
-    ensures base.DescOther? ==> DescendantsByProperty(base, v).DescTypeError?
-    ensures DescendantsByProperty(base, v).DescNodes? ==>
-      WellFormedList(DescendantsByProperty(base, v).items)
+    requires NameNeedsDefault(v, chain)
+    ensures base.DescOther? ==> DescendantsByProperty(base, v, chain).DescTypeError?
+    ensures DescendantsByProperty(base, v, chain).DescNodes? ==>
+      WellFormedList(DescendantsByProperty(base, v, chain).items)
+    ensures !base.DescOther? && v.StringName? && PlainNameString(v.s) ==>
+      var walked := GetDefaultNamespace(chain);
+      walked.GotDefault? &&
+      DescendantsByProperty(base, v, chain) ==
+        DescNodes(QueryDescendants(base, ChildQuery(v.s, Some(walked.ns.uri))))
+    ensures v.BooleanName? || v.NumberName? ==>
+      DescendantsByProperty(base, v, chain).DescTypeError?
   {
     if base.DescOther? then DescTypeError
-    else ApplyDesc(base, KeyFromName(ToXMLName(v)))
+    else ApplyDesc(base, KeyFromName(ToXMLName(v, chain)))
+  }
+
+  // A plain identifier walks with the uri step 3 stored. Some("") is not
+  // None, so the key is not the null-uri wildcard. A skipped frame uses
+  // the outer uri. "*" ignores the chain. The numeric spellings do not
+  // walk. "0" stays TypeError.
+  lemma PlainIdentUsesConstructorUri(base: DescBase, ns: Namespace)
+    requires DescWellFormed(base)
+    requires !base.DescOther?
+    ensures DescendantsByIdent(base, "item", [CarriesDefault(ns)]) ==
+      DescNodes(QueryDescendants(base, ChildQuery("item", Some(ns.uri))))
+    ensures DescendantsByIdent(base, "item", [NoDefaultNamespace, CarriesDefault(ns)]) ==
+      DescNodes(QueryDescendants(base, ChildQuery("item", Some(ns.uri))))
+    ensures var chain := [CarriesDefault(Namespace("", Some("")))];
+      ToXMLNameString("item", chain).q.uri == Some("") &&
+      ToXMLNameString("item", chain).q.uri != None &&
+      DescendantsByIdent(base, "item", chain) ==
+        DescNodes(QueryDescendants(base, ChildQuery("item", Some("")))) &&
+      DescendantsByIdent(base, "*", chain) ==
+        DescNodes(QueryDescendants(base, ChildQuery("*", None)))
+    ensures DescendantsByIdent(base, "1.0", [CarriesDefault(ns)]).DescResidue?
+    ensures DescendantsByIdent(base, "0x10", [CarriesDefault(ns)]).DescResidue?
+    ensures DescendantsByIdent(base, "1e2", [CarriesDefault(ns)]).DescResidue?
+    ensures DescendantsByIdent(base, "0", [CarriesDefault(ns)]).DescTypeError?
+  {
+    NameSpellingSplit();
+    var direct := [CarriesDefault(ns)];
+    assert HasDefault(direct);
+    assert GetDefaultNamespace(direct) == GotDefault(ns);
+    var skipped := [NoDefaultNamespace, CarriesDefault(ns)];
+    assert GetDefaultNamespace(skipped) == GetDefaultNamespace([CarriesDefault(ns)]);
+    assert HasDefault(skipped);
+    var empty := [CarriesDefault(Namespace("", Some("")))];
+    assert GetDefaultNamespace(empty) == GotDefault(Namespace("", Some("")));
+    assert HasDefault(empty);
+    assert ToXMLNameString("item", empty).q.uri == Some("");
   }
 
   // -------------------------------------------------------------------------

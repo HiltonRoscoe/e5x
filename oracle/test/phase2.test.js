@@ -496,27 +496,55 @@ describe('§11.2.3 descendant accessor', () => {
     ]);
   }
 
-  it('walks * and @id, and leaves a residue string unqueried', () => {
+  it('walks * and @id, and walks a plain name with the constructor uri', () => {
     const root = tree();
-    const all = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('*'));
+    const empty = Stmt.InitialScopeChain();
+    const ns = namespace('http://e', null);
+    const nsChain = _dafny.Seq.of(Frame.create_CarriesDefault(ns));
+    const all = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('*'), nsChain);
     assert.strictEqual(all.is_DescNodes, true);
     assert.strictEqual(all.items.length, 3);
     assert.strictEqual(localOf(all.items[0]), 'name');
     assert.strictEqual(valueOf(all.items[1]), 't');
     assert.strictEqual(valueOf(all.items[2]), 's');
 
-    const residue = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('name'));
-    assert.strictEqual(residue.is_DescResidue, true);
-    const numeric = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('0'));
+    const numeric = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('0'), nsChain);
     assert.strictEqual(numeric.is_DescTypeError, true);
 
-    const at = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('@id'));
+    const at = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('@id'), nsChain);
     assert.strictEqual(at.items.length, 1);
     assert.strictEqual(valueOf(at.items[0]), '1');
     assert.strictEqual(uriOf(at.items[0]), '');
     const star = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('@*'));
     assert.strictEqual(star.items.length, 1);
     assert.strictEqual(valueOf(star.items[0]), '1');
+
+    const matched = element('name', '', [textT()]);
+    const host = element('root', '', [matched]);
+    const found = Acc.DescendantsByIdent(DX.create_DescXml(host), ds('name'), empty);
+    assert.strictEqual(found.is_DescNodes, true);
+    assert.strictEqual(found.items.length, 1);
+    assert.strictEqual(localOf(found.items[0]), 'name');
+    assert.strictEqual(uriOf(found.items[0]), '');
+
+    const foreign = element('name', 'http://e', [textT()]);
+    const other = element('name', '', []);
+    const mixed = element('root', null, [foreign, other]);
+    const hit = Acc.DescendantsByIdent(DX.create_DescXml(mixed), ds('name'), nsChain);
+    assert.strictEqual(hit.items.length, 1);
+    assert.strictEqual(uriOf(hit.items[0]), 'http://e');
+    const viaOuter = Acc.DescendantsByIdent(
+      DX.create_DescXml(mixed),
+      ds('name'),
+      _dafny.Seq.of(Frame.create_NoDefaultNamespace(), nsChain[0])
+    );
+    assert.strictEqual(viaOuter.items.length, 1);
+    assert.strictEqual(uriOf(viaOuter.items[0]), 'http://e');
+
+    for (const spelling of ['1.0', '0x10', '1e2']) {
+      const residue = Acc.DescendantsByIdent(DX.create_DescXml(root), ds(spelling), empty);
+      assert.strictEqual(residue.is_DescResidue, true, spelling);
+    }
   });
 
   it('accepts a QName, an AttributeName, and anyname, and does not append list items', () => {
@@ -551,7 +579,7 @@ describe('§11.2.3 descendant accessor', () => {
       true
     );
     assert.strictEqual(
-      Acc.DescendantsByIdent(DX.create_DescOther(), ds('name')).is_DescTypeError,
+      Acc.DescendantsByIdent(DX.create_DescOther(), ds('name'), Stmt.InitialScopeChain()).is_DescTypeError,
       true
     );
   });
