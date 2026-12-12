@@ -82,8 +82,8 @@ function fingerRuntime(xmlNode) {
   };
 }
 
-function oracleDescendants(node, ident) {
-  const outcome = Acc.DescendantsByIdent(DX.create_DescXml(node), ds(ident));
+function oracleDescendants(node, ident, chain = Stmt.InitialScopeChain()) {
+  const outcome = Acc.DescendantsByIdent(DX.create_DescXml(node), ds(ident), chain);
   assert.strictEqual(outcome.is_DescNodes, true, ident);
   return [...outcome.items].map(fingerOracle);
 }
