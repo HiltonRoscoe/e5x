@@ -89,13 +89,77 @@ describe('§11.1.2 qualified identifier', () => {
     assert.match(out, /new QName\(ns, "local"\)/);
   });
 
-  it('does not rewrite a raw string namespace', () => {
-    assert.throws(() => code('const q = "urn"::item;\n'), /not rewritten/);
+  it('rewrites a string literal through NamespaceFromUriString', () => {
+    const out = code('const q = "urn"::item;\nconst e = \'\'::item;\n');
+    assert.match(out, /new QName\(new Namespace\("urn"\), "item"\)/);
+    assert.match(out, /new QName\(new Namespace\(''\), "item"\)/);
+    assert.match(out, /import \{ QName, Namespace \} from '@e5x\/runtime'/);
   });
 
-  it('does not rewrite a null-uri QName', () => {
-    assert.throws(() => code('const q = new QName(null, "x")::y;\n'), /not rewritten/);
-    assert.throws(() => code('const q = new QName("*")::y;\n'), /not rewritten/);
+  it('rewrites a null-uri QName through new Namespace', () => {
+    const out = code('const a = new QName(null, "x")::y;\nconst b = new QName("*")::y;\n');
+    assert.match(out, /new QName\(new Namespace\(new QName\(null, "x"\)\), "y"\)/);
+    assert.match(out, /new QName\(new Namespace\(new QName\("\*"\)\), "y"\)/);
+  });
+
+  it('rewrites *::local as a null namespace', () => {
+    const out = code('const q = *::local;\nconst n = a * b;\nconst m = a * *::b;\n');
+    assert.match(out, /new QName\(null, "local"\)/);
+    assert.match(out, /a \* b/);
+    assert.match(out, /a \* new QName\(null, "b"\)/);
+    assert.doesNotMatch(out, /\*::/);
+  });
+
+  it('does not rewrite null or new QName(name) other than "*"', () => {
+    assert.throws(() => code('const q = null::item;\n'), /not rewritten/);
+    assert.throws(() => code('const q = new QName()::y;\n'), /not rewritten/);
+    assert.throws(() => code('const q = new QName("local")::y;\n'), /not rewritten/);
+  });
+
+  it('runs a string, a string variable, a null-uri QName, and *', () => {
+    const dir = mkdtempSync(path.join(repo, '.e5x-qual-'));
+    const file = path.join(dir, 'qual.e5x.js');
+    writeFileSync(file, [
+      "import '@e5x/runtime/node';",
+      'const ns = "urn:order";',
+      'const fromLit = "urn:order"::item;',
+      'const fromVar = ns::item;',
+      'const fromEmpty = ""::item;',
+      'const fromNull = new QName(null, "x")::y;',
+      'const fromStar = new QName("*")::y;',
+      'const fromAny = *::local;',
+      'const fromNamed = new QName("urn:order", "soap")::Body;',
+      'const fields = (q) => [q.uri, q.localName];',
+      'console.log(JSON.stringify({',
+      '  lit: fields(fromLit),',
+      '  variable: fields(fromVar),',
+      '  empty: fields(fromEmpty),',
+      '  nullQName: fields(fromNull),',
+      '  starQName: fields(fromStar),',
+      '  any: fields(fromAny),',
+      '  named: fields(fromNamed)',
+      '}));',
+      ''
+    ].join('\n'));
+    try {
+      const run = spawnSync(process.execPath, [
+        '--import',
+        './packages/syntax/src/register.js',
+        file
+      ], { encoding: 'utf8', cwd: repo });
+      assert.strictEqual(run.status, 0, run.stderr || run.stdout);
+      assert.deepStrictEqual(JSON.parse(run.stdout), {
+        lit: ['urn:order', 'item'],
+        variable: ['urn:order', 'item'],
+        empty: ['', 'item'],
+        nullQName: ['null', 'y'],
+        starQName: ['null', 'y'],
+        any: [null, 'local'],
+        named: ['urn:order', 'Body']
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('leaves new QName("local") and setName as written', () => {

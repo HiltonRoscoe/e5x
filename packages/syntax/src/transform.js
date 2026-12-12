@@ -11,10 +11,16 @@
  *                       A plain name is ToXMLNameString residue (Accessors.dfy
  *                       DescendantsByIdent). The call is emitted anyway. The
  *                       runtime throws. "*" is the proved wildcard.
- *   §11.1.2             ns::local                    → new QName when ns is a
- *                       Namespace or a QName expression with a uri.
- *                       A raw string namespace and a null-uri QName are not
- *                       rewritten (Identifiers.dfy QualUnresolved).
+ *   §11.1.2             ns::local                    → new QName
+ *                       A string literal is new QName(new Namespace(s), local)
+ *                       (QualString, NamespaceFromUriString). A string
+ *                       variable is new QName(variable, local). A null-uri
+ *                       QName, new QName(null, "x") and new QName("*"), is
+ *                       new QName(new Namespace(qname), local): ToString of
+ *                       that null is "null". *::local is new QName(null, local)
+ *                       (QualAnyName). null, new QName(), and new QName(name)
+ *                       other than "*" stay a syntax error. A bracket operand
+ *                       that is not a string stays residue.
  *   §11.2.4             base.(localName == "…")      → filter({ localName })
  *                       base.(nodeKind == "…")       → filter({ kind })
  *                       base.(true) / base.(false)   → FilterTrue / FilterFalse
@@ -41,7 +47,7 @@ const FOR_EACH =
   'E5X: for each expects (lhs in expr) or (lhs of expr).';
 
 const QUAL =
-  'E5X: :: with a raw string namespace or a null-uri QName is not rewritten. A Namespace or a QName with a uri uses new QName.';
+  'E5X: :: with null, new QName(), or new QName(name) other than "*" is not rewritten. A string, *, and a QName use new QName.';
 
 const OPERAND_KEYWORDS = new Set([
   'return', 'throw', 'case', 'else', 'do', 'typeof', 'void', 'delete',
@@ -115,6 +121,34 @@ function isStringLiteral(text) {
   return /^'(?:\\.|[^'\\])*'$/.test(text) || /^"(?:\\.|[^"\\])*"$/.test(text);
 }
 
+function isTemplateLiteral(text) {
+  if (!text.startsWith('`') || text.length < 2) return false;
+  let i = 1;
+  while (i < text.length) {
+    if (text[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (text[i] === '`') return i === text.length - 1;
+    if (text[i] === '$' && text[i + 1] === '{') {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text[i] === '{') depth++;
+        else if (text[i] === '}') depth--;
+        i++;
+      }
+      continue;
+    }
+    i++;
+  }
+  return false;
+}
+
+function isStarLiteral(text) {
+  return text === '"*"' || text === "'*'" || text === '`*`';
+}
+
 function unwrapParens(text) {
   let t = text.trim();
   while (t.startsWith('(') && t.endsWith(')')) {
@@ -184,15 +218,23 @@ function splitArgs(callText) {
 function lowerQual(left, local, needs, source, index) {
   const localLit = JSON.stringify(local);
   const trimmed = unwrapParens(left.trim());
-  if (trimmed === '*' || trimmed === 'null' || /^['"`]/.test(trimmed)) {
-    syntaxError(QUAL, source, index);
+  if (trimmed === '*') {
+    needs.add('QName');
+    return `new QName(null, ${localLit})`;
+  }
+  if (trimmed === 'null') syntaxError(QUAL, source, index);
+  if (isStringLiteral(trimmed) || isTemplateLiteral(trimmed)) {
+    needs.add('QName');
+    needs.add('Namespace');
+    return `new QName(new Namespace(${trimmed}), ${localLit})`;
   }
   if (/^new\s+QName\b/.test(trimmed)) {
     const args = splitArgs(trimmed);
     const first = args[0] ? args[0].trim() : '';
-    if (args.length === 0 || first === 'null' || isStringLiteral(first)) {
-      syntaxError(QUAL, source, index);
-    }
+    const bareName = args.length === 1 &&
+      (first === 'null' ||
+        ((isStringLiteral(first) || isTemplateLiteral(first)) && !isStarLiteral(first)));
+    if (args.length === 0 || bareName) syntaxError(QUAL, source, index);
     needs.add('QName');
     needs.add('Namespace');
     return `new QName(new Namespace(${left.trim()}), ${localLit})`;
@@ -562,6 +604,19 @@ function scan(source, ctx, endOnBrace) {
       if (values.length) valueStart = values.pop();
       expect = 'binop';
       continue;
+    }
+
+    if (ch === '*' && expect === 'expr' && !afterDot && s[i + 1] !== '=') {
+      let j = i + 1;
+      while (j < s.length && /[ \t]/.test(s[j])) j++;
+      if (s[j] === ':' && s[j + 1] === ':') {
+        startValue();
+        out += '*';
+        i += 1;
+        expect = 'binop';
+        afterDot = false;
+        continue;
+      }
     }
 
     const op = readOperator(s, i, expect);

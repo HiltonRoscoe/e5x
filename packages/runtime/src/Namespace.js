@@ -24,12 +24,14 @@ class Namespace {
    *
    * @ecma357 §13.2.2 Namespace constructor
    * @proof dafny/Names.dfy#NamespaceZero
+   * @proof dafny/Names.dfy#NamespaceFromNullUriQName
    * @proof-status proven
    * @oracle-test oracle/test/names.test.js
    *   No arguments is NamespaceZero. One Namespace is NamespaceCopy.
    *   One string is NamespaceFromUriString. One QName whose uri is not
-   *   null is NamespaceFromQName; a null uri throws. Two strings are
-   *   NamespaceTwo. An empty uri with a non-empty prefix throws.
+   *   null is NamespaceFromQName. A null uri is NamespaceFromNullUriQName:
+   *   ToString of null is "null" and the prefix stays undefined. Two
+   *   strings are NamespaceTwo. An empty uri with a non-empty prefix throws.
    */
   constructor(a, b) {
     if (a === BUILD) {
@@ -57,9 +59,9 @@ class Namespace {
       const { QName } = require('./QName');
       if (a instanceof QName) {
         if (a.uri === null) {
-          throw new TypeError(
-            'E5X: new Namespace(qname) requires a uri. A null uri is §13.2.2 step 3.c and is not defined.'
-          );
+          this.#uri = 'null';
+          this.#prefix = null;
+          return;
         }
         this.#uri = a.uri;
         this.#prefix = null;
