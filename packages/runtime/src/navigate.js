@@ -1,7 +1,8 @@
 'use strict';
 
 // Navigation that refines the proved read surface.
-// A residue descendant name is not turned into a child query.
+// A plain descendant name is ToXMLNameString: new QName(s) with the walked uri.
+// 1.0, 0x10, and 1e2 stay residue and are not turned into a child query.
 // child() accepts a canonical digit string only.
 
 const { QName } = require('./QName');
@@ -17,6 +18,56 @@ const NODE_KINDS = new Set([
 
 function isCanonicalDigits(s) {
   return typeof s === 'string' && /^(0|[1-9]\d*)$/.test(s);
+}
+
+function isDigitChar(c) {
+  return c >= '0' && c <= '9';
+}
+
+function isHexChar(c) {
+  return isDigitChar(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+function allDigits(s) {
+  for (let i = 0; i < s.length; i++) {
+    if (!isDigitChar(s[i])) return false;
+  }
+  return true;
+}
+
+function allHexDigits(s) {
+  for (let i = 0; i < s.length; i++) {
+    if (!isHexChar(s[i])) return false;
+  }
+  return true;
+}
+
+function digitRun(s) {
+  let n = 0;
+  while (n < s.length && isDigitChar(s[n])) n++;
+  return n;
+}
+
+function exponentTail(s) {
+  if (s.length < 2 || (s[0] !== 'e' && s[0] !== 'E')) return false;
+  if ((s[1] === '+' || s[1] === '-') && s.length >= 3 && allDigits(s.slice(2))) return true;
+  return isDigitChar(s[1]) && allDigits(s.slice(1));
+}
+
+// Convert.dfy OtherNumericSpelling. "00" and "element" are not this spelling.
+function otherNumericSpelling(s) {
+  if (s.length >= 3 && s[0] === '0' && (s[1] === 'x' || s[1] === 'X') && allHexDigits(s.slice(2))) {
+    return true;
+  }
+  const n = digitRun(s);
+  if (n === s.length) return false;
+  if (s[n] === '.') {
+    const after = s.slice(n + 1);
+    const m = digitRun(after);
+    return (n > 0 || m > 0) &&
+      (m === after.length || (m < after.length && exponentTail(after.slice(m))));
+  }
+  return n > 0 && exponentTail(s.slice(n));
 }
 
 function canonicalInRange(s, length) {
@@ -68,8 +119,12 @@ function descendantKey(name) {
     return { kind: 'child', localName: name.localName, uri: name.uri };
   }
   if (typeof name !== 'string') {
-    throw new TypeError('E5X: descendants expects no name, "*", "@name", or a QName.');
+    throw new TypeError('E5X: descendants expects no name, a string, or a QName.');
   }
+  // ToXMLNameString. A canonical integer is step 1. "@..." is step 2.
+  // "*" is QName(None, "*"). A numeric spelling stays residue. Any other
+  // string is new QName(s): the uri is the walked namespace, and Some("")
+  // is not a null uri.
   if (isCanonicalDigits(name)) {
     throw new TypeError('E5X: descendants rejects a canonical integer name.');
   }
@@ -77,9 +132,13 @@ function descendantKey(name) {
     return { kind: 'attr', localName: name.slice(1), uri: '' };
   }
   if (name === '*') return { kind: 'child', localName: '*', uri: null };
-  throw new TypeError(
-    'E5X: descendants does not query a residue string. Pass "*", "@name", or a QName.'
-  );
+  if (otherNumericSpelling(name)) {
+    throw new TypeError(
+      'E5X: descendants does not query a numeric spelling such as 1.0, 0x10, or 1e2.'
+    );
+  }
+  const walked = require('./settings').getDefaultNamespace();
+  return { kind: 'child', localName: name, uri: walked.uri };
 }
 
 function collectDescendants(xml, key, out) {
@@ -104,7 +163,7 @@ function collectDescendants(xml, key, out) {
  * @ecma357 §11.2.3 XML descendant accessor, §13.4.4.12 descendants ([name])
  * @proof dafny/Accessors.dfy#DescendantsByIdent
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/phase2.test.js
  * @param {import('./XML').XML} xml
  * @param {string|QName|undefined} name
  * @returns {import('./XMLList').XMLList}

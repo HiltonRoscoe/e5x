@@ -189,11 +189,11 @@ const BUILD = Symbol('qname-build');
  * @proof dafny/Names.dfy#QNameConstruct
  * @proof-status proven
  *   The proved shapes are `new QName("*")`, `new QName(qname)`,
- *   `new QName(null, name)`, `new QName(namespace, name)`, and
- *   `new QName(string, name)`. A string namespace is §13.3.2 step 7.a:
- *   NamespaceFromUriString, then that uri. Some("") stays distinct from null.
- *   `new QName()` and `new QName(name)` for a name other than `"*"` call
- *   GetDefaultNamespace and throw.
+ *   `new QName(null, name)`, `new QName(namespace, name)`,
+ *   `new QName(string, name)`, `new QName()`, and `new QName(name)`.
+ *   A string namespace is §13.3.2 step 7.a: NamespaceFromUriString, then
+ *   that uri. An omitted namespace other than `"*"` is step 4.b.i:
+ *   GetDefaultNamespace, then that uri. Some("") stays distinct from null.
  *   `toString` remains the brace encoding, QNameToString.
  */
 class QName {
@@ -221,9 +221,11 @@ class QName {
     }
     const argc = arguments.length;
     if (argc === 0) {
-      throw new TypeError(
-        'E5X: new QName() calls GetDefaultNamespace (§12.1.1), which is not defined. new QName("*") is the proved name.'
-      );
+      // Step 2's omitted Name is "". Step 4.b.i walks GetDefaultNamespace.
+      const walked = require('./settings').getDefaultNamespace();
+      this.#uri = walked.uri;
+      this.#localName = '';
+      return;
     }
     if (argc === 1) {
       if (a instanceof QName) {
@@ -237,9 +239,10 @@ class QName {
         return;
       }
       if (typeof a === 'string') {
-        throw new TypeError(
-          'E5X: new QName(name) for a name other than "*" calls GetDefaultNamespace (§12.1.1), which is not defined.'
-        );
+        const walked = require('./settings').getDefaultNamespace();
+        this.#uri = walked.uri;
+        this.#localName = a;
+        return;
       }
       throw new TypeError('E5X: QName accepts "*", a QName, null, or a Namespace.');
     }
@@ -1111,12 +1114,14 @@ class XML {
   /**
    * Descendants of this XML value. An omitted name or "*" walks every descendant.
    * "@name" selects attributes whose namespace is empty. A QName selects elements
-   * by that name. A canonical integer throws. Any other string is left unqueried.
+   * by that name. A canonical integer throws. A plain string is ToXMLNameString,
+   * new QName(s), so the uri is the walked default namespace. 1.0, 0x10, and 1e2
+   * stay residue.
    *
    * @ecma357 §13.4.4.12 XML.prototype.descendants ([name])
    * @proof dafny/Accessors.dfy#DescendantsByIdent
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/phase2.test.js
    * @param {string|import('./QName').QName} [name]
    * @returns {import('./XMLList').XMLList}
    */
@@ -1794,7 +1799,8 @@ class XML {
 }
 
 const {
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 } = require('./settings');
 XML.settings = settings;
 XML.setSettings = setSettings;
@@ -1806,7 +1812,8 @@ module.exports = {
   XML, domNodeKind, parsePropertyKey,
   DOM_NODE_KIND, VALID_NODE_KINDS,
   escapeText, escapeAttr, serialiseNode,
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 };
 
 };
@@ -3839,9 +3846,10 @@ factories["fromString.js"] = function (require, module, exports) {
 'use strict';
 
 // String conversion for the XML and XMLList constructors.
-// §10.3.1 and §10.4.1 wrap the string in <parent xmlns='defaultNamespace'>,
-// parse it, and unwrap the children. The uri is not escaped. A quote in
-// the uri makes the wrapper ill-formed and the parse fails.
+// §10.3.1 and §10.4.1 wrap the string in <parent xmlns='walked uri'>,
+// parse it, and unwrap the children. The uri is the one GetDefaultNamespace
+// already returned. It is not escaped. A quote in the uri makes the wrapper
+// ill-formed and the parse fails.
 // ignoreComments, ignoreProcessingInstructions, and ignoreWhitespace come
 // from the settings cell. linkedom does not apply xmlns: a prefixed tag
 // keeps the prefix in localName, and namespaceURI is the XHTML namespace.
@@ -4005,9 +4013,9 @@ function parseParent(s) {
   if (parseFailed(doc, root)) {
     throw new TypeError('E5X: XML literal is not well-formed.');
   }
-  // The wrapper is ParentString: xmlns is the default-namespace cell.
+  // The wrapper is ParentString: xmlns is the uri the scope walk returned.
   // An empty uri is None. A host that drops the xmlns attribute still
-  // starts the walk from that cell; a real xmlns attribute replaces it.
+  // starts from that uri; a real xmlns attribute replaces it.
   const fallback = getDefaultNamespace().uri;
   stamp(root, fallback === '' ? null : fallback, new Map());
   prune(root);
@@ -4063,11 +4071,12 @@ factories["index.js"] = function (require, module, exports) {
  * Editors: HeapMut.dfy ([[Put]], [[Delete]], appendChild, replace) and Internal.dfy (addXml).
  * Constructors: Construct.dfy (createElement, createList).
  * Literals: Initialiser.dfy (xml, xmlList) and ToXml.dfy (string constructors).
- * Statements: Statements.dfy ForEach (forEachValues).
+ * Statements: Statements.dfy ForEach (forEachValues), and the §12.1.1 scope chain.
  */
 const { XML, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS,
         escapeText, escapeAttr, serialiseNode,
-        settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+        settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+        enterFunctionContainingDefault, popScopeFrame
       } = require('./XML');
 const { QName } = require('./QName');
 const { XMLList } = require('./XMLList');
@@ -4086,7 +4095,8 @@ module.exports = {
   DOM_NODE_KIND, VALID_NODE_KINDS,
   createElement, createList, setOwnerDocument,
   xml, xmlList, setDOMParser, isXMLName, addXml, forEachValues,
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 };
 
 };
@@ -4185,7 +4195,8 @@ factories["navigate.js"] = function (require, module, exports) {
 'use strict';
 
 // Navigation that refines the proved read surface.
-// A residue descendant name is not turned into a child query.
+// A plain descendant name is ToXMLNameString: new QName(s) with the walked uri.
+// 1.0, 0x10, and 1e2 stay residue and are not turned into a child query.
 // child() accepts a canonical digit string only.
 
 const { QName } = require('./QName');
@@ -4201,6 +4212,56 @@ const NODE_KINDS = new Set([
 
 function isCanonicalDigits(s) {
   return typeof s === 'string' && /^(0|[1-9]\d*)$/.test(s);
+}
+
+function isDigitChar(c) {
+  return c >= '0' && c <= '9';
+}
+
+function isHexChar(c) {
+  return isDigitChar(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+function allDigits(s) {
+  for (let i = 0; i < s.length; i++) {
+    if (!isDigitChar(s[i])) return false;
+  }
+  return true;
+}
+
+function allHexDigits(s) {
+  for (let i = 0; i < s.length; i++) {
+    if (!isHexChar(s[i])) return false;
+  }
+  return true;
+}
+
+function digitRun(s) {
+  let n = 0;
+  while (n < s.length && isDigitChar(s[n])) n++;
+  return n;
+}
+
+function exponentTail(s) {
+  if (s.length < 2 || (s[0] !== 'e' && s[0] !== 'E')) return false;
+  if ((s[1] === '+' || s[1] === '-') && s.length >= 3 && allDigits(s.slice(2))) return true;
+  return isDigitChar(s[1]) && allDigits(s.slice(1));
+}
+
+// Convert.dfy OtherNumericSpelling. "00" and "element" are not this spelling.
+function otherNumericSpelling(s) {
+  if (s.length >= 3 && s[0] === '0' && (s[1] === 'x' || s[1] === 'X') && allHexDigits(s.slice(2))) {
+    return true;
+  }
+  const n = digitRun(s);
+  if (n === s.length) return false;
+  if (s[n] === '.') {
+    const after = s.slice(n + 1);
+    const m = digitRun(after);
+    return (n > 0 || m > 0) &&
+      (m === after.length || (m < after.length && exponentTail(after.slice(m))));
+  }
+  return n > 0 && exponentTail(s.slice(n));
 }
 
 function canonicalInRange(s, length) {
@@ -4252,8 +4313,12 @@ function descendantKey(name) {
     return { kind: 'child', localName: name.localName, uri: name.uri };
   }
   if (typeof name !== 'string') {
-    throw new TypeError('E5X: descendants expects no name, "*", "@name", or a QName.');
+    throw new TypeError('E5X: descendants expects no name, a string, or a QName.');
   }
+  // ToXMLNameString. A canonical integer is step 1. "@..." is step 2.
+  // "*" is QName(None, "*"). A numeric spelling stays residue. Any other
+  // string is new QName(s): the uri is the walked namespace, and Some("")
+  // is not a null uri.
   if (isCanonicalDigits(name)) {
     throw new TypeError('E5X: descendants rejects a canonical integer name.');
   }
@@ -4261,9 +4326,13 @@ function descendantKey(name) {
     return { kind: 'attr', localName: name.slice(1), uri: '' };
   }
   if (name === '*') return { kind: 'child', localName: '*', uri: null };
-  throw new TypeError(
-    'E5X: descendants does not query a residue string. Pass "*", "@name", or a QName.'
-  );
+  if (otherNumericSpelling(name)) {
+    throw new TypeError(
+      'E5X: descendants does not query a numeric spelling such as 1.0, 0x10, or 1e2.'
+    );
+  }
+  const walked = require('./settings').getDefaultNamespace();
+  return { kind: 'child', localName: name, uri: walked.uri };
 }
 
 function collectDescendants(xml, key, out) {
@@ -4288,7 +4357,7 @@ function collectDescendants(xml, key, out) {
  * @ecma357 §11.2.3 XML descendant accessor, §13.4.4.12 descendants ([name])
  * @proof dafny/Accessors.dfy#DescendantsByIdent
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/phase2.test.js
  * @param {import('./XML').XML} xml
  * @param {string|QName|undefined} name
  * @returns {import('./XMLList').XMLList}
@@ -5207,14 +5276,20 @@ module.exports = {
 factories["settings.js"] = function (require, module, exports) {
 'use strict';
 
-// One settings record and one default-namespace cell.
+// One settings record and the §12.1.1 scope chain.
 // setSettings(null | undefined | omitted) restores DefaultSettings.
 // A non-object leaves the record. An object copies a property only when
 // its type matches. prettyIndent accepts an integer, including negatives.
 // A non-integer Number is outside the record and is rejected.
 //
-// The default namespace is DefaultXmlNamespace: new Namespace("", s),
-// which is NamespaceTwo(Some(""), s). There is no scope-chain walk.
+// Index 0 is the innermost frame. A frame either carries
+// [[DefaultNamespace]] or it does not. The initial chain is one carrying
+// frame holding NamespaceZero(), the same Namespace as InitialXmlContext.
+// setDefaultNamespace writes NamespaceTwo(Some(""), s) onto the innermost
+// carrying frame. getDefaultNamespace walks from the front and skips a
+// frame that does not carry the property. A nested *.e5x.js function that
+// contains the statement pushes a carrying frame of NamespaceZero() and
+// pops it on return, so the outer uri comes back.
 
 const { Namespace, makeNamespace } = require('./Namespace');
 
@@ -5234,8 +5309,18 @@ let current = {
   prettyIndent: 2
 };
 
-/** @type {Namespace} */
-let defaultNamespace = new Namespace();
+function namespaceZero() {
+  return new Namespace();
+}
+
+// kind 'default' is CarriesDefault. kind 'plain' does not carry the property.
+/** @type {{kind: 'default', ns: Namespace} | {kind: 'plain'}}[] */
+let chain = [{ kind: 'default', ns: namespaceZero() }];
+
+function namespaceTwoEmptyPrefix(s) {
+  if (s === '') return makeNamespace('', '');
+  return makeNamespace(s, null);
+}
 
 function copySettings(s) {
   return {
@@ -5307,7 +5392,7 @@ function setSettings(arg) {
  * @ecma357 §12.1 default xml namespace
  * @proof dafny/Statements.dfy#DefaultXmlNamespace
  * @proof-status proven
- * @oracle-test packages/runtime/test/pretty.test.js
+ * @oracle-test oracle/test/phase2.test.js
  * @param {string} s
  * @returns {Namespace}
  */
@@ -5316,27 +5401,71 @@ function setDefaultNamespace(s) {
     throw new TypeError('E5X: setDefaultNamespace requires a string.');
   }
   // NamespaceTwo(Some(""), s). An empty uri keeps prefix "". A non-empty
-  // uri fails IsXmlName("") and stores prefix None.
-  if (s === '') defaultNamespace = makeNamespace('', '');
-  else defaultNamespace = makeNamespace(s, null);
-  return defaultNamespace;
+  // uri fails IsXmlName("") and stores prefix None. The write lands on the
+  // innermost frame that carries [[DefaultNamespace]].
+  const ns = namespaceTwoEmptyPrefix(s);
+  for (let i = 0; i < chain.length; i++) {
+    if (chain[i].kind === 'default') {
+      chain[i] = { kind: 'default', ns };
+      return ns;
+    }
+  }
+  throw new TypeError(
+    'E5X: setDefaultNamespace requires a frame that carries [[DefaultNamespace]].'
+  );
 }
 
 /**
- * The namespace cell written by setDefaultNamespace. This is not §12.1.1.
+ * §12.1.1. The first carrying frame's [[DefaultNamespace]], or TypeError
+ * when none carries it.
  *
- * @ecma357 §12.1 default xml namespace
- * @proof dafny/Statements.dfy#DefaultXmlNamespace
+ * @ecma357 §12.1.1 GetDefaultNamespace ()
+ * @proof dafny/Scope.dfy#GetDefaultNamespace
  * @proof-status proven
- * @oracle-test packages/runtime/test/pretty.test.js
+ * @oracle-test oracle/test/phase2.test.js
  * @returns {Namespace}
  */
 function getDefaultNamespace() {
-  return defaultNamespace;
+  for (const frame of chain) {
+    if (frame.kind === 'default') return frame.ns;
+  }
+  throw new TypeError(
+    'E5X: GetDefaultNamespace found no [[DefaultNamespace]] (§12.1.1 step 2).'
+  );
+}
+
+/**
+ * The frame a function entry starts with when that function contains
+ * default xml namespace. The new activation carries no namespace, which
+ * hides the outer uri until the frame is popped.
+ *
+ * @ecma357 §12.1 default xml namespace
+ * @proof dafny/Statements.dfy#EnterFunctionContainingDefault
+ * @proof-status proven
+ * @oracle-test oracle/test/phase2.test.js
+ */
+function enterFunctionContainingDefault() {
+  chain.unshift({ kind: 'default', ns: namespaceZero() });
+}
+
+/**
+ * Leaving a function removes its activation from the front of the chain.
+ *
+ * @ecma357 §12.1 default xml namespace
+ * @proof dafny/Scope.dfy#PopScopeFrame
+ * @proof-status proven
+ * @oracle-test oracle/test/phase2.test.js
+ */
+function popScopeFrame() {
+  if (chain.length === 0) {
+    throw new TypeError('E5X: PopScopeFrame requires a frame on the scope chain.');
+  }
+  chain.shift();
 }
 
 module.exports = {
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 };
 
 };

@@ -223,6 +223,80 @@ describe('§12.1 default xml namespace', () => {
     const out = code(src);
     assert.match(out, /XML\.setDefaultNamespace\('urn:order'\)/);
     assert.match(out, /import \{ xml, XML \} from '@e5x\/runtime'/);
+    assert.doesNotMatch(out, /enterFunctionContainingDefault/);
+  });
+
+  it('pushes and pops a frame around a function that contains the statement', () => {
+    const out = code([
+      'function outer() {',
+      '  default xml namespace = "urn:outer";',
+      '  function inner() {',
+      '    default xml namespace = "urn:inner";',
+      '  }',
+      '}',
+      'function plain() { const x = 1; }',
+      'function holder() {',
+      '  function inner() { default xml namespace = "urn:inner"; }',
+      '}',
+      'const arrow = () => { default xml namespace = "urn:arrow"; };',
+      ''
+    ].join('\n'));
+    assert.match(out, /function outer\(\) \{ enterFunctionContainingDefault\(\); try \{/);
+    assert.match(out, /function inner\(\) \{ enterFunctionContainingDefault\(\); try \{/);
+    assert.match(out, /finally \{ popScopeFrame\(\); \}/);
+    assert.match(out, /function plain\(\) \{ const x = 1; \}/);
+    assert.doesNotMatch(out, /function holder\(\) \{ enterFunctionContainingDefault/);
+    assert.match(out, /const arrow = \(\) => \{ enterFunctionContainingDefault\(\); try \{/);
+    assert.match(out, /import \{ XML, enterFunctionContainingDefault, popScopeFrame \} from '@e5x\/runtime'/);
+    assert.doesNotMatch(out, /\bwith\b/);
+  });
+
+  it('restores the outer uri after the nested function returns', () => {
+    const dir = mkdtempSync(path.join(repo, '.e5x-scope-'));
+    const file = path.join(dir, 'scope.e5x.js');
+    writeFileSync(file, [
+      "import '@e5x/runtime/node';",
+      "import { QName } from '@e5x/runtime';",
+      "default xml namespace = 'urn:outer';",
+      'function inner() {',
+      "  default xml namespace = 'urn:inner';",
+      '  const node = <item/>;',
+      '  return { uri: node.namespace().uri, q: new QName("item").uri };',
+      '}',
+      'function plain() {',
+      '  return <item/>.namespace().uri;',
+      '}',
+      'let threw = false;',
+      'function boom() {',
+      "  default xml namespace = 'urn:boom';",
+      "  throw new Error('x');",
+      '}',
+      'try { boom(); } catch (e) { threw = e instanceof Error; }',
+      'const after = <item/>;',
+      'const seen = inner();',
+      'console.log(JSON.stringify({',
+      '  seen, plain: plain(), after: after.namespace().uri, threw,',
+      '  q: new QName("item").uri',
+      '}));',
+      ''
+    ].join('\n'));
+    try {
+      const run = spawnSync(process.execPath, [
+        '--import',
+        './packages/syntax/src/register.js',
+        file
+      ], { encoding: 'utf8', cwd: repo });
+      assert.strictEqual(run.status, 0, run.stderr || run.stdout);
+      assert.deepStrictEqual(JSON.parse(run.stdout), {
+        seen: { uri: 'urn:inner', q: 'urn:inner' },
+        plain: 'urn:outer',
+        after: 'urn:outer',
+        threw: true,
+        q: 'urn:outer'
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

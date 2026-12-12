@@ -656,12 +656,14 @@ class XML {
   /**
    * Descendants of this XML value. An omitted name or "*" walks every descendant.
    * "@name" selects attributes whose namespace is empty. A QName selects elements
-   * by that name. A canonical integer throws. Any other string is left unqueried.
+   * by that name. A canonical integer throws. A plain string is ToXMLNameString,
+   * new QName(s), so the uri is the walked default namespace. 1.0, 0x10, and 1e2
+   * stay residue.
    *
    * @ecma357 §13.4.4.12 XML.prototype.descendants ([name])
    * @proof dafny/Accessors.dfy#DescendantsByIdent
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/phase2.test.js
    * @param {string|import('./QName').QName} [name]
    * @returns {import('./XMLList').XMLList}
    */
@@ -1339,7 +1341,8 @@ class XML {
 }
 
 const {
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 } = require('./settings');
 XML.settings = settings;
 XML.setSettings = setSettings;
@@ -1351,5 +1354,6 @@ module.exports = {
   XML, domNodeKind, parsePropertyKey,
   DOM_NODE_KIND, VALID_NODE_KINDS,
   escapeText, escapeAttr, serialiseNode,
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 };

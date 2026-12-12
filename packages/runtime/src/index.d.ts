@@ -150,6 +150,11 @@ export function defaultSettings(): XmlSettings;
 export function setDefaultNamespace(uri: string): Namespace;
 export function getDefaultNamespace(): Namespace;
 
+/** §12.1. A function that contains default xml namespace pushes a frame of no namespace. */
+export function enterFunctionContainingDefault(): void;
+/** Pop that frame so the outer uri is the walk's result again. */
+export function popScopeFrame(): void;
+
 export const DOM_NODE_KIND: ReadonlyMap<number, XmlNodeKind>;
 export const VALID_NODE_KINDS: ReadonlySet<XmlNodeKind>;
 export function domNodeKind(node: Node): XmlNodeKind;

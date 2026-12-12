@@ -29,7 +29,9 @@ export const {
   setSettings,
   defaultSettings,
   setDefaultNamespace,
-  getDefaultNamespace
+  getDefaultNamespace,
+  enterFunctionContainingDefault,
+  popScopeFrame
 } = api;
 
 export default api;

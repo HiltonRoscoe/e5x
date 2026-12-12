@@ -1,9 +1,10 @@
 'use strict';
 
 // String conversion for the XML and XMLList constructors.
-// §10.3.1 and §10.4.1 wrap the string in <parent xmlns='defaultNamespace'>,
-// parse it, and unwrap the children. The uri is not escaped. A quote in
-// the uri makes the wrapper ill-formed and the parse fails.
+// §10.3.1 and §10.4.1 wrap the string in <parent xmlns='walked uri'>,
+// parse it, and unwrap the children. The uri is the one GetDefaultNamespace
+// already returned. It is not escaped. A quote in the uri makes the wrapper
+// ill-formed and the parse fails.
 // ignoreComments, ignoreProcessingInstructions, and ignoreWhitespace come
 // from the settings cell. linkedom does not apply xmlns: a prefixed tag
 // keeps the prefix in localName, and namespaceURI is the XHTML namespace.
@@ -167,9 +168,9 @@ function parseParent(s) {
   if (parseFailed(doc, root)) {
     throw new TypeError('E5X: XML literal is not well-formed.');
   }
-  // The wrapper is ParentString: xmlns is the default-namespace cell.
+  // The wrapper is ParentString: xmlns is the uri the scope walk returned.
   // An empty uri is None. A host that drops the xmlns attribute still
-  // starts the walk from that cell; a real xmlns attribute replaces it.
+  // starts from that uri; a real xmlns attribute replaces it.
   const fallback = getDefaultNamespace().uri;
   stamp(root, fallback === '' ? null : fallback, new Map());
   prune(root);
