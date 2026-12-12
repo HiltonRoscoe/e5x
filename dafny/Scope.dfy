@@ -5,14 +5,20 @@
 //   §12.1 names the frame a function entry starts with. Statements.dfy
 //   builds that frame. §13.1.1.1 is the global object's initial value.
 //
-// A frame either carries [[DefaultNamespace]] or it does not.
-// GetDefaultNamespace walks from the innermost frame and returns that
-// Namespace, or TypeError when none carries the property. The note on
-// step 2 says the throw does not occur, because the global object has
-// the property. The initial chain is built in Statements.dfy: one frame
-// holding NamespaceZero(), the same Namespace as InitialXmlContext.
+// A frame carries [[DefaultNamespace]], holds one XML value and does
+// not carry that property, or does neither. GetDefaultNamespace walks
+// from the innermost frame and returns that Namespace, or TypeError
+// when none carries the property. The note on step 2 says the throw
+// does not occur, because the global object has the property. The
+// initial chain is built in Statements.dfy: one frame holding
+// NamespaceZero(), the same Namespace as InitialXmlContext.
 //
-// §11.1 identifier resolution and ReferenceException, prototypes, with,
+// The XML frame is §11.2.4 step 6.a. Accessors.dfy pushes it for that
+// step and pops it at step 6.d. It does not carry [[DefaultNamespace]],
+// so this walk skips it, and SetInnermostDefault leaves it in front of
+// the carrying frame. Identifier resolution under with stays out.
+//
+// §11.1 identifier resolution and ReferenceException, prototypes,
 // completion records, CallMethod, Boolean/Number/Object ToString,
 // non-integer prettyIndent, and the [[Prefix]] NOTE stay out.
 // HeapMut.XmlPut, ToXml, and the initialiser keep the uri this walk
@@ -23,9 +29,12 @@ module E4XScope {
   import opened E4XTypes
 
   // Index 0 is the innermost frame. §12.1.1 step 1.a starts there.
+  // WithXml is one XML value on the chain (§11.2.4 step 6.a). It does
+  // not carry [[DefaultNamespace]].
   datatype ScopeFrame =
     | CarriesDefault(defaultNamespace: Namespace)
     | NoDefaultNamespace
+    | WithXml(node: XMLNode)
 
   type ScopeChain = seq<ScopeFrame>
 
@@ -50,6 +59,8 @@ module E4XScope {
       GetDefaultNamespace(chain) == GotDefault(chain[0].defaultNamespace)
     ensures |chain| >= 1 && chain[0].NoDefaultNamespace? ==>
       GetDefaultNamespace(chain) == GetDefaultNamespace(chain[1..])
+    ensures |chain| >= 1 && chain[0].WithXml? ==>
+      GetDefaultNamespace(chain) == GetDefaultNamespace(chain[1..])
     decreases |chain|
   {
     if |chain| == 0 then GetDefaultTypeError
@@ -68,6 +79,9 @@ module E4XScope {
     ensures chain[0].CarriesDefault? ==>
       SetInnermostDefault(chain, ns) == [CarriesDefault(ns)] + chain[1..]
     ensures chain[0].NoDefaultNamespace? ==>
+      SetInnermostDefault(chain, ns)[0] == chain[0] &&
+      SetInnermostDefault(chain, ns)[1..] == SetInnermostDefault(chain[1..], ns)
+    ensures chain[0].WithXml? ==>
       SetInnermostDefault(chain, ns)[0] == chain[0] &&
       SetInnermostDefault(chain, ns)[1..] == SetInnermostDefault(chain[1..], ns)
     decreases |chain|
@@ -107,5 +121,28 @@ module E4XScope {
     ensures GetDefaultNamespace([NoDefaultNamespace, NoDefaultNamespace]) ==
       GetDefaultTypeError
   {
+  }
+
+  // §11.2.4 step 6.a adds an XML value. That frame does not carry
+  // [[DefaultNamespace]], so the walk returns the next carrying frame,
+  // and a chain of only that frame is the TypeError in §12.1.1 step 2.
+  // Writing the variable object leaves the XML value where it is.
+  lemma WithXmlFrameIsSkipped(node: XMLNode, ns: Namespace, replacement: Namespace)
+    ensures !WithXml(node).CarriesDefault?
+    ensures GetDefaultNamespace([WithXml(node)]) == GetDefaultTypeError
+    ensures GetDefaultNamespace([WithXml(node), NoDefaultNamespace]) ==
+      GetDefaultTypeError
+    ensures GetDefaultNamespace([WithXml(node), CarriesDefault(ns)]) ==
+      GotDefault(ns)
+    ensures var chain := [WithXml(node), CarriesDefault(ns)];
+      var written := SetInnermostDefault(chain, replacement);
+      written[0] == WithXml(node) &&
+      written[1] == CarriesDefault(replacement) &&
+      GetDefaultNamespace(written) == GotDefault(replacement)
+  {
+    var chain := [WithXml(node), CarriesDefault(ns)];
+    assert GetDefaultNamespace(chain) == GetDefaultNamespace([CarriesDefault(ns)]);
+    var written := SetInnermostDefault(chain, replacement);
+    assert written[1..] == [CarriesDefault(replacement)];
   }
 }

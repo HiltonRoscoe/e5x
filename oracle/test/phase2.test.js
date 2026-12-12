@@ -563,32 +563,43 @@ describe('§11.2.4 filter', () => {
     const b = element('b', null, []);
     const text = h.makeText(oracle, 't');
     const list = FB.create_FilterList(_dafny.Seq.of(a, b, a, text));
+    const chain = Stmt.InitialScopeChain();
+    const framed = _dafny.Seq.of(Frame.create_WithXml(a), chain[0]);
+    assert.strictEqual(h.dafnyStr(walkedNamespace(framed).uri), '');
+    assert.strictEqual(h.dafnyStringOption(walkedNamespace(framed).prefix), '');
+    assert.strictEqual(Scope.PopScopeFrame(framed)[0].is_CarriesDefault, true);
 
-    const named = Acc.FilterAccessor(list, FT.create_FilterLocalName(ds('a')));
+    const named = Acc.FilterAccessor(chain, list, FT.create_FilterLocalName(ds('a')));
     assert.strictEqual(named.is_FilterNodes, true);
     assert.strictEqual(named.items.length, 2);
     assert.strictEqual(localOf(named.items[0]), 'a');
     assert.strictEqual(localOf(named.items[1]), 'a');
 
-    const texts = Acc.FilterAccessor(list, FT.create_FilterKind(E4XTypes.NodeKind.create_Text()));
+    const texts = Acc.FilterAccessor(chain, list, FT.create_FilterKind(E4XTypes.NodeKind.create_Text()));
     assert.strictEqual(texts.items.length, 1);
     assert.strictEqual(valueOf(texts.items[0]), 't');
 
-    const noneKept = Acc.FilterAccessor(list, FT.create_FilterFalse());
+    const noneKept = Acc.FilterAccessor(framed, list, FT.create_FilterFalse());
     assert.strictEqual(noneKept.items.length, 0);
-    const all = Acc.FilterAccessor(list, FT.create_FilterTrue());
+    const all = Acc.FilterAccessor(chain, list, FT.create_FilterTrue());
     assert.strictEqual(all.items.length, 4);
 
-    const self = Acc.FilterAccessor(FB.create_FilterXml(a), FT.create_FilterLocalName(ds('a')));
+    const self = Acc.FilterAccessor(chain, FB.create_FilterXml(a), FT.create_FilterLocalName(ds('a')));
     assert.strictEqual(self.items.length, 1);
     assert.strictEqual(localOf(self.items[0]), 'a');
     const childName = element('p', null, [a]);
     const notChild = Acc.FilterAccessor(
+      chain,
       FB.create_FilterXml(childName),
       FT.create_FilterLocalName(ds('a'))
     );
     assert.strictEqual(notChild.items.length, 0);
-    assert.strictEqual(Acc.FilterAccessor(FB.create_FilterOther(), FT.create_FilterTrue()).is_FilterTypeError, true);
+    assert.strictEqual(
+      Acc.FilterAccessor(chain, FB.create_FilterOther(), FT.create_FilterTrue()).is_FilterTypeError,
+      true
+    );
+    const namedOnFrame = Acc.FilterAccessor(framed, list, FT.create_FilterLocalName(ds('a')));
+    assert.strictEqual(namedOnFrame.items.length, named.items.length);
   });
 });
 
