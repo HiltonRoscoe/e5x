@@ -113,6 +113,7 @@ export class XML {
   namespaceDeclarations(): Namespace[];
   removeNamespace(namespace: Namespace | string | QName): XML;
   setLocalName(name: string): XML;
+  setName(name: string | QName): XML;
   setNamespace(ns: Namespace): XML;
   appendChild(child: XmlHole): XML;
   prependChild(value: XmlHole): XML;
