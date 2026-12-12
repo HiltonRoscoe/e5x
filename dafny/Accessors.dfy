@@ -3,14 +3,18 @@
 // Normative text: references/ECMA-357_2nd_edition_december_2005.pdf
 //
 // The base is already XML or XMLList. A residue string does not become
-// a ChildQuery. The filter predicate is FilterTrue, FilterFalse,
-// FilterKind, or FilterLocalName. §11.2.4 steps 6.a and 6.d push and
+// a ChildQuery. The filter tests are FilterTrue, FilterFalse,
+// FilterKind, and FilterLocalName. §11.2.4 steps 6.a and 6.d push and
 // pop a frame that holds the item and does not carry
 // [[DefaultNamespace]]. Steps 6.b and 6.c stay residue.
+// FramedChildEquals is one further shape on that frame: [[Get]] of a
+// child key compared with a string by §11.5.1 step 4. It is not one of
+// the four tests. Relational operators and calls stay residue.
 
 module E4XAccessors {
 
   import opened E4XTypes
+  import opened E4XCore
   import opened E4XInternal
   import opened E4XConvert
   import opened E4XScope
@@ -122,12 +126,13 @@ module E4XAccessors {
   // §12.1.1 skips it. Step 6.d removes that frame. The match is one of
   // the four tests on the framed node: always, never, node kind, and an
   // element local name. Steps 6.b and 6.c (evaluate Expression,
-  // ToBoolean of a general value) are not this predicate. There is no
+  // ToBoolean of a general value) are not these tests. There is no
   // expression evaluator and no CallMethod. For XML, ToXMLList is the
   // one-item list from §10.4. Targets are not stored. Each match is
   // [[Append]] in list order. Any other base type throws.
   //
-  // order.(x > 1) is not one of the four tests.
+  // order.(x > 1) is not one of the four tests and is not
+  // FramedChildEquals.
   // -------------------------------------------------------------------------
   datatype FilterTest =
     | FilterTrue
@@ -265,5 +270,59 @@ module E4XAccessors {
       var listed := ToXMLListDispatch(ToXmlListItems(base.items));
       assert listed == ToXmlListValue(base.items);
       FilterNodes(FilterItems(chain, listed.items, test))
+  }
+
+  // -------------------------------------------------------------------------
+  // One filter shape past the four tests: base.(item == "Tea"), and the
+  // same shape on a list. The framed node is the base. The name is
+  // already a child key, the covered reading of §11.2.1, so this does
+  // not resolve an identifier and does not read [[DefaultNamespace]].
+  //
+  // [[Get]] returns the list of matching children (§9.1.1.1). §9.2.1.9
+  // step 3 compares the single item with the other operand; step 4 of
+  // that method returns false for every other length. The item is an
+  // XML value and the other operand is already a string, so the
+  // comparison is §11.5.1 step 4: Contains with ArgString. ToString of
+  // that string is the string. When the item does not have simple
+  // content, steps 5–13 do not apply and the comparison is false.
+  //
+  // There is no relational operator, no call, and no expression
+  // evaluator. base.(x > 1) is not this predicate.
+  // -------------------------------------------------------------------------
+  predicate FramedChildEquals(chain: ScopeChain, key: XMLPropertyKey, s: string)
+    requires |chain| >= 1 && chain[0].WithXml?
+    requires WellFormed(chain[0].node)
+    requires key.ChildQuery?
+    ensures var got := Get(chain[0].node, key);
+      FramedChildEquals(chain, key, s) <==>
+        (|got| == 1 && Contains(got[0], ArgString(s)))
+  {
+    var got := Get(chain[0].node, key);
+    |got| == 1 && Contains(got[0], ArgString(s))
+  }
+
+  // The bool is step 4 on the one child [[Get]] returned. Any other
+  // length is false. A chain that holds the same framed node agrees,
+  // because the key is already built and the outer frames are not read.
+  lemma FramedChildEqualsIsStep4(
+    chain: ScopeChain,
+    other: ScopeChain,
+    key: XMLPropertyKey,
+    s: string
+  )
+    requires |chain| >= 1 && chain[0].WithXml?
+    requires |other| >= 1 && other[0] == chain[0]
+    requires WellFormed(chain[0].node)
+    requires key.ChildQuery?
+    ensures var got := Get(chain[0].node, key);
+      (|got| != 1 ==> !FramedChildEquals(chain, key, s)) &&
+      (|got| == 1 ==>
+        FramedChildEquals(chain, key, s) == Contains(got[0], ArgString(s)))
+    ensures FramedChildEquals(chain, key, s) == FramedChildEquals(other, key, s)
+  {
+    var got := Get(chain[0].node, key);
+    if |got| == 1 {
+      assert WellFormed(got[0]);
+    }
   }
 }
