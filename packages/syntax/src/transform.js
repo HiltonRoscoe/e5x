@@ -24,8 +24,12 @@
  *   §11.2.4             base.(localName == "…")      → filter({ localName })
  *                       base.(nodeKind == "…")       → filter({ kind })
  *                       base.(true) / base.(false)   → FilterTrue / FilterFalse
- *                       Any other predicate is a syntax error. The message
- *                       points at filter's closed tests and at for...of.
+ *                       base.(item == "Tea")         → filter({ child, equals })
+ *                       The name is a child key. [[Get]] must return one
+ *                       child, and that child equals the string. The same
+ *                       object is the test on a list. Any other predicate
+ *                       is a syntax error. The message points at filter's
+ *                       closed tests and at for...of.
  *   §12.1               default xml namespace = "…"  → XML.setDefaultNamespace
  *   §12.3               for each (lhs in expr)
  *                       for each (lhs of expr)       → for (lhs of forEachValues(expr))
@@ -35,13 +39,13 @@
  *                       enumerated. Break, continue, labels, and completion
  *                       records stay the host loop.
  *
- * A filter outside the closed tests is a syntax error. The message points
+ * A filter outside those tests is a syntax error. The message points
  * at filter's closed tests and at for...of. setName and new QName("local")
  * stay as written. The Babel plugin is not used here.
  */
 
 const CLOSED =
-  "E5X: this syntax is outside filter's closed tests (localName, nodeKind, true, and false). Use for...of.";
+  "E5X: this syntax is outside filter's closed tests (localName, nodeKind, true, false, and a child key compared with a string). Use for...of.";
 
 const FOR_EACH =
   'E5X: for each expects (lhs in expr) or (lhs of expr).';
@@ -244,8 +248,10 @@ function lowerQual(left, local, needs, source, index) {
 }
 
 /**
- * §11.2.4. The objects are FilterLocalName, FilterKind, FilterTrue, and
- * FilterFalse. filter() rejects every other test.
+ * §11.2.4. The objects are FilterLocalName, FilterKind, FilterTrue,
+ * FilterFalse, and { child, equals } for one child key compared with a
+ * string. filter() rejects a function and every other test. The emit is
+ * the object, not a with statement.
  * @param {string} inner
  * @param {string} source
  * @param {number} index
@@ -258,7 +264,43 @@ function lowerFilter(inner, source, index) {
   if (m && !m[2].includes(m[1])) return `{ localName: ${JSON.stringify(m[2])} }`;
   m = t.match(/^nodeKind\s*==\s*(["'])([\s\S]*)\1$/);
   if (m && !m[2].includes(m[1])) return `{ kind: ${JSON.stringify(m[2])} }`;
+  const eq = childKeyEquals(t);
+  if (eq) return `{ child: ${JSON.stringify(eq.name)}, equals: ${JSON.stringify(eq.value)} }`;
   syntaxError(CLOSED, source, index);
+}
+
+/**
+ * `name == "string"`, where name is an identifier or "*".
+ * Those spellings are child keys. A canonical integer and an @ name are not.
+ * @param {string} text
+ * @returns {{ name: string, value: string } | null}
+ */
+function childKeyEquals(text) {
+  let i = 0;
+  let name;
+  if (text[0] === '*') {
+    name = '*';
+    i = 1;
+  } else if (isIdentStart(text[0])) {
+    let j = step(text, 0);
+    while (j < text.length && isIdentPart(text[j])) j = step(text, j);
+    name = text.slice(0, j);
+    i = j;
+  } else {
+    return null;
+  }
+  while (i < text.length && /\s/.test(text[i])) i++;
+  if (text[i] !== '=' || text[i + 1] !== '=' || text[i + 2] === '=') return null;
+  i += 2;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  const quote = text[i];
+  if (quote !== '"' && quote !== "'") return null;
+  const rest = text.slice(i + 1);
+  const end = rest.indexOf(quote);
+  if (end < 0 || rest.slice(end + 1).trim() !== '') return null;
+  const value = rest.slice(0, end);
+  if (value.includes(quote)) return null;
+  return { name, value };
 }
 
 function escapeTemplateStatic(text) {

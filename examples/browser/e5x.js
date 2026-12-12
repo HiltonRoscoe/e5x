@@ -1241,14 +1241,16 @@ class XML {
   }
 
   /**
-   * Keep this XML value when the closed test holds. The value is filtered as
-   * a one-item list. A general callback is rejected.
+   * Keep this XML value when the test holds. The value is filtered as
+   * a one-item list. The test is one of the four closed tests, or
+   * { child, equals }: [[Get]] of that child key has one child and that
+   * child equals the string. A general callback is rejected.
    *
    * @ecma357 §11.2.4 XML filtering predicate operator
    * @proof dafny/Accessors.dfy#FilterAccessor
    * @proof-status proven
    * @oracle-test packages/runtime/test/navigate.test.js
-   * @param {{ true?: true, false?: true, kind?: string, localName?: string }} test
+   * @param {{ true: true } | { false: true } | { kind: string } | { localName: string } | { child: string, equals: string }} test
    * @returns {import('./XMLList').XMLList}
    */
   filter(test) {
@@ -2240,13 +2242,14 @@ class XMLList {
   }
 
   /**
-   * The items for which the closed test holds, in order.
+   * The items for which the test holds, in order. The test is one of the
+   * four closed tests, or { child, equals } on each item.
    *
    * @ecma357 §11.2.4 XML filtering predicate operator
    * @proof dafny/Accessors.dfy#FilterAccessor
    * @proof-status proven
    * @oracle-test packages/runtime/test/navigate.test.js
-   * @param {{ true?: true, false?: true, kind?: string, localName?: string }} test
+   * @param {{ true: true } | { false: true } | { kind: string } | { localName: string } | { child: string, equals: string }} test
    * @returns {XMLList}
    */
   filter(test) {
@@ -4189,8 +4192,8 @@ const { QName } = require('./QName');
 const { elementUri, attributeUri } = require('./nameuri');
 
 const FILTER_MSG =
-  'E5X: filter accepts { true: true }, { false: true }, { kind }, or { localName }. ' +
-  'Other tests use for...of or toArray().';
+  'E5X: filter accepts { true: true }, { false: true }, { kind }, { localName }, ' +
+  'or { child, equals }. Other tests use for...of or toArray().';
 
 const NODE_KINDS = new Set([
   'element', 'attribute', 'text', 'comment', 'processing-instruction'
@@ -4657,11 +4660,24 @@ function enumerableList(list, propertyName) {
   return canonicalInRange(propertyName, list.length());
 }
 
+function isChildQueryName(name) {
+  if (typeof name !== 'string' || name === '') return false;
+  if (isCanonicalDigits(name)) return false;
+  if (name[0] === '@') return false;
+  return true;
+}
+
 function parseFilter(test) {
   if (test === null || typeof test !== 'object' || Array.isArray(test)) {
     throw new TypeError(FILTER_MSG);
   }
   const keys = Object.keys(test);
+  if (keys.length === 2 && keys.includes('child') && keys.includes('equals')) {
+    if (!isChildQueryName(test.child) || typeof test.equals !== 'string') {
+      throw new TypeError(FILTER_MSG);
+    }
+    return { type: 'childEquals', child: test.child, equals: test.equals };
+  }
   if (keys.length !== 1) throw new TypeError(FILTER_MSG);
   const key = keys[0];
   if (key === 'true' && test.true === true) return { type: 'true' };
@@ -4684,6 +4700,10 @@ function holds(test, xml) {
   if (test.type === 'true') return true;
   if (test.type === 'false') return false;
   if (test.type === 'kind') return xml.nodeKind() === test.kind;
+  if (test.type === 'childEquals') {
+    const got = xml._get(test.child);
+    return got.length() === 1 && containsValue(got.item(0), test.equals);
+  }
   return xml.nodeKind() === 'element' && xml.localName() === test.localName;
 }
 

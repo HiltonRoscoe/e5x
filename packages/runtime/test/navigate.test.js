@@ -151,6 +151,27 @@ describe('navigation', () => {
     assert.strictEqual(order.children().filter({ true: true }).length(), 1);
     assert.strictEqual(order.children().filter({ false: true }).length(), 0);
     assert.throws(() => order.filter((node) => node), TypeError, 'for...of');
+    assert.strictEqual(order.filter({ child: 'item', equals: 'Tea' }).length(), 1);
+    assert.strictEqual(order.filter({ child: 'item', equals: 'Tea' }).item(0).localName(), 'order');
+    assert.strictEqual(order.filter({ child: 'item', equals: 'Coffee' }).length(), 0);
+
+    const two = new XML('<order><item>Tea</item><item>Tea</item></order>');
+    assert.strictEqual(two.filter({ child: 'item', equals: 'Tea' }).length(), 0);
+    const nested = new XML('<order><item><b>Tea</b></item></order>');
+    assert.strictEqual(nested.filter({ child: 'item', equals: 'Tea' }).length(), 0);
+    const item = order.children().item(0);
+    assert.strictEqual(item.filter({ child: '*', equals: 'Tea' }).length(), 1);
+
+    const tea = new XML('<order><item>Tea</item></order>');
+    const coffee = new XML('<order><item>Coffee</item></order>');
+    const orders = new XMLList([tea, coffee]);
+    const matched = orders.filter({ child: 'item', equals: 'Tea' });
+    assert.strictEqual(matched.length(), 1);
+    assert.strictEqual(matched.item(0).children().toString(), 'Tea');
+
+    assert.throws(() => order.filter({ child: '0', equals: 'Tea' }), TypeError);
+    assert.throws(() => order.filter({ child: '@id', equals: '1' }), TypeError);
+    assert.throws(() => order.filter({ child: 'item', equals: 'Tea', extra: true }), TypeError);
 
     const node = oracleNode(SOURCE);
     const oracleFilter = Acc.FilterAccessor(
