@@ -17,7 +17,11 @@
  * @proof dafny/Initialiser.dfy#XmlInitialiser
  * @proof dafny/Initialiser.dfy#XmlListInitialiser
  * @proof dafny/Statements.dfy#InitialXmlContext
+ * @proof dafny/Statements.dfy#InitialScopeChain
  * @proof dafny/Statements.dfy#DefaultXmlNamespace
+ * @proof dafny/Statements.dfy#EnterFunctionContainingDefault
+ * @proof dafny/Scope.dfy#GetDefaultNamespace
+ * @proof dafny/Scope.dfy#PopScopeFrame
  * @proof dafny/Identifiers.dfy#AttributeFromSelector
  * @proof dafny/Identifiers.dfy#AttributeFromQualified
  * @proof dafny/Identifiers.dfy#AttributeFromExpression
@@ -37,13 +41,15 @@ const h = require('./helpers');
 
 const {
   _dafny, E4XTypes, E4XSettings, E4XConvert,
-  E4XLexical, E4XInitialiser, E4XIdentifiers, E4XAccessors, E4XStatements
+  E4XLexical, E4XInitialiser, E4XIdentifiers, E4XAccessors, E4XStatements, E4XScope
 } = oracle;
 const Lex = E4XLexical.__default;
 const Init = E4XInitialiser.__default;
 const Ident = E4XIdentifiers.__default;
 const Acc = E4XAccessors.__default;
 const Stmt = E4XStatements.__default;
+const Scope = E4XScope.__default;
+const Frame = E4XScope.ScopeFrame;
 const CK = E4XLexical.ContextKeyword;
 const HV = E4XInitialiser.HoleValue;
 const QN = E4XIdentifiers.QualNs;
@@ -116,6 +122,12 @@ function asmText(s, hs = noHoles()) {
   const r = Init.AssembleXml(ds(s), hs);
   assert.strictEqual(r.is_AsmOk, true, 'assemble ' + s);
   return h.dafnyStr(r.text);
+}
+
+function walkedNamespace(chain) {
+  const r = Scope.GetDefaultNamespace(chain);
+  assert.strictEqual(r.is_GotDefault, true);
+  return r.ns;
 }
 
 function expectInit(s, hs, ns, opts) {
@@ -374,7 +386,7 @@ describe('§11.1.4 and §11.1.5 initialisers', () => {
   });
 
   it('passes the context namespace string into the constructor', () => {
-    const ns = Stmt.DefaultXmlNamespace(ns0(), ds('http://example/ns'));
+    const ns = walkedNamespace(Stmt.DefaultXmlNamespace(Stmt.InitialScopeChain(), ds('http://example/ns')));
     const node = expectInit('<a><b/></a>', noHoles(), ns, defaults());
     assert.strictEqual(uriOf(node), 'http://example/ns');
     assert.strictEqual(uriOf(node.children[0]), 'http://example/ns');
@@ -582,15 +594,51 @@ describe('§11.2.4 filter', () => {
 
 describe('§12.1 default xml namespace', () => {
   it('starts from no namespace and stores an empty prefix as None when the uri is not empty', () => {
-    const initial = Stmt.InitialXmlContext();
+    const initialNs = Stmt.InitialXmlContext();
+    assert.strictEqual(h.dafnyStr(initialNs.uri), '');
+    assert.strictEqual(h.dafnyStringOption(initialNs.prefix), '');
+    const chain = Stmt.InitialScopeChain();
+    const initial = walkedNamespace(chain);
     assert.strictEqual(h.dafnyStr(initial.uri), '');
     assert.strictEqual(h.dafnyStringOption(initial.prefix), '');
-    const cleared = Stmt.DefaultXmlNamespace(initial, ds(''));
-    assert.strictEqual(h.dafnyStr(cleared.uri), '');
-    assert.strictEqual(h.dafnyStringOption(cleared.prefix), '');
+    const cleared = Stmt.DefaultXmlNamespace(chain, ds(''));
+    const clearedNs = walkedNamespace(cleared);
+    assert.strictEqual(h.dafnyStr(clearedNs.uri), '');
+    assert.strictEqual(h.dafnyStringOption(clearedNs.prefix), '');
     const set = Stmt.DefaultXmlNamespace(cleared, ds('http://example/ns'));
-    assert.strictEqual(h.dafnyStr(set.uri), 'http://example/ns');
-    assert.strictEqual(h.dafnyStringOption(set.prefix), null);
+    const setNs = walkedNamespace(set);
+    assert.strictEqual(h.dafnyStr(setNs.uri), 'http://example/ns');
+    assert.strictEqual(h.dafnyStringOption(setNs.prefix), null);
+  });
+
+  it('pops an inner assignment and restores the outer uri', () => {
+    const outer = Stmt.DefaultXmlNamespace(Stmt.InitialScopeChain(), ds('http://example/ns'));
+    const entered = Stmt.EnterFunctionContainingDefault(outer);
+    assert.strictEqual(h.dafnyStr(walkedNamespace(entered).uri), '');
+    assert.strictEqual(h.dafnyStringOption(walkedNamespace(entered).prefix), '');
+    const inner = Stmt.DefaultXmlNamespace(entered, ds('http://inner'));
+    assert.strictEqual(h.dafnyStr(walkedNamespace(inner).uri), 'http://inner');
+    assert.strictEqual(h.dafnyStringOption(walkedNamespace(inner).prefix), null);
+    const restored = Scope.PopScopeFrame(inner);
+    assert.strictEqual(h.dafnyStr(walkedNamespace(restored).uri), 'http://example/ns');
+    assert.strictEqual(h.dafnyStringOption(walkedNamespace(restored).prefix), null);
+  });
+
+  it('skips a frame that does not carry [[DefaultNamespace]] and throws when none does', () => {
+    const ns = Stmt.InitialXmlContext();
+    const skipped = _dafny.Seq.of(
+      Frame.create_NoDefaultNamespace(),
+      Frame.create_CarriesDefault(ns)
+    );
+    assert.strictEqual(h.dafnyStr(walkedNamespace(skipped).uri), '');
+    const written = Stmt.DefaultXmlNamespace(skipped, ds('http://example/ns'));
+    assert.strictEqual(written[0].is_NoDefaultNamespace, true);
+    assert.strictEqual(h.dafnyStr(walkedNamespace(written).uri), 'http://example/ns');
+    assert.strictEqual(Scope.GetDefaultNamespace(_dafny.Seq.of()).is_GetDefaultTypeError, true);
+    assert.strictEqual(
+      Scope.GetDefaultNamespace(_dafny.Seq.of(Frame.create_NoDefaultNamespace())).is_GetDefaultTypeError,
+      true
+    );
   });
 });
 
