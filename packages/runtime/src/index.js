@@ -11,11 +11,12 @@
  * Editors: HeapMut.dfy ([[Put]], [[Delete]], appendChild, replace) and Internal.dfy (addXml).
  * Constructors: Construct.dfy (createElement, createList).
  * Literals: Initialiser.dfy (xml, xmlList) and ToXml.dfy (string constructors).
- * Statements: Statements.dfy ForEach (forEachValues).
+ * Statements: Statements.dfy ForEach (forEachValues), and the §12.1.1 scope chain.
  */
 const { XML, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS,
         escapeText, escapeAttr, serialiseNode,
-        settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+        settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+        enterFunctionContainingDefault, popScopeFrame
       } = require('./XML');
 const { QName } = require('./QName');
 const { XMLList } = require('./XMLList');
@@ -34,5 +35,6 @@ module.exports = {
   DOM_NODE_KIND, VALID_NODE_KINDS,
   createElement, createList, setOwnerDocument,
   xml, xmlList, setDOMParser, isXMLName, addXml, forEachValues,
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 };

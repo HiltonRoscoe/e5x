@@ -16,18 +16,18 @@ function fail(label) {
   process.exit(1);
 }
 
-// DescendantsByIdent of a plain name is residue, so ..item throws.
-// The proved descendant is a QName, the same call Phases 1–3 use.
+// A null-uri QName matches any namespace.
 const byName = order.descendants(new QName(null, 'item'));
 if (byName.toString() !== 'Tea') fail('descendants');
 
-let residue = false;
-try {
-  order..item;
-} catch (err) {
-  residue = err instanceof TypeError;
-}
-if (!residue) fail('descendant residue');
+// A plain name is ToXMLNameString. The initial uri is "", Some(""), and
+// this item's uri is null, so the walk does not include it.
+if (order..item.length() !== 0) fail('descendant uri');
+
+default xml namespace = 'urn:order';
+const inNamespace = <order><item>{name}</item></order>;
+if (inNamespace..item.toString() !== 'Tea') fail('descendant');
+default xml namespace = '';
 
 const starred = order..*;
 const byFilter = starred.(localName == 'item');

@@ -604,4 +604,37 @@ describe('QName and Namespace refinement', () => {
       dafnyNamespaceFields(N.NamespaceFromNullUriQName(qname(null, '*')))
     );
   });
+
+  it('Refinement: an omitted namespace walks GetDefaultNamespace', () => {
+    const {
+      setDefaultNamespace, enterFunctionContainingDefault, popScopeFrame
+    } = require('../../packages/runtime/src/settings');
+    const Stmt = oracle.E4XStatements.__default;
+    const absent = E4XNames.QNameNsArg.create_QnAbsent();
+
+    setDefaultNamespace('');
+    const zero = Stmt.InitialScopeChain();
+    const dafnyEmpty = N.QNameConstruct(ds(''), absent, zero);
+    const runtimeEmpty = new QName();
+    assert.deepStrictEqual(runtimeQNameFields(runtimeEmpty), dafnyQNameFields(dafnyEmpty));
+    assert.strictEqual(runtimeEmpty.uri, '');
+
+    setDefaultNamespace('urn:order');
+    const chain = Stmt.DefaultXmlNamespace(Stmt.InitialScopeChain(), ds('urn:order'));
+    const dafnyLocal = N.QNameConstruct(ds('local'), absent, chain);
+    assert.deepStrictEqual(runtimeQNameFields(new QName('local')), dafnyQNameFields(dafnyLocal));
+
+    enterFunctionContainingDefault();
+    try {
+      const entered = Stmt.EnterFunctionContainingDefault(chain);
+      const hidden = N.QNameConstruct(ds('local'), absent, entered);
+      assert.strictEqual(new QName('local').uri, qUri(hidden));
+      assert.strictEqual(new QName('local').uri, '');
+      assert.strictEqual(new QName('*').uri, null);
+    } finally {
+      popScopeFrame();
+      setDefaultNamespace('');
+    }
+    assert.strictEqual(new QName('local').uri, '');
+  });
 });

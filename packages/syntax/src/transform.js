@@ -8,9 +8,10 @@
  *   §11.1.4 / §11.1.5   <order>…</order> and <>…</>  → xml / xmlList templates
  *   §11.1.1             base.@name / base.@*         → attribute / attributes
  *   §11.2.3             base..name / base..*         → descendants("name") / descendants("*")
- *                       A plain name is ToXMLNameString residue (Accessors.dfy
- *                       DescendantsByIdent). The call is emitted anyway. The
- *                       runtime throws. "*" is the proved wildcard.
+ *                       A plain name is a proved ToXMLNameString argument.
+ *                       The runtime resolves it through the walked uri.
+ *                       "*" is the proved wildcard. 1.0, 0x10, and 1e2 stay
+ *                       residue and throw.
  *   §11.1.2             ns::local                    → new QName
  *                       A string literal is new QName(new Namespace(s), local)
  *                       (QualString, NamespaceFromUriString). A string
@@ -31,6 +32,8 @@
  *                       is a syntax error. The message points at filter's
  *                       closed tests and at for...of.
  *   §12.1               default xml namespace = "…"  → XML.setDefaultNamespace
+ *                       A nested function that contains the statement pushes
+ *                       a frame and pops it, so the outer uri returns.
  *   §12.3               for each (lhs in expr)
  *                       for each (lhs of expr)       → for (lhs of forEachValues(expr))
  *                       The sequence is Statements.dfy ForEach. An XML value
@@ -40,8 +43,10 @@
  *                       records stay the host loop.
  *
  * A filter outside those tests is a syntax error. The message points
- * at filter's closed tests and at for...of. setName and new QName("local")
- * stay as written. The Babel plugin is not used here.
+ * at filter's closed tests and at for...of. setName stays as written.
+ * new QName("local") stays as written; the constructor walks the chain.
+ * The Babel plugin is not used here. Plain .js activations the loader
+ * never sees do not get a frame.
  */
 
 const CLOSED =
@@ -62,7 +67,17 @@ const PAREN_KEYWORDS = new Set([
   'if', 'while', 'for', 'switch', 'catch', 'with', 'function', 'class'
 ]);
 
-const IMPORT_ORDER = ['xml', 'xmlList', 'XML', 'QName', 'Namespace', 'forEachValues'];
+const IMPORT_ORDER = [
+  'xml', 'xmlList', 'XML', 'QName', 'Namespace', 'forEachValues',
+  'enterFunctionContainingDefault', 'popScopeFrame'
+];
+
+const NOT_METHODS = new Set([
+  'if', 'while', 'for', 'switch', 'catch', 'with', 'function', 'each',
+  'do', 'else', 'return', 'throw', 'case', 'break', 'continue', 'new',
+  'typeof', 'void', 'delete', 'await', 'yield', 'class', 'try', 'finally',
+  'import', 'export', 'default', 'var', 'let', 'const', 'async'
+]);
 
 /**
  * @param {string} source
@@ -71,8 +86,335 @@ const IMPORT_ORDER = ['xml', 'xmlList', 'XML', 'QName', 'Namespace', 'forEachVal
  */
 export function transform(source, filename = 'e5x') {
   const ctx = { needs: new Set(), filename, source };
-  const { code } = scan(source, ctx, false);
+  const used = { value: false };
+  const prepared = rewriteRegion(source, 0, source.length, used);
+  if (used.value) {
+    ctx.needs.add('enterFunctionContainingDefault');
+    ctx.needs.add('popScopeFrame');
+  }
+  const { code } = scan(prepared.code, ctx, false);
   return injectImports(code, ctx.needs);
+}
+
+function skipWs(s, i, limit) {
+  let j = i;
+  while (j < limit && /[ \t\r\n\f]/.test(s[j])) j++;
+  return j;
+}
+
+function wordAtLimit(s, i, word, limit) {
+  if (i < 0 || i + word.length > limit) return false;
+  if (!s.startsWith(word, i)) return false;
+  if (i > 0 && isIdentPart(s[i - 1])) return false;
+  const after = i + word.length;
+  return after >= limit || !isIdentPart(s[after]);
+}
+
+function atBoundary(s, i) {
+  return i === 0 || !isIdentPart(s[i - 1]);
+}
+
+function readIdentRange(s, i, limit) {
+  if (i >= limit || !isIdentStart(s[i])) return null;
+  let j = step(s, i);
+  while (j < limit && isIdentPart(s[j])) j = step(s, j);
+  return { text: s.slice(i, j), end: j };
+}
+
+function scanQuotedLimited(s, i, limit) {
+  const q = s[i];
+  let j = i + 1;
+  while (j < limit) {
+    if (s[j] === '\\') {
+      j += 2;
+      continue;
+    }
+    if (s[j] === q) return j + 1;
+    j++;
+  }
+  return limit;
+}
+
+function matchBracket(s, i, limit, open, close) {
+  if (i >= limit || s[i] !== open) return -1;
+  let depth = 0;
+  let j = i;
+  while (j < limit) {
+    const noise = noiseEnd(s, j, limit);
+    if (noise > j) {
+      j = noise;
+      continue;
+    }
+    if (s[j] === open) depth++;
+    else if (s[j] === close) {
+      depth--;
+      if (depth === 0) return j;
+    }
+    j++;
+  }
+  return -1;
+}
+
+function skipWholeTemplate(s, i, limit) {
+  let j = i + 1;
+  while (j < limit) {
+    if (s[j] === '\\') {
+      j += 2;
+      continue;
+    }
+    if (s[j] === '`') return j + 1;
+    if (s[j] === '$' && s[j + 1] === '{') {
+      const close = matchBracket(s, j + 1, limit, '{', '}');
+      if (close < 0) return limit;
+      j = close + 1;
+      continue;
+    }
+    j++;
+  }
+  return limit;
+}
+
+function noiseEnd(s, i, limit) {
+  if (i + 1 < limit && s[i] === '/' && s[i + 1] === '/') {
+    let j = i + 2;
+    while (j < limit && s[j] !== '\n') j++;
+    return j;
+  }
+  if (i + 1 < limit && s[i] === '/' && s[i + 1] === '*') {
+    const close = s.indexOf('*/', i + 2);
+    if (close < 0 || close >= limit) return limit;
+    return close + 2;
+  }
+  if (s[i] === '\'' || s[i] === '"') return scanQuotedLimited(s, i, limit);
+  if (s[i] === '`') return skipWholeTemplate(s, i, limit);
+  return i;
+}
+
+function readNoise(s, i, limit) {
+  if (i >= limit) return null;
+  if ((s[i] === '/' && (s[i + 1] === '/' || s[i + 1] === '*')) ||
+      s[i] === '\'' || s[i] === '"') {
+    const end = noiseEnd(s, i, limit);
+    if (end > i) return { text: s.slice(i, end), end };
+  }
+  return null;
+}
+
+function isDefaultNamespaceAt(s, i, limit) {
+  if (!wordAtLimit(s, i, 'default', limit)) return false;
+  let j = skipWs(s, i + 'default'.length, limit);
+  if (!wordAtLimit(s, j, 'xml', limit)) return false;
+  j = skipWs(s, j + 3, limit);
+  if (!wordAtLimit(s, j, 'namespace', limit)) return false;
+  j = skipWs(s, j + 'namespace'.length, limit);
+  return s[j] === '=';
+}
+
+function sameLineBrace(s, closeParen, limit) {
+  let j = closeParen + 1;
+  while (j < limit && (s[j] === ' ' || s[j] === '\t' || s[j] === '\f' || s[j] === '\r')) j++;
+  if (j < limit && s[j] === '{') return j;
+  return -1;
+}
+
+function blockBody(s, brace, limit) {
+  const end = matchBracket(s, brace, limit, '{', '}');
+  if (end < 0 || end >= limit) return null;
+  return { bodyOpen: brace, bodyClose: end, expr: false };
+}
+
+function scanExprEnd(s, i, limit) {
+  let j = i;
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  while (j < limit) {
+    const noise = noiseEnd(s, j, limit);
+    if (noise > j) {
+      j = noise;
+      continue;
+    }
+    const c = s[j];
+    if (c === '(') paren++;
+    else if (c === ')') {
+      if (paren === 0) return j;
+      paren--;
+    } else if (c === '[') bracket++;
+    else if (c === ']') {
+      if (bracket === 0) return j;
+      bracket--;
+    } else if (c === '{') brace++;
+    else if (c === '}') {
+      if (brace === 0) return j;
+      brace--;
+    } else if (paren === 0 && bracket === 0 && brace === 0 &&
+        (c === ',' || c === ';' || c === '\n')) {
+      return j;
+    }
+    j++;
+  }
+  return j;
+}
+
+function matchArrowBody(s, i, limit) {
+  const j = skipWs(s, i, limit);
+  if (j >= limit) return null;
+  if (s[j] === '{') return blockBody(s, j, limit);
+  const exprEnd = scanExprEnd(s, j, limit);
+  if (exprEnd < 0 || exprEnd === j) return null;
+  return { expr: true, exprStart: j, exprEnd };
+}
+
+function matchFunctionKeyword(s, i, limit) {
+  let j = skipWs(s, i + 'function'.length, limit);
+  if (s[j] === '*') j = skipWs(s, j + 1, limit);
+  if (isIdentStart(s[j])) {
+    const name = readIdentRange(s, j, limit);
+    if (!name) return null;
+    j = skipWs(s, name.end, limit);
+  }
+  if (s[j] !== '(') return null;
+  const close = matchBracket(s, j, limit, '(', ')');
+  if (close < 0) return null;
+  j = skipWs(s, close + 1, limit);
+  if (s[j] !== '{') return null;
+  return blockBody(s, j, limit);
+}
+
+function matchParenArrow(s, i, limit) {
+  const close = matchBracket(s, i, limit, '(', ')');
+  if (close < 0) return null;
+  const after = skipWs(s, close + 1, limit);
+  if (!s.startsWith('=>', after)) return null;
+  return matchArrowBody(s, after + 2, limit);
+}
+
+function matchIdentFunc(s, i, limit) {
+  const name = readIdentRange(s, i, limit);
+  if (!name) return null;
+  const after = skipWs(s, name.end, limit);
+  if (s.startsWith('=>', after)) return matchArrowBody(s, after + 2, limit);
+  if (NOT_METHODS.has(name.text) || s[after] !== '(') return null;
+  const close = matchBracket(s, after, limit, '(', ')');
+  if (close < 0) return null;
+  const brace = sameLineBrace(s, close, limit);
+  if (brace < 0) return null;
+  return blockBody(s, brace, limit);
+}
+
+function matchFunctionAt(s, i, limit) {
+  if (i >= limit || !atBoundary(s, i)) return null;
+  let j = i;
+  if (wordAtLimit(s, j, 'async', limit)) {
+    const next = skipWs(s, j + 'async'.length, limit);
+    if (wordAtLimit(s, next, 'function', limit) || s[next] === '(' || isIdentStart(s[next])) {
+      j = next;
+    }
+  }
+  if (wordAtLimit(s, j, 'function', limit)) return matchFunctionKeyword(s, j, limit);
+  if (s[j] === '(') return matchParenArrow(s, j, limit);
+  if (isIdentStart(s[j])) return matchIdentFunc(s, j, limit);
+  return null;
+}
+
+function wrappedBlock(inner) {
+  return '{ enterFunctionContainingDefault(); try {' + inner +
+    '} finally { popScopeFrame(); } }';
+}
+
+function wrappedExpr(inner) {
+  return '{ enterFunctionContainingDefault(); try { return (' + inner +
+    '); } finally { popScopeFrame(); } }';
+}
+
+/**
+ * A function whose body contains default xml namespace pushes
+ * EnterFunctionContainingDefault and pops it on the way out. A nested
+ * function is its own activation. A function that does not contain the
+ * statement is left alone, so it still sees the outer uri.
+ */
+function rewriteRegion(s, start, end, used) {
+  let out = '';
+  let i = start;
+  let direct = false;
+  while (i < end) {
+    const noise = readNoise(s, i, end);
+    if (noise) {
+      out += noise.text;
+      i = noise.end;
+      continue;
+    }
+    if (s[i] === '`') {
+      const copied = copyTemplateRegion(s, i, end, used);
+      out += copied.text;
+      if (copied.direct) direct = true;
+      i = copied.end;
+      continue;
+    }
+    if ((isIdentStart(s[i]) || s[i] === '(') && atBoundary(s, i)) {
+      const fn = matchFunctionAt(s, i, end);
+      if (fn) {
+        if (fn.expr) {
+          const inner = rewriteRegion(s, fn.exprStart, fn.exprEnd, used);
+          out += s.slice(i, fn.exprStart);
+          if (inner.direct) {
+            used.value = true;
+            out += wrappedExpr(inner.code);
+          } else {
+            out += inner.code;
+          }
+          i = fn.exprEnd;
+        } else {
+          const inner = rewriteRegion(s, fn.bodyOpen + 1, fn.bodyClose, used);
+          out += s.slice(i, fn.bodyOpen);
+          if (inner.direct) {
+            used.value = true;
+            out += wrappedBlock(inner.code);
+          } else {
+            out += '{' + inner.code + '}';
+          }
+          i = fn.bodyClose + 1;
+        }
+        continue;
+      }
+    }
+    if (isDefaultNamespaceAt(s, i, end)) direct = true;
+    out += s[i];
+    i++;
+  }
+  return { code: out, direct };
+}
+
+function copyTemplateRegion(s, i, end, used) {
+  let out = '`';
+  let j = i + 1;
+  let direct = false;
+  while (j < end) {
+    if (s[j] === '\\') {
+      out += s.slice(j, Math.min(j + 2, end));
+      j += 2;
+      continue;
+    }
+    if (s[j] === '`') {
+      out += '`';
+      return { text: out, end: j + 1, direct };
+    }
+    if (s[j] === '$' && s[j + 1] === '{') {
+      const close = matchBracket(s, j + 1, end, '{', '}');
+      if (close < 0) {
+        out += s.slice(j, end);
+        return { text: out, end, direct };
+      }
+      const inner = rewriteRegion(s, j + 2, close, used);
+      if (inner.direct) direct = true;
+      out += '${' + inner.code + '}';
+      j = close + 1;
+      continue;
+    }
+    out += s[j];
+    j++;
+  }
+  return { text: out, end, direct };
 }
 
 function syntaxError(message, source, index) {
@@ -998,7 +1340,8 @@ function matchParen(s, i) {
 
 /**
  * §12.1 default xml namespace = Expression → XML.setDefaultNamespace.
- * The scope chain is not walked. The runtime stores one cell.
+ * The call writes the innermost carrying frame. A function that contains
+ * the statement already pushed that frame.
  */
 function tryDefaultNamespace(s, at, ctx) {
   if (!s.startsWith('default', at)) return null;

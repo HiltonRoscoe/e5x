@@ -131,14 +131,32 @@ describe('navigation', () => {
     assert.strictEqual(order.child('1').length(), I.ChildIndex(node, ds('3')).length);
   });
 
-  it('leaves a residue descendant name unqueried and rejects a canonical integer', () => {
+  it('resolves a plain name through the walked uri and rejects residue spellings', () => {
+    XML.setDefaultNamespace('');
     const order = new XML(SOURCE);
-    assert.throws(() => order.descendants('item'), TypeError, 'residue string');
+    assert.strictEqual(order.descendants('item').length(), 0);
+    assert.strictEqual(order.descendants('00').length(), 0);
+    assert.strictEqual(order.descendants('').length(), 0);
     assert.throws(() => order.descendants('0'), TypeError, 'canonical integer');
-    assert.throws(() => order.descendants('00'), TypeError, 'residue string');
+    assert.throws(() => order.descendants('1.0'), TypeError, 'numeric spelling');
+    assert.throws(() => order.descendants('0x10'), TypeError, 'numeric spelling');
+    assert.throws(() => order.descendants('1e2'), TypeError, 'numeric spelling');
+    assert.throws(() => order.descendants(true), TypeError);
     assert.throws(() => order.child('item'), TypeError, 'canonical digit');
     assert.throws(() => order.child('01'), TypeError, 'canonical digit');
     assert.throws(() => order.attribute(1), TypeError, 'string attribute name');
+
+    XML.setDefaultNamespace('urn:order');
+    try {
+      const named = new XML(SOURCE);
+      assert.strictEqual(named.descendants('item').toString(), 'Tea');
+      assert.strictEqual(named.descendants('item').item(0).name().uri, 'urn:order');
+      assert.strictEqual(named.descendants('element').length(), 0);
+      const list = new XMLList([named]);
+      assert.strictEqual(list.descendants('item').toString(), 'Tea');
+    } finally {
+      XML.setDefaultNamespace('');
+    }
   });
 
   it('finds the item by descendants and by filter', () => {
