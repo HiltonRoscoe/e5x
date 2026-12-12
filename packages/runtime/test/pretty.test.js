@@ -129,7 +129,9 @@ describe('settings and spec serialisation', () => {
   it('accepts the proved QName and Namespace shapes and isXMLName', () => {
     assert.throws(() => new QName(), TypeError);
     assert.throws(() => new QName('item'), TypeError);
-    assert.throws(() => new QName('urn:order', 'item'), TypeError);
+    assert.strictEqual(new QName('urn:order', 'item').uri, 'urn:order');
+    assert.strictEqual(new QName('urn:order', 'item').localName, 'item');
+    assert.strictEqual(new QName('', 'item').uri, '');
     const star = new QName('*');
     assert.strictEqual(star.uri, null);
     assert.strictEqual(star.localName, '*');
@@ -142,7 +144,12 @@ describe('settings and spec serialisation', () => {
     assert.strictEqual(new QName(ns, 'item').uri, 'urn:order');
 
     assert.throws(() => new Namespace('p', ''), TypeError);
-    assert.throws(() => new Namespace(new QName(null, 'item')), TypeError);
+    const nullUri = new Namespace(new QName(null, 'item'));
+    assert.strictEqual(nullUri.uri, 'null');
+    assert.strictEqual(nullUri.prefix, null);
+    const starNs = new Namespace(new QName('*'));
+    assert.strictEqual(starNs.uri, 'null');
+    assert.strictEqual(starNs.prefix, null);
     assert.strictEqual(new Namespace().prefix, '');
     assert.strictEqual(new Namespace('p', 'urn:x').prefix, 'p');
 

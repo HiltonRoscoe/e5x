@@ -9,9 +9,11 @@ const BUILD = Symbol('qname-build');
  * @proof dafny/Names.dfy#QNameConstruct
  * @proof-status proven
  *   The proved shapes are `new QName("*")`, `new QName(qname)`,
- *   `new QName(null, name)`, and `new QName(namespace, name)`.
+ *   `new QName(null, name)`, `new QName(namespace, name)`, and
+ *   `new QName(string, name)`. A string namespace is §13.3.2 step 7.a:
+ *   NamespaceFromUriString, then that uri. Some("") stays distinct from null.
  *   `new QName()` and `new QName(name)` for a name other than `"*"` call
- *   GetDefaultNamespace and throw. A string namespace is not a proved argument.
+ *   GetDefaultNamespace and throw.
  *   `toString` remains the brace encoding, QNameToString.
  */
 class QName {
@@ -28,6 +30,8 @@ class QName {
    * @proof dafny/Names.dfy#QNameConstruct
    * @proof-status proven
    * @oracle-test oracle/test/names.test.js
+   *   A string namespace is NamespaceFromUriString, then QnNamespace.
+   *   Some("") stays distinct from a null uri.
    */
   constructor(a, b) {
     if (a === BUILD) {
@@ -75,8 +79,13 @@ class QName {
         this.#localName = local;
         return;
       }
+      if (typeof a === 'string') {
+        this.#uri = new Namespace(a).uri;
+        this.#localName = local;
+        return;
+      }
       throw new TypeError(
-        'E5X: QName namespace must be null or a Namespace. A string namespace is not a proved constructor argument.'
+        'E5X: QName namespace must be a string, null, or a Namespace.'
       );
     }
     throw new TypeError('E5X: QName accepts at most two arguments.');

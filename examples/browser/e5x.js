@@ -54,12 +54,14 @@ class Namespace {
    *
    * @ecma357 §13.2.2 Namespace constructor
    * @proof dafny/Names.dfy#NamespaceZero
+   * @proof dafny/Names.dfy#NamespaceFromNullUriQName
    * @proof-status proven
    * @oracle-test oracle/test/names.test.js
    *   No arguments is NamespaceZero. One Namespace is NamespaceCopy.
    *   One string is NamespaceFromUriString. One QName whose uri is not
-   *   null is NamespaceFromQName; a null uri throws. Two strings are
-   *   NamespaceTwo. An empty uri with a non-empty prefix throws.
+   *   null is NamespaceFromQName. A null uri is NamespaceFromNullUriQName:
+   *   ToString of null is "null" and the prefix stays undefined. Two
+   *   strings are NamespaceTwo. An empty uri with a non-empty prefix throws.
    */
   constructor(a, b) {
     if (a === BUILD) {
@@ -87,9 +89,9 @@ class Namespace {
       const { QName } = require('./QName');
       if (a instanceof QName) {
         if (a.uri === null) {
-          throw new TypeError(
-            'E5X: new Namespace(qname) requires a uri. A null uri is §13.2.2 step 3.c and is not defined.'
-          );
+          this.#uri = 'null';
+          this.#prefix = null;
+          return;
         }
         this.#uri = a.uri;
         this.#prefix = null;
@@ -187,9 +189,11 @@ const BUILD = Symbol('qname-build');
  * @proof dafny/Names.dfy#QNameConstruct
  * @proof-status proven
  *   The proved shapes are `new QName("*")`, `new QName(qname)`,
- *   `new QName(null, name)`, and `new QName(namespace, name)`.
+ *   `new QName(null, name)`, `new QName(namespace, name)`, and
+ *   `new QName(string, name)`. A string namespace is §13.3.2 step 7.a:
+ *   NamespaceFromUriString, then that uri. Some("") stays distinct from null.
  *   `new QName()` and `new QName(name)` for a name other than `"*"` call
- *   GetDefaultNamespace and throw. A string namespace is not a proved argument.
+ *   GetDefaultNamespace and throw.
  *   `toString` remains the brace encoding, QNameToString.
  */
 class QName {
@@ -206,6 +210,8 @@ class QName {
    * @proof dafny/Names.dfy#QNameConstruct
    * @proof-status proven
    * @oracle-test oracle/test/names.test.js
+   *   A string namespace is NamespaceFromUriString, then QnNamespace.
+   *   Some("") stays distinct from a null uri.
    */
   constructor(a, b) {
     if (a === BUILD) {
@@ -253,8 +259,13 @@ class QName {
         this.#localName = local;
         return;
       }
+      if (typeof a === 'string') {
+        this.#uri = new Namespace(a).uri;
+        this.#localName = local;
+        return;
+      }
       throw new TypeError(
-        'E5X: QName namespace must be null or a Namespace. A string namespace is not a proved constructor argument.'
+        'E5X: QName namespace must be a string, null, or a Namespace.'
       );
     }
     throw new TypeError('E5X: QName accepts at most two arguments.');

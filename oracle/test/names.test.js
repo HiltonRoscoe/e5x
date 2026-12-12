@@ -517,6 +517,25 @@ describe('QName and Namespace refinement', () => {
     assert.deepStrictEqual(runtimeQNameFields(runtimeCopied), dafnyQNameFields(dafnyCopied));
   });
 
+  it('Refinement: a string namespace is NamespaceFromUriString', () => {
+    const dafnyNamed = N.QNameConstruct(
+      ds('item'),
+      E4XNames.QNameNsArg.create_QnNamespace(N.NamespaceFromUriString(ds('urn:order')))
+    );
+    assert.deepStrictEqual(
+      runtimeQNameFields(new QName('urn:order', 'item')),
+      dafnyQNameFields(dafnyNamed)
+    );
+
+    const dafnyEmpty = N.QNameConstruct(
+      ds('item'),
+      E4XNames.QNameNsArg.create_QnNamespace(N.NamespaceFromUriString(ds('')))
+    );
+    const runtimeEmpty = new QName('', 'item');
+    assert.deepStrictEqual(runtimeQNameFields(runtimeEmpty), dafnyQNameFields(dafnyEmpty));
+    assert.strictEqual(runtimeEmpty.uri, '');
+  });
+
   it('Refinement: empty uri still uses the brace encoding', () => {
     const dafnyNamed = N.QNameConstruct(
       ds('a'),
@@ -574,6 +593,15 @@ describe('QName and Namespace refinement', () => {
     assert.deepStrictEqual(
       runtimeNamespaceFields(runtimeEmpty),
       dafnyNamespaceFields(dafnyEmpty)
+    );
+
+    assert.deepStrictEqual(
+      runtimeNamespaceFields(new Namespace(new QName(null, 'x'))),
+      dafnyNamespaceFields(N.NamespaceFromNullUriQName(qname(null, 'x')))
+    );
+    assert.deepStrictEqual(
+      runtimeNamespaceFields(new Namespace(new QName('*'))),
+      dafnyNamespaceFields(N.NamespaceFromNullUriQName(qname(null, '*')))
     );
   });
 });
