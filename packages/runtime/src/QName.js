@@ -9,9 +9,11 @@ const BUILD = Symbol('qname-build');
  * @proof dafny/Names.dfy#QNameConstruct
  * @proof-status proven
  *   The proved shapes are `new QName("*")`, `new QName(qname)`,
- *   `new QName(null, name)`, and `new QName(namespace, name)`.
- *   `new QName()` and `new QName(name)` for a name other than `"*"` call
- *   GetDefaultNamespace and throw. A string namespace is not a proved argument.
+ *   `new QName(null, name)`, `new QName(namespace, name)`,
+ *   `new QName(string, name)`, `new QName()`, and `new QName(name)`.
+ *   A string namespace is §13.3.2 step 7.a: NamespaceFromUriString, then
+ *   that uri. An omitted namespace other than `"*"` is step 4.b.i:
+ *   GetDefaultNamespace, then that uri. Some("") stays distinct from null.
  *   `toString` remains the brace encoding, QNameToString.
  */
 class QName {
@@ -28,6 +30,8 @@ class QName {
    * @proof dafny/Names.dfy#QNameConstruct
    * @proof-status proven
    * @oracle-test oracle/test/names.test.js
+   *   A string namespace is NamespaceFromUriString, then QnNamespace.
+   *   Some("") stays distinct from a null uri.
    */
   constructor(a, b) {
     if (a === BUILD) {
@@ -37,9 +41,11 @@ class QName {
     }
     const argc = arguments.length;
     if (argc === 0) {
-      throw new TypeError(
-        'E5X: new QName() calls GetDefaultNamespace (§12.1.1), which is not defined. new QName("*") is the proved name.'
-      );
+      // Step 2's omitted Name is "". Step 4.b.i walks GetDefaultNamespace.
+      const walked = require('./settings').getDefaultNamespace();
+      this.#uri = walked.uri;
+      this.#localName = '';
+      return;
     }
     if (argc === 1) {
       if (a instanceof QName) {
@@ -53,9 +59,10 @@ class QName {
         return;
       }
       if (typeof a === 'string') {
-        throw new TypeError(
-          'E5X: new QName(name) for a name other than "*" calls GetDefaultNamespace (§12.1.1), which is not defined.'
-        );
+        const walked = require('./settings').getDefaultNamespace();
+        this.#uri = walked.uri;
+        this.#localName = a;
+        return;
       }
       throw new TypeError('E5X: QName accepts "*", a QName, null, or a Namespace.');
     }
@@ -75,8 +82,13 @@ class QName {
         this.#localName = local;
         return;
       }
+      if (typeof a === 'string') {
+        this.#uri = new Namespace(a).uri;
+        this.#localName = local;
+        return;
+      }
       throw new TypeError(
-        'E5X: QName namespace must be null or a Namespace. A string namespace is not a proved constructor argument.'
+        'E5X: QName namespace must be a string, null, or a Namespace.'
       );
     }
     throw new TypeError('E5X: QName accepts at most two arguments.');

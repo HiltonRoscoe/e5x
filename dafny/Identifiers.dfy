@@ -2,8 +2,9 @@
 //
 // Normative text: references/ECMA-357_2nd_edition_december_2005.pdf
 //
-// The operands are already evaluated. A raw string namespace and a
-// null-uri QName stay residue. They are not passed to GetDefaultNamespace.
+// The operands are already evaluated. A raw string uses
+// NamespaceFromUriString. A null-uri QName uses ToString of null
+// (§13.2.2 step 3.c). Neither is passed to GetDefaultNamespace.
 
 module E4XIdentifiers {
 
@@ -46,20 +47,27 @@ module E4XIdentifiers {
   // -------------------------------------------------------------------------
   // §11.1.2 Qualified identifiers
   //
-  // The first selector is already evaluated. anyname sets the namespace to
-  // null before new QName, which is QnNull, not GetDefaultNamespace. A
-  // Namespace uses QnNamespace. A QName whose uri is not null uses
-  // new Namespace of that QName (§13.2.2 step 3.b) and then QnNamespace.
-  // A QName with a null uri would call ToString in the Namespace
-  // constructor and is residue. A raw string is residue. The second
-  // selector’s character string, or the bracket expression when that value
-  // is already a string, is the local name. A non-string bracket value
-  // needs ToString and is not accepted here.
+  // The first selector is already evaluated. Step 4 is
+  // new QName(GetValue(ns), localName). Namespace is specified, so
+  // §13.3.2 step 4 does not call GetDefaultNamespace. anyname was set to
+  // null before that call, which is QnNull. A Namespace uses QnNamespace.
+  // A raw string is already a string, so step 7.a is NamespaceFromUriString
+  // and then QnNamespace. Some("") stays distinct from a null uri. A QName
+  // whose uri is not null uses new Namespace of that QName (§13.2.2 step
+  // 3.b) and then QnNamespace. A QName with a null uri, including
+  // new QName("*") and new QName(null, "x"), is §13.2.2 step 3.c beside
+  // NamespaceFromQName: ToString of null is "null", and the prefix stays
+  // undefined. The second selector’s character string, or the bracket
+  // expression when that value is already a string, is the local name. A
+  // non-string bracket value needs ToString and is not accepted here.
+  // Boolean, Number, and Object ToString stay QualResidue. The
+  // prefix-preserving NOTE is not applied.
   // -------------------------------------------------------------------------
   datatype QualNs =
     | QualAnyName
     | QualNamespace(ns: Namespace)
     | QualQName(q: QName)
+    | QualString(s: string)
     | QualResidue
 
   datatype QualOutcome =
@@ -75,15 +83,28 @@ module E4XIdentifiers {
     ensures (ns.QualQName? && ns.q.uri.Some?) ==>
       QualifiedIdentifier(ns, localName) == QualValue(QName(ns.q.uri, localName))
     ensures (ns.QualQName? && ns.q.uri.None?) ==>
-      QualifiedIdentifier(ns, localName).QualUnresolved?
+      QualifiedIdentifier(ns, localName) ==
+        QualValue(QNameConstruct(localName, QnNamespace(NamespaceFromNullUriQName(ns.q))))
+    ensures (ns.QualQName? && ns.q.uri.None?) ==>
+      QualifiedIdentifier(ns, localName) == QualValue(QName(Some("null"), localName))
+    ensures ns.QualString? ==>
+      QualifiedIdentifier(ns, localName) ==
+        QualValue(QNameConstruct(localName, QnNamespace(NamespaceFromUriString(ns.s))))
+    ensures ns.QualString? ==>
+      QualifiedIdentifier(ns, localName) == QualValue(QName(Some(ns.s), localName))
+    ensures ns.QualString? && ns.s == "" ==>
+      QualifiedIdentifier(ns, localName) == QualValue(QName(Some(""), localName))
     ensures ns.QualResidue? ==> QualifiedIdentifier(ns, localName).QualUnresolved?
   {
     match ns
     case QualAnyName => QualValue(QNameConstruct(localName, QnNull))
     case QualNamespace(n) => QualValue(QNameConstruct(localName, QnNamespace(n)))
     case QualQName(q) =>
-      if q.uri.None? then QualUnresolved
+      if q.uri.None? then
+        QualValue(QNameConstruct(localName, QnNamespace(NamespaceFromNullUriQName(q))))
       else QualValue(QNameConstruct(localName, QnNamespace(NamespaceFromQName(q))))
+    case QualString(s) =>
+      QualValue(QNameConstruct(localName, QnNamespace(NamespaceFromUriString(s))))
     case QualResidue => QualUnresolved
   }
 

@@ -13,6 +13,7 @@
  * @proof dafny/Heap.dfy#ParentOf
  * @proof dafny/Heap.dfy#ListParent
  * @proof dafny/Statements.dfy#ForIn
+ * @proof dafny/Statements.dfy#ForEach
  */
 
 const { assert } = require('chai');
@@ -21,7 +22,7 @@ const oracle = require('../../../oracle/e4x-core.js');
 const h = require('../../../oracle/test/helpers');
 const {
   xml, XML, XMLList, QName, Namespace,
-  setDOMParser, setOwnerDocument, createElement, serialiseNode
+  setDOMParser, setOwnerDocument, createElement, serialiseNode, forEachValues
 } = require('../src/index');
 
 const {
@@ -67,6 +68,11 @@ function fingerOracle(node) {
   };
 }
 
+function localOfOracle(node) {
+  const name = h.dafnyQNameOption(node.name);
+  return name ? name.localName : null;
+}
+
 function fingerRuntime(xmlNode) {
   const kind = xmlNode.nodeKind();
   return {
@@ -76,8 +82,8 @@ function fingerRuntime(xmlNode) {
   };
 }
 
-function oracleDescendants(node, ident) {
-  const outcome = Acc.DescendantsByIdent(DX.create_DescXml(node), ds(ident));
+function oracleDescendants(node, ident, chain = Stmt.InitialScopeChain()) {
+  const outcome = Acc.DescendantsByIdent(DX.create_DescXml(node), ds(ident), chain);
   assert.strictEqual(outcome.is_DescNodes, true, ident);
   return [...outcome.items].map(fingerOracle);
 }
@@ -125,14 +131,32 @@ describe('navigation', () => {
     assert.strictEqual(order.child('1').length(), I.ChildIndex(node, ds('3')).length);
   });
 
-  it('leaves a residue descendant name unqueried and rejects a canonical integer', () => {
+  it('resolves a plain name through the walked uri and rejects residue spellings', () => {
+    XML.setDefaultNamespace('');
     const order = new XML(SOURCE);
-    assert.throws(() => order.descendants('item'), TypeError, 'residue string');
+    assert.strictEqual(order.descendants('item').length(), 0);
+    assert.strictEqual(order.descendants('00').length(), 0);
+    assert.strictEqual(order.descendants('').length(), 0);
     assert.throws(() => order.descendants('0'), TypeError, 'canonical integer');
-    assert.throws(() => order.descendants('00'), TypeError, 'residue string');
+    assert.throws(() => order.descendants('1.0'), TypeError, 'numeric spelling');
+    assert.throws(() => order.descendants('0x10'), TypeError, 'numeric spelling');
+    assert.throws(() => order.descendants('1e2'), TypeError, 'numeric spelling');
+    assert.throws(() => order.descendants(true), TypeError);
     assert.throws(() => order.child('item'), TypeError, 'canonical digit');
     assert.throws(() => order.child('01'), TypeError, 'canonical digit');
     assert.throws(() => order.attribute(1), TypeError, 'string attribute name');
+
+    XML.setDefaultNamespace('urn:order');
+    try {
+      const named = new XML(SOURCE);
+      assert.strictEqual(named.descendants('item').toString(), 'Tea');
+      assert.strictEqual(named.descendants('item').item(0).name().uri, 'urn:order');
+      assert.strictEqual(named.descendants('element').length(), 0);
+      const list = new XMLList([named]);
+      assert.strictEqual(list.descendants('item').toString(), 'Tea');
+    } finally {
+      XML.setDefaultNamespace('');
+    }
   });
 
   it('finds the item by descendants and by filter', () => {
@@ -145,9 +169,31 @@ describe('navigation', () => {
     assert.strictEqual(order.children().filter({ true: true }).length(), 1);
     assert.strictEqual(order.children().filter({ false: true }).length(), 0);
     assert.throws(() => order.filter((node) => node), TypeError, 'for...of');
+    assert.strictEqual(order.filter({ child: 'item', equals: 'Tea' }).length(), 1);
+    assert.strictEqual(order.filter({ child: 'item', equals: 'Tea' }).item(0).localName(), 'order');
+    assert.strictEqual(order.filter({ child: 'item', equals: 'Coffee' }).length(), 0);
+
+    const two = new XML('<order><item>Tea</item><item>Tea</item></order>');
+    assert.strictEqual(two.filter({ child: 'item', equals: 'Tea' }).length(), 0);
+    const nested = new XML('<order><item><b>Tea</b></item></order>');
+    assert.strictEqual(nested.filter({ child: 'item', equals: 'Tea' }).length(), 0);
+    const item = order.children().item(0);
+    assert.strictEqual(item.filter({ child: '*', equals: 'Tea' }).length(), 1);
+
+    const tea = new XML('<order><item>Tea</item></order>');
+    const coffee = new XML('<order><item>Coffee</item></order>');
+    const orders = new XMLList([tea, coffee]);
+    const matched = orders.filter({ child: 'item', equals: 'Tea' });
+    assert.strictEqual(matched.length(), 1);
+    assert.strictEqual(matched.item(0).children().toString(), 'Tea');
+
+    assert.throws(() => order.filter({ child: '0', equals: 'Tea' }), TypeError);
+    assert.throws(() => order.filter({ child: '@id', equals: '1' }), TypeError);
+    assert.throws(() => order.filter({ child: 'item', equals: 'Tea', extra: true }), TypeError);
 
     const node = oracleNode(SOURCE);
     const oracleFilter = Acc.FilterAccessor(
+      Stmt.InitialScopeChain(),
       FB.create_FilterXml(node),
       FT.create_FilterLocalName(ds('order'))
     );
@@ -245,6 +291,40 @@ describe('navigation', () => {
     assert.strictEqual(new XMLList('<a/><b/>').propertyIsEnumerable('2'), false);
     assert.strictEqual(new XMLList('<a/><b/>').propertyIsEnumerable('title'), false);
     assert.throws(() => order.propertyIsEnumerable(0), TypeError, 'string');
+  });
+
+  it('enumerates for-each values, not children', () => {
+    const order = new XML(SOURCE);
+    const node = oracleNode(SOURCE);
+    const values = Stmt.ForEach(EB.create_EnumXml(node));
+    assert.strictEqual(values.is_EnumValues, true);
+    const seq = forEachValues(order);
+    assert.deepStrictEqual(seq.map(fingerRuntime), [...values.items].map(fingerOracle));
+    assert.strictEqual(seq.length, 1);
+    assert.strictEqual(seq[0].localName(), 'order');
+    assert.strictEqual(seq[0].children().toString(), 'Tea');
+
+    const parsed = ToXml.ToXMLListFromString(
+      ds('<a/><b/>'),
+      ds(''),
+      E4XSettings.__default.DefaultSettings()
+    );
+    assert.strictEqual(parsed.is_ToXmlList, true);
+    const listed = Stmt.ForEach(EB.create_EnumList(parsed.nodes));
+    assert.strictEqual(listed.is_EnumValues, true);
+    assert.deepStrictEqual(
+      [...listed.items].map(localOfOracle),
+      forEachValues(new XMLList('<a/><b/>')).map((item) => item.localName())
+    );
+    assert.deepStrictEqual(forEachValues(new XMLList()).map((item) => item.localName()), []);
+    assert.strictEqual(Stmt.ForEach(EB.create_EnumList(_dafny.Seq.of())).items.length, 0);
+    assert.strictEqual(Stmt.ForEach(EB.create_EnumOther()).is_EnumTypeError, true);
+
+    assert.throws(() => forEachValues(1), TypeError);
+    assert.throws(() => forEachValues('Tea'), TypeError);
+    assert.throws(() => forEachValues(null), TypeError);
+    assert.throws(() => forEachValues([]), TypeError);
+    assert.throws(() => forEachValues(new QName(null, 'item')), TypeError);
   });
 
   it('does not append list items when those items are the named descendants', () => {

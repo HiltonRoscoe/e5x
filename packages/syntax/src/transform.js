@@ -8,29 +8,55 @@
  *   §11.1.4 / §11.1.5   <order>…</order> and <>…</>  → xml / xmlList templates
  *   §11.1.1             base.@name / base.@*         → attribute / attributes
  *   §11.2.3             base..name / base..*         → descendants("name") / descendants("*")
- *                       A plain name is ToXMLNameString residue (Accessors.dfy
- *                       DescendantsByIdent). The call is emitted anyway. The
- *                       runtime throws. "*" is the proved wildcard.
- *   §11.1.2             ns::local                    → new QName when ns is a
- *                       Namespace or a QName expression with a uri.
- *                       A raw string namespace and a null-uri QName are not
- *                       rewritten (Identifiers.dfy QualUnresolved).
+ *                       A plain name is a proved ToXMLNameString argument.
+ *                       The runtime resolves it through the walked uri.
+ *                       "*" is the proved wildcard. 1.0, 0x10, and 1e2 stay
+ *                       residue and throw.
+ *   §11.1.2             ns::local                    → new QName
+ *                       A string literal is new QName(new Namespace(s), local)
+ *                       (QualString, NamespaceFromUriString). A string
+ *                       variable is new QName(variable, local). A null-uri
+ *                       QName, new QName(null, "x") and new QName("*"), is
+ *                       new QName(new Namespace(qname), local): ToString of
+ *                       that null is "null". *::local is new QName(null, local)
+ *                       (QualAnyName). null, new QName(), and new QName(name)
+ *                       other than "*" stay a syntax error. A bracket operand
+ *                       that is not a string stays residue.
  *   §11.2.4             base.(localName == "…")      → filter({ localName })
  *                       base.(nodeKind == "…")       → filter({ kind })
  *                       base.(true) / base.(false)   → FilterTrue / FilterFalse
- *                       Any other predicate is a syntax error. The message
- *                       points at filter's closed tests and at for...of.
+ *                       base.(item == "Tea")         → filter({ child, equals })
+ *                       The name is a child key. [[Get]] must return one
+ *                       child, and that child equals the string. The same
+ *                       object is the test on a list. Any other predicate
+ *                       is a syntax error. The message points at filter's
+ *                       closed tests and at for...of.
  *   §12.1               default xml namespace = "…"  → XML.setDefaultNamespace
+ *                       A nested function that contains the statement pushes
+ *                       a frame and pops it, so the outer uri returns.
+ *   §12.3               for each (lhs in expr)
+ *                       for each (lhs of expr)       → for (lhs of forEachValues(expr))
+ *                       The sequence is Statements.dfy ForEach. An XML value
+ *                       is that one node, an XMLList is its items, and any
+ *                       other value throws TypeError. Children are not
+ *                       enumerated. Break, continue, labels, and completion
+ *                       records stay the host loop.
  *
- * `for each` is the same syntax error. setName and new QName("local") stay
- * as written. The Babel plugin is not used here.
+ * A filter outside those tests is a syntax error. The message points
+ * at filter's closed tests and at for...of. setName stays as written.
+ * new QName("local") stays as written; the constructor walks the chain.
+ * The Babel plugin is not used here. Plain .js activations the loader
+ * never sees do not get a frame.
  */
 
 const CLOSED =
-  "E5X: this syntax is outside filter's closed tests (localName, nodeKind, true, and false). Use for...of.";
+  "E5X: this syntax is outside filter's closed tests (localName, nodeKind, true, false, and a child key compared with a string). Use for...of.";
+
+const FOR_EACH =
+  'E5X: for each expects (lhs in expr) or (lhs of expr).';
 
 const QUAL =
-  'E5X: :: with a raw string namespace or a null-uri QName is not rewritten. A Namespace or a QName with a uri uses new QName.';
+  'E5X: :: with null, new QName(), or new QName(name) other than "*" is not rewritten. A string, *, and a QName use new QName.';
 
 const OPERAND_KEYWORDS = new Set([
   'return', 'throw', 'case', 'else', 'do', 'typeof', 'void', 'delete',
@@ -41,7 +67,17 @@ const PAREN_KEYWORDS = new Set([
   'if', 'while', 'for', 'switch', 'catch', 'with', 'function', 'class'
 ]);
 
-const IMPORT_ORDER = ['xml', 'xmlList', 'XML', 'QName', 'Namespace'];
+const IMPORT_ORDER = [
+  'xml', 'xmlList', 'XML', 'QName', 'Namespace', 'forEachValues',
+  'enterFunctionContainingDefault', 'popScopeFrame'
+];
+
+const NOT_METHODS = new Set([
+  'if', 'while', 'for', 'switch', 'catch', 'with', 'function', 'each',
+  'do', 'else', 'return', 'throw', 'case', 'break', 'continue', 'new',
+  'typeof', 'void', 'delete', 'await', 'yield', 'class', 'try', 'finally',
+  'import', 'export', 'default', 'var', 'let', 'const', 'async'
+]);
 
 /**
  * @param {string} source
@@ -50,8 +86,335 @@ const IMPORT_ORDER = ['xml', 'xmlList', 'XML', 'QName', 'Namespace'];
  */
 export function transform(source, filename = 'e5x') {
   const ctx = { needs: new Set(), filename, source };
-  const { code } = scan(source, ctx, false);
+  const used = { value: false };
+  const prepared = rewriteRegion(source, 0, source.length, used);
+  if (used.value) {
+    ctx.needs.add('enterFunctionContainingDefault');
+    ctx.needs.add('popScopeFrame');
+  }
+  const { code } = scan(prepared.code, ctx, false);
   return injectImports(code, ctx.needs);
+}
+
+function skipWs(s, i, limit) {
+  let j = i;
+  while (j < limit && /[ \t\r\n\f]/.test(s[j])) j++;
+  return j;
+}
+
+function wordAtLimit(s, i, word, limit) {
+  if (i < 0 || i + word.length > limit) return false;
+  if (!s.startsWith(word, i)) return false;
+  if (i > 0 && isIdentPart(s[i - 1])) return false;
+  const after = i + word.length;
+  return after >= limit || !isIdentPart(s[after]);
+}
+
+function atBoundary(s, i) {
+  return i === 0 || !isIdentPart(s[i - 1]);
+}
+
+function readIdentRange(s, i, limit) {
+  if (i >= limit || !isIdentStart(s[i])) return null;
+  let j = step(s, i);
+  while (j < limit && isIdentPart(s[j])) j = step(s, j);
+  return { text: s.slice(i, j), end: j };
+}
+
+function scanQuotedLimited(s, i, limit) {
+  const q = s[i];
+  let j = i + 1;
+  while (j < limit) {
+    if (s[j] === '\\') {
+      j += 2;
+      continue;
+    }
+    if (s[j] === q) return j + 1;
+    j++;
+  }
+  return limit;
+}
+
+function matchBracket(s, i, limit, open, close) {
+  if (i >= limit || s[i] !== open) return -1;
+  let depth = 0;
+  let j = i;
+  while (j < limit) {
+    const noise = noiseEnd(s, j, limit);
+    if (noise > j) {
+      j = noise;
+      continue;
+    }
+    if (s[j] === open) depth++;
+    else if (s[j] === close) {
+      depth--;
+      if (depth === 0) return j;
+    }
+    j++;
+  }
+  return -1;
+}
+
+function skipWholeTemplate(s, i, limit) {
+  let j = i + 1;
+  while (j < limit) {
+    if (s[j] === '\\') {
+      j += 2;
+      continue;
+    }
+    if (s[j] === '`') return j + 1;
+    if (s[j] === '$' && s[j + 1] === '{') {
+      const close = matchBracket(s, j + 1, limit, '{', '}');
+      if (close < 0) return limit;
+      j = close + 1;
+      continue;
+    }
+    j++;
+  }
+  return limit;
+}
+
+function noiseEnd(s, i, limit) {
+  if (i + 1 < limit && s[i] === '/' && s[i + 1] === '/') {
+    let j = i + 2;
+    while (j < limit && s[j] !== '\n') j++;
+    return j;
+  }
+  if (i + 1 < limit && s[i] === '/' && s[i + 1] === '*') {
+    const close = s.indexOf('*/', i + 2);
+    if (close < 0 || close >= limit) return limit;
+    return close + 2;
+  }
+  if (s[i] === '\'' || s[i] === '"') return scanQuotedLimited(s, i, limit);
+  if (s[i] === '`') return skipWholeTemplate(s, i, limit);
+  return i;
+}
+
+function readNoise(s, i, limit) {
+  if (i >= limit) return null;
+  if ((s[i] === '/' && (s[i + 1] === '/' || s[i + 1] === '*')) ||
+      s[i] === '\'' || s[i] === '"') {
+    const end = noiseEnd(s, i, limit);
+    if (end > i) return { text: s.slice(i, end), end };
+  }
+  return null;
+}
+
+function isDefaultNamespaceAt(s, i, limit) {
+  if (!wordAtLimit(s, i, 'default', limit)) return false;
+  let j = skipWs(s, i + 'default'.length, limit);
+  if (!wordAtLimit(s, j, 'xml', limit)) return false;
+  j = skipWs(s, j + 3, limit);
+  if (!wordAtLimit(s, j, 'namespace', limit)) return false;
+  j = skipWs(s, j + 'namespace'.length, limit);
+  return s[j] === '=';
+}
+
+function sameLineBrace(s, closeParen, limit) {
+  let j = closeParen + 1;
+  while (j < limit && (s[j] === ' ' || s[j] === '\t' || s[j] === '\f' || s[j] === '\r')) j++;
+  if (j < limit && s[j] === '{') return j;
+  return -1;
+}
+
+function blockBody(s, brace, limit) {
+  const end = matchBracket(s, brace, limit, '{', '}');
+  if (end < 0 || end >= limit) return null;
+  return { bodyOpen: brace, bodyClose: end, expr: false };
+}
+
+function scanExprEnd(s, i, limit) {
+  let j = i;
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  while (j < limit) {
+    const noise = noiseEnd(s, j, limit);
+    if (noise > j) {
+      j = noise;
+      continue;
+    }
+    const c = s[j];
+    if (c === '(') paren++;
+    else if (c === ')') {
+      if (paren === 0) return j;
+      paren--;
+    } else if (c === '[') bracket++;
+    else if (c === ']') {
+      if (bracket === 0) return j;
+      bracket--;
+    } else if (c === '{') brace++;
+    else if (c === '}') {
+      if (brace === 0) return j;
+      brace--;
+    } else if (paren === 0 && bracket === 0 && brace === 0 &&
+        (c === ',' || c === ';' || c === '\n')) {
+      return j;
+    }
+    j++;
+  }
+  return j;
+}
+
+function matchArrowBody(s, i, limit) {
+  const j = skipWs(s, i, limit);
+  if (j >= limit) return null;
+  if (s[j] === '{') return blockBody(s, j, limit);
+  const exprEnd = scanExprEnd(s, j, limit);
+  if (exprEnd < 0 || exprEnd === j) return null;
+  return { expr: true, exprStart: j, exprEnd };
+}
+
+function matchFunctionKeyword(s, i, limit) {
+  let j = skipWs(s, i + 'function'.length, limit);
+  if (s[j] === '*') j = skipWs(s, j + 1, limit);
+  if (isIdentStart(s[j])) {
+    const name = readIdentRange(s, j, limit);
+    if (!name) return null;
+    j = skipWs(s, name.end, limit);
+  }
+  if (s[j] !== '(') return null;
+  const close = matchBracket(s, j, limit, '(', ')');
+  if (close < 0) return null;
+  j = skipWs(s, close + 1, limit);
+  if (s[j] !== '{') return null;
+  return blockBody(s, j, limit);
+}
+
+function matchParenArrow(s, i, limit) {
+  const close = matchBracket(s, i, limit, '(', ')');
+  if (close < 0) return null;
+  const after = skipWs(s, close + 1, limit);
+  if (!s.startsWith('=>', after)) return null;
+  return matchArrowBody(s, after + 2, limit);
+}
+
+function matchIdentFunc(s, i, limit) {
+  const name = readIdentRange(s, i, limit);
+  if (!name) return null;
+  const after = skipWs(s, name.end, limit);
+  if (s.startsWith('=>', after)) return matchArrowBody(s, after + 2, limit);
+  if (NOT_METHODS.has(name.text) || s[after] !== '(') return null;
+  const close = matchBracket(s, after, limit, '(', ')');
+  if (close < 0) return null;
+  const brace = sameLineBrace(s, close, limit);
+  if (brace < 0) return null;
+  return blockBody(s, brace, limit);
+}
+
+function matchFunctionAt(s, i, limit) {
+  if (i >= limit || !atBoundary(s, i)) return null;
+  let j = i;
+  if (wordAtLimit(s, j, 'async', limit)) {
+    const next = skipWs(s, j + 'async'.length, limit);
+    if (wordAtLimit(s, next, 'function', limit) || s[next] === '(' || isIdentStart(s[next])) {
+      j = next;
+    }
+  }
+  if (wordAtLimit(s, j, 'function', limit)) return matchFunctionKeyword(s, j, limit);
+  if (s[j] === '(') return matchParenArrow(s, j, limit);
+  if (isIdentStart(s[j])) return matchIdentFunc(s, j, limit);
+  return null;
+}
+
+function wrappedBlock(inner) {
+  return '{ enterFunctionContainingDefault(); try {' + inner +
+    '} finally { popScopeFrame(); } }';
+}
+
+function wrappedExpr(inner) {
+  return '{ enterFunctionContainingDefault(); try { return (' + inner +
+    '); } finally { popScopeFrame(); } }';
+}
+
+/**
+ * A function whose body contains default xml namespace pushes
+ * EnterFunctionContainingDefault and pops it on the way out. A nested
+ * function is its own activation. A function that does not contain the
+ * statement is left alone, so it still sees the outer uri.
+ */
+function rewriteRegion(s, start, end, used) {
+  let out = '';
+  let i = start;
+  let direct = false;
+  while (i < end) {
+    const noise = readNoise(s, i, end);
+    if (noise) {
+      out += noise.text;
+      i = noise.end;
+      continue;
+    }
+    if (s[i] === '`') {
+      const copied = copyTemplateRegion(s, i, end, used);
+      out += copied.text;
+      if (copied.direct) direct = true;
+      i = copied.end;
+      continue;
+    }
+    if ((isIdentStart(s[i]) || s[i] === '(') && atBoundary(s, i)) {
+      const fn = matchFunctionAt(s, i, end);
+      if (fn) {
+        if (fn.expr) {
+          const inner = rewriteRegion(s, fn.exprStart, fn.exprEnd, used);
+          out += s.slice(i, fn.exprStart);
+          if (inner.direct) {
+            used.value = true;
+            out += wrappedExpr(inner.code);
+          } else {
+            out += inner.code;
+          }
+          i = fn.exprEnd;
+        } else {
+          const inner = rewriteRegion(s, fn.bodyOpen + 1, fn.bodyClose, used);
+          out += s.slice(i, fn.bodyOpen);
+          if (inner.direct) {
+            used.value = true;
+            out += wrappedBlock(inner.code);
+          } else {
+            out += '{' + inner.code + '}';
+          }
+          i = fn.bodyClose + 1;
+        }
+        continue;
+      }
+    }
+    if (isDefaultNamespaceAt(s, i, end)) direct = true;
+    out += s[i];
+    i++;
+  }
+  return { code: out, direct };
+}
+
+function copyTemplateRegion(s, i, end, used) {
+  let out = '`';
+  let j = i + 1;
+  let direct = false;
+  while (j < end) {
+    if (s[j] === '\\') {
+      out += s.slice(j, Math.min(j + 2, end));
+      j += 2;
+      continue;
+    }
+    if (s[j] === '`') {
+      out += '`';
+      return { text: out, end: j + 1, direct };
+    }
+    if (s[j] === '$' && s[j + 1] === '{') {
+      const close = matchBracket(s, j + 1, end, '{', '}');
+      if (close < 0) {
+        out += s.slice(j, end);
+        return { text: out, end, direct };
+      }
+      const inner = rewriteRegion(s, j + 2, close, used);
+      if (inner.direct) direct = true;
+      out += '${' + inner.code + '}';
+      j = close + 1;
+      continue;
+    }
+    out += s[j];
+    j++;
+  }
+  return { text: out, end, direct };
 }
 
 function syntaxError(message, source, index) {
@@ -102,6 +465,34 @@ function step(s, i) {
 
 function isStringLiteral(text) {
   return /^'(?:\\.|[^'\\])*'$/.test(text) || /^"(?:\\.|[^"\\])*"$/.test(text);
+}
+
+function isTemplateLiteral(text) {
+  if (!text.startsWith('`') || text.length < 2) return false;
+  let i = 1;
+  while (i < text.length) {
+    if (text[i] === '\\') {
+      i += 2;
+      continue;
+    }
+    if (text[i] === '`') return i === text.length - 1;
+    if (text[i] === '$' && text[i + 1] === '{') {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text[i] === '{') depth++;
+        else if (text[i] === '}') depth--;
+        i++;
+      }
+      continue;
+    }
+    i++;
+  }
+  return false;
+}
+
+function isStarLiteral(text) {
+  return text === '"*"' || text === "'*'" || text === '`*`';
 }
 
 function unwrapParens(text) {
@@ -173,15 +564,23 @@ function splitArgs(callText) {
 function lowerQual(left, local, needs, source, index) {
   const localLit = JSON.stringify(local);
   const trimmed = unwrapParens(left.trim());
-  if (trimmed === '*' || trimmed === 'null' || /^['"`]/.test(trimmed)) {
-    syntaxError(QUAL, source, index);
+  if (trimmed === '*') {
+    needs.add('QName');
+    return `new QName(null, ${localLit})`;
+  }
+  if (trimmed === 'null') syntaxError(QUAL, source, index);
+  if (isStringLiteral(trimmed) || isTemplateLiteral(trimmed)) {
+    needs.add('QName');
+    needs.add('Namespace');
+    return `new QName(new Namespace(${trimmed}), ${localLit})`;
   }
   if (/^new\s+QName\b/.test(trimmed)) {
     const args = splitArgs(trimmed);
     const first = args[0] ? args[0].trim() : '';
-    if (args.length === 0 || first === 'null' || isStringLiteral(first)) {
-      syntaxError(QUAL, source, index);
-    }
+    const bareName = args.length === 1 &&
+      (first === 'null' ||
+        ((isStringLiteral(first) || isTemplateLiteral(first)) && !isStarLiteral(first)));
+    if (args.length === 0 || bareName) syntaxError(QUAL, source, index);
     needs.add('QName');
     needs.add('Namespace');
     return `new QName(new Namespace(${left.trim()}), ${localLit})`;
@@ -191,8 +590,10 @@ function lowerQual(left, local, needs, source, index) {
 }
 
 /**
- * §11.2.4. The objects are FilterLocalName, FilterKind, FilterTrue, and
- * FilterFalse. filter() rejects every other test.
+ * §11.2.4. The objects are FilterLocalName, FilterKind, FilterTrue,
+ * FilterFalse, and { child, equals } for one child key compared with a
+ * string. filter() rejects a function and every other test. The emit is
+ * the object, not a with statement.
  * @param {string} inner
  * @param {string} source
  * @param {number} index
@@ -205,7 +606,43 @@ function lowerFilter(inner, source, index) {
   if (m && !m[2].includes(m[1])) return `{ localName: ${JSON.stringify(m[2])} }`;
   m = t.match(/^nodeKind\s*==\s*(["'])([\s\S]*)\1$/);
   if (m && !m[2].includes(m[1])) return `{ kind: ${JSON.stringify(m[2])} }`;
+  const eq = childKeyEquals(t);
+  if (eq) return `{ child: ${JSON.stringify(eq.name)}, equals: ${JSON.stringify(eq.value)} }`;
   syntaxError(CLOSED, source, index);
+}
+
+/**
+ * `name == "string"`, where name is an identifier or "*".
+ * Those spellings are child keys. A canonical integer and an @ name are not.
+ * @param {string} text
+ * @returns {{ name: string, value: string } | null}
+ */
+function childKeyEquals(text) {
+  let i = 0;
+  let name;
+  if (text[0] === '*') {
+    name = '*';
+    i = 1;
+  } else if (isIdentStart(text[0])) {
+    let j = step(text, 0);
+    while (j < text.length && isIdentPart(text[j])) j = step(text, j);
+    name = text.slice(0, j);
+    i = j;
+  } else {
+    return null;
+  }
+  while (i < text.length && /\s/.test(text[i])) i++;
+  if (text[i] !== '=' || text[i + 1] !== '=' || text[i + 2] === '=') return null;
+  i += 2;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  const quote = text[i];
+  if (quote !== '"' && quote !== "'") return null;
+  const rest = text.slice(i + 1);
+  const end = rest.indexOf(quote);
+  if (end < 0 || rest.slice(end + 1).trim() !== '') return null;
+  const value = rest.slice(0, end);
+  if (value.includes(quote)) return null;
+  return { name, value };
 }
 
 function escapeTemplateStatic(text) {
@@ -373,7 +810,12 @@ function scan(source, ctx, endOnBrace) {
         const look = skipWsFrom(i);
         const gap = s.slice(i, look);
         if (/^[ \t]*$/.test(gap) && wordAt(look, 'each')) {
-          syntaxError(CLOSED, ctx.source, i - word.length);
+          const lowered = lowerForEach(s, look + 4, ctx, i - word.length);
+          out += lowered.code;
+          i = lowered.end;
+          expect = 'expr';
+          afterDot = false;
+          continue;
         }
       }
 
@@ -548,6 +990,19 @@ function scan(source, ctx, endOnBrace) {
       continue;
     }
 
+    if (ch === '*' && expect === 'expr' && !afterDot && s[i + 1] !== '=') {
+      let j = i + 1;
+      while (j < s.length && /[ \t]/.test(s[j])) j++;
+      if (s[j] === ':' && s[j + 1] === ':') {
+        startValue();
+        out += '*';
+        i += 1;
+        expect = 'binop';
+        afterDot = false;
+        continue;
+      }
+    }
+
     const op = readOperator(s, i, expect);
     if (op) {
       out += op.text;
@@ -704,6 +1159,158 @@ function readQualLocal(s, i) {
   return readXmlIdent(s, j);
 }
 
+/**
+ * §12.3. Both spellings lower onto for-of over ForEach's value sequence.
+ * The host loop's break, continue, and labels are not step 6.b.vi.
+ * @param {string} s
+ * @param {number} at index just after the word `each`
+ * @param {{ needs: Set<string>, source: string, filename: string }} ctx
+ * @param {number} errorAt
+ */
+function lowerForEach(s, at, ctx, errorAt) {
+  let open = at;
+  while (open < s.length && /[ \t\r\n\f]/.test(s[open])) open++;
+  if (s[open] !== '(') syntaxError(FOR_EACH, s, errorAt);
+  const header = readForEachHeader(s, open);
+  const lhs = scan(header.lhs.trim(), ctx, false).code.trim();
+  const expr = scan(header.expr.trim(), ctx, false).code.trim();
+  if (!lhs || !expr) syntaxError(FOR_EACH, s, errorAt);
+  ctx.needs.add('forEachValues');
+  return { code: `for (${lhs} of forEachValues(${expr}))`, end: header.end };
+}
+
+function keywordAt(s, i, word) {
+  if (!s.startsWith(word, i)) return false;
+  if (i > 0 && isIdentPart(s[i - 1])) return false;
+  return !isIdentPart(s[i + word.length]);
+}
+
+function exprCanStart(last) {
+  return last === '(' || last === '[' || last === '{' || last === ',' || last === '=' ||
+    last === ':' || last === '?' || last === ';' || '+-*/%&|^~!<>'.includes(last);
+}
+
+/**
+ * Split `for each (lhs in/of expr)` at the header keyword. Strings, comments,
+ * templates, and nested brackets stay inside lhs or expr.
+ * @param {string} s
+ * @param {number} open index of the opening '('
+ */
+function readForEachHeader(s, open) {
+  let i = open + 1;
+  const stack = [{ paren: 1, bracket: 0, brace: 0, templateExpr: false }];
+  let last = '(';
+  let sepStart = -1;
+  let sepEnd = -1;
+
+  function finish(end) {
+    if (sepStart < 0) syntaxError(FOR_EACH, s, open);
+    return { lhs: s.slice(open + 1, sepStart), expr: s.slice(sepEnd, end - 1), end };
+  }
+
+  while (i < s.length && stack.length) {
+    const frame = stack[stack.length - 1];
+    const c = s[i];
+
+    if (frame.kind === 'string') {
+      if (c === '\\') {
+        i += 2;
+        continue;
+      }
+      if (c === frame.quote) {
+        stack.pop();
+        last = ')';
+      }
+      i++;
+      continue;
+    }
+
+    if (frame.kind === 'template') {
+      if (c === '\\') {
+        i += 2;
+        continue;
+      }
+      if (c === '`') {
+        stack.pop();
+        last = ')';
+        i++;
+        continue;
+      }
+      if (c === '$' && s[i + 1] === '{') {
+        stack.push({ kind: 'code', paren: 0, bracket: 0, brace: 1, templateExpr: true });
+        last = '{';
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+
+    if (c === '/' && s[i + 1] === '/') {
+      const nl = s.indexOf('\n', i);
+      i = nl < 0 ? s.length : nl;
+      continue;
+    }
+    if (c === '/' && s[i + 1] === '*') {
+      const end = s.indexOf('*/', i + 2);
+      if (end < 0) syntaxError('E5X: unterminated comment.', s, i);
+      i = end + 2;
+      continue;
+    }
+    if (c === '\'' || c === '"') {
+      stack.push({ kind: 'string', quote: c });
+      i++;
+      continue;
+    }
+    if (c === '`') {
+      stack.push({ kind: 'template' });
+      i++;
+      continue;
+    }
+    if (c === '/' && exprCanStart(last)) {
+      const end = scanRegex(s, i);
+      i = end;
+      last = ')';
+      continue;
+    }
+
+    if (c === '(') frame.paren++;
+    else if (c === '[') frame.bracket++;
+    else if (c === '{') frame.brace++;
+    else if (c === ')') {
+      frame.paren--;
+      if (frame.paren === 0 && frame.bracket === 0 && frame.brace === 0 &&
+          !frame.templateExpr && stack.length === 1) {
+        return finish(i + 1);
+      }
+    } else if (c === ']') {
+      if (frame.bracket > 0) frame.bracket--;
+    } else if (c === '}') {
+      if (frame.brace > 0) frame.brace--;
+      if (frame.templateExpr && frame.brace === 0 && frame.paren === 0 && frame.bracket === 0) {
+        stack.pop();
+        last = ')';
+        i++;
+        continue;
+      }
+    } else if (
+      stack.length === 1 && frame.paren === 1 && frame.bracket === 0 && frame.brace === 0 &&
+      sepStart < 0 && last !== '.' && (keywordAt(s, i, 'in') || keywordAt(s, i, 'of'))
+    ) {
+      const word = keywordAt(s, i, 'in') ? 'in' : 'of';
+      sepStart = i;
+      sepEnd = i + word.length;
+      last = '(';
+      i = sepEnd;
+      continue;
+    }
+
+    if (!/[ \t\r\n\f]/.test(c)) last = c;
+    i++;
+  }
+  syntaxError(FOR_EACH, s, open);
+}
+
 function matchParen(s, i) {
   if (s[i] !== '(') syntaxError('E5X: expected "(".', s, i);
   let depth = 0;
@@ -733,7 +1340,8 @@ function matchParen(s, i) {
 
 /**
  * §12.1 default xml namespace = Expression → XML.setDefaultNamespace.
- * The scope chain is not walked. The runtime stores one cell.
+ * The call writes the innermost carrying frame. A function that contains
+ * the statement already pushed that frame.
  */
 function tryDefaultNamespace(s, at, ctx) {
   if (!s.startsWith('default', at)) return null;

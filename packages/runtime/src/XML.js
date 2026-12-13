@@ -176,7 +176,7 @@ const XML_MEMBERS = new Set([
   'elements', 'text', 'comments', 'processingInstructions', 'hasComplexContent',
   'hasSimpleContent', 'valueOf', 'toXMLString', 'toString', '_get', '_hasProperty',
   'addNamespace', 'inScopeNamespaces', 'namespace', 'namespaceDeclarations',
-  'removeNamespace', 'setLocalName', 'setNamespace',
+  'removeNamespace', 'setLocalName', 'setName', 'setNamespace',
   'removeChildAt', 'insertChildAt', 'replaceChildAt',
   'appendChild', 'prependChild', 'insertChildBefore', 'insertChildAfter',
   'setChildren', 'replace',
@@ -187,7 +187,7 @@ const XML_MEMBERS = new Set([
 
 /**
  * Property trap. String keys are [[Get]], [[Put]], and [[Delete]].
- * DOM_NODE stays a host slot so setLocalName can retarget the wrapper.
+ * DOM_NODE stays a host slot so setLocalName and setName can retarget the wrapper.
  *
  * @ecma357 §9.1.1.1 [[Get]](P), §9.1.1.2 [[Put]](P, V), §9.1.1.3 [[Delete]](P)
  * @proof dafny/Core.dfy#Get
@@ -656,12 +656,14 @@ class XML {
   /**
    * Descendants of this XML value. An omitted name or "*" walks every descendant.
    * "@name" selects attributes whose namespace is empty. A QName selects elements
-   * by that name. A canonical integer throws. Any other string is left unqueried.
+   * by that name. A canonical integer throws. A plain string is ToXMLNameString,
+   * new QName(s), so the uri is the walked default namespace. 1.0, 0x10, and 1e2
+   * stay residue.
    *
    * @ecma357 §13.4.4.12 XML.prototype.descendants ([name])
    * @proof dafny/Accessors.dfy#DescendantsByIdent
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/phase2.test.js
    * @param {string|import('./QName').QName} [name]
    * @returns {import('./XMLList').XMLList}
    */
@@ -786,14 +788,16 @@ class XML {
   }
 
   /**
-   * Keep this XML value when the closed test holds. The value is filtered as
-   * a one-item list. A general callback is rejected.
+   * Keep this XML value when the test holds. The value is filtered as
+   * a one-item list. The test is one of the four closed tests, or
+   * { child, equals }: [[Get]] of that child key has one child and that
+   * child equals the string. A general callback is rejected.
    *
    * @ecma357 §11.2.4 XML filtering predicate operator
    * @proof dafny/Accessors.dfy#FilterAccessor
    * @proof-status proven
    * @oracle-test packages/runtime/test/navigate.test.js
-   * @param {{ true?: true, false?: true, kind?: string, localName?: string }} test
+   * @param {{ true: true } | { false: true } | { kind: string } | { localName: string } | { child: string, equals: string }} test
    * @returns {import('./XMLList').XMLList}
    */
   filter(test) {
@@ -1113,6 +1117,25 @@ class XML {
     return this;
   }
 
+  /**
+   * Step 3 is new QName(name). A string other than "*" uses the default
+   * namespace. Text and comment return unchanged. An attribute with a parent
+   * records the step 6 namespace on that parent. The element's own in-scope
+   * list does not change. A stored prefix is not applied.
+   *
+   * @ecma357 §13.4.4.35 XML.prototype.setName (name)
+   * @proof dafny/Names.dfy#SetName
+   * @proof-status proven
+   * @oracle-test packages/runtime/test/set-name.test.js
+   * @param {string|QName} name
+   * @returns {XML}
+   */
+  setName(name) {
+    const next = require('./nsops').setName(this[DOM_NODE], name);
+    if (next !== this[DOM_NODE]) this[DOM_NODE] = next;
+    return this;
+  }
+
   // ===========================================================================
   // Child-list mutations — [[DeleteByIndex]], [[Insert]], [[Replace]]
   // ===========================================================================
@@ -1337,7 +1360,8 @@ class XML {
 }
 
 const {
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 } = require('./settings');
 XML.settings = settings;
 XML.setSettings = setSettings;
@@ -1349,5 +1373,6 @@ module.exports = {
   XML, domNodeKind, parsePropertyKey,
   DOM_NODE_KIND, VALID_NODE_KINDS,
   escapeText, escapeAttr, serialiseNode,
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 };

@@ -19,7 +19,8 @@ export type XmlFilter =
   | { localName: string }
   | { kind: string }
   | { true: true }
-  | { false: true };
+  | { false: true }
+  | { child: string; equals: string };
 
 export class Namespace {
   constructor();
@@ -112,6 +113,7 @@ export class XML {
   namespaceDeclarations(): Namespace[];
   removeNamespace(namespace: Namespace | string | QName): XML;
   setLocalName(name: string): XML;
+  setName(name: string | QName): XML;
   setNamespace(ns: Namespace): XML;
   appendChild(child: XmlHole): XML;
   prependChild(value: XmlHole): XML;
@@ -140,11 +142,19 @@ export function setOwnerDocument(doc: Document): void;
 
 export function isXMLName(name: string): boolean;
 
+/** §12.3 value sequence. An XML value is that node. An XMLList is its items. */
+export function forEachValues(base: unknown): XML[];
+
 export function settings(): XmlSettings;
 export function setSettings(settings?: Partial<XmlSettings> | null): void;
 export function defaultSettings(): XmlSettings;
 export function setDefaultNamespace(uri: string): Namespace;
 export function getDefaultNamespace(): Namespace;
+
+/** §12.1. A function that contains default xml namespace pushes a frame of no namespace. */
+export function enterFunctionContainingDefault(): void;
+/** Pop that frame so the outer uri is the walk's result again. */
+export function popScopeFrame(): void;
 
 export const DOM_NODE_KIND: ReadonlyMap<number, XmlNodeKind>;
 export const VALID_NODE_KINDS: ReadonlySet<XmlNodeKind>;

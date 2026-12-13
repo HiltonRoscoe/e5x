@@ -132,6 +132,7 @@ dafny/
   XmlNames.dfy         — XML 1.0 Fifth Edition Char and Name; Namespaces in XML 1.0 NCName
   XmlParse.dfy         — element fragment for §10.3.1 step 3 and §10.4.1 step 3
   ToXml.dfy            — §10.3.1 ToXMLFromString and §10.4.1 ToXMLListFromString
+  Scope.dfy            — §12.1.1 GetDefaultNamespace: a frame carries [[DefaultNamespace]] or it does not
   Names.dfy            — isXMLName, Namespace and QName constructors, §13.2.2 step 3.b, ToAttributeName, [[GetNamespace]], addNamespace, [[AddInScopeNamespace]], inScopeNamespaces, namespace, namespaceDeclarations, removeNamespace, setLocalName, setNamespace
   Core.dfy             — §9.1.1.1, §9.1.1.6: [[Get]] and [[HasProperty]]
   Prototype.dfy        — §13.4.4: XML.prototype methods (pure functions)

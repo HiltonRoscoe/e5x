@@ -113,7 +113,8 @@ describe('settings and spec serialisation', () => {
     assert.deepStrictEqual(XML.settings(), XML.defaultSettings());
   });
 
-  it('stores one default-namespace cell', () => {
+  it('writes the innermost carrying frame and walks it', () => {
+    const { enterFunctionContainingDefault, popScopeFrame } = require('../src/index');
     const empty = XML.setDefaultNamespace('');
     assert.strictEqual(XML.getDefaultNamespace(), empty);
     assert.strictEqual(empty.uri, '');
@@ -124,12 +125,36 @@ describe('settings and spec serialisation', () => {
     assert.strictEqual(named.uri, 'urn:order');
     assert.strictEqual(named.prefix, null);
     assert.throws(() => XML.setDefaultNamespace(null), TypeError);
+
+    enterFunctionContainingDefault();
+    try {
+      assert.strictEqual(XML.getDefaultNamespace().uri, '');
+      assert.strictEqual(XML.getDefaultNamespace().prefix, '');
+      const inner = XML.setDefaultNamespace('urn:inner');
+      assert.strictEqual(XML.getDefaultNamespace(), inner);
+      assert.strictEqual(inner.uri, 'urn:inner');
+      assert.strictEqual(inner.prefix, null);
+    } finally {
+      popScopeFrame();
+    }
+    assert.strictEqual(XML.getDefaultNamespace().uri, 'urn:order');
+    assert.strictEqual(XML.getDefaultNamespace().prefix, null);
   });
 
   it('accepts the proved QName and Namespace shapes and isXMLName', () => {
-    assert.throws(() => new QName(), TypeError);
-    assert.throws(() => new QName('item'), TypeError);
-    assert.throws(() => new QName('urn:order', 'item'), TypeError);
+    XML.setDefaultNamespace('');
+    const omitted = new QName();
+    assert.strictEqual(omitted.localName, '');
+    assert.strictEqual(omitted.uri, '');
+    const walked = new QName('item');
+    assert.strictEqual(walked.localName, 'item');
+    assert.strictEqual(walked.uri, '');
+    XML.setDefaultNamespace('urn:order');
+    assert.strictEqual(new QName('item').uri, 'urn:order');
+    assert.strictEqual(new QName().uri, 'urn:order');
+    assert.strictEqual(new QName('urn:order', 'item').uri, 'urn:order');
+    assert.strictEqual(new QName('urn:order', 'item').localName, 'item');
+    assert.strictEqual(new QName('', 'item').uri, '');
     const star = new QName('*');
     assert.strictEqual(star.uri, null);
     assert.strictEqual(star.localName, '*');
@@ -142,7 +167,12 @@ describe('settings and spec serialisation', () => {
     assert.strictEqual(new QName(ns, 'item').uri, 'urn:order');
 
     assert.throws(() => new Namespace('p', ''), TypeError);
-    assert.throws(() => new Namespace(new QName(null, 'item')), TypeError);
+    const nullUri = new Namespace(new QName(null, 'item'));
+    assert.strictEqual(nullUri.uri, 'null');
+    assert.strictEqual(nullUri.prefix, null);
+    const starNs = new Namespace(new QName('*'));
+    assert.strictEqual(starNs.uri, 'null');
+    assert.strictEqual(starNs.prefix, null);
     assert.strictEqual(new Namespace().prefix, '');
     assert.strictEqual(new Namespace('p', 'urn:x').prefix, 'p');
 

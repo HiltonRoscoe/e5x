@@ -2,12 +2,15 @@
  * @e5x/syntax lowering.
  *
  * ECMA-357 2nd Edition (December 2005).
- * Each row of the Phase 5 table, the rejected filter, and `for each`.
+ * Each row of the syntax-host table, the rejected filter, and `for each`.
+ * `for each` lowers onto for-of over the §12.3 value sequence.
+ * break and continue in that body stay the host loop.
+ * setName is left as written. XML.prototype.setName runs that call.
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import path from 'node:path';
@@ -88,16 +91,81 @@ describe('§11.1.2 qualified identifier', () => {
     assert.match(out, /new QName\(ns, "local"\)/);
   });
 
-  it('does not rewrite a raw string namespace', () => {
-    assert.throws(() => code('const q = "urn"::item;\n'), /not rewritten/);
+  it('rewrites a string literal through NamespaceFromUriString', () => {
+    const out = code('const q = "urn"::item;\nconst e = \'\'::item;\n');
+    assert.match(out, /new QName\(new Namespace\("urn"\), "item"\)/);
+    assert.match(out, /new QName\(new Namespace\(''\), "item"\)/);
+    assert.match(out, /import \{ QName, Namespace \} from '@e5x\/runtime'/);
   });
 
-  it('does not rewrite a null-uri QName', () => {
-    assert.throws(() => code('const q = new QName(null, "x")::y;\n'), /not rewritten/);
-    assert.throws(() => code('const q = new QName("*")::y;\n'), /not rewritten/);
+  it('rewrites a null-uri QName through new Namespace', () => {
+    const out = code('const a = new QName(null, "x")::y;\nconst b = new QName("*")::y;\n');
+    assert.match(out, /new QName\(new Namespace\(new QName\(null, "x"\)\), "y"\)/);
+    assert.match(out, /new QName\(new Namespace\(new QName\("\*"\)\), "y"\)/);
+  });
+
+  it('rewrites *::local as a null namespace', () => {
+    const out = code('const q = *::local;\nconst n = a * b;\nconst m = a * *::b;\n');
+    assert.match(out, /new QName\(null, "local"\)/);
+    assert.match(out, /a \* b/);
+    assert.match(out, /a \* new QName\(null, "b"\)/);
+    assert.doesNotMatch(out, /\*::/);
+  });
+
+  it('does not rewrite null or new QName(name) other than "*"', () => {
+    assert.throws(() => code('const q = null::item;\n'), /not rewritten/);
+    assert.throws(() => code('const q = new QName()::y;\n'), /not rewritten/);
+    assert.throws(() => code('const q = new QName("local")::y;\n'), /not rewritten/);
+  });
+
+  it('runs a string, a string variable, a null-uri QName, and *', () => {
+    const dir = mkdtempSync(path.join(repo, '.e5x-qual-'));
+    const file = path.join(dir, 'qual.e5x.js');
+    writeFileSync(file, [
+      "import '@e5x/runtime/node';",
+      'const ns = "urn:order";',
+      'const fromLit = "urn:order"::item;',
+      'const fromVar = ns::item;',
+      'const fromEmpty = ""::item;',
+      'const fromNull = new QName(null, "x")::y;',
+      'const fromStar = new QName("*")::y;',
+      'const fromAny = *::local;',
+      'const fromNamed = new QName("urn:order", "soap")::Body;',
+      'const fields = (q) => [q.uri, q.localName];',
+      'console.log(JSON.stringify({',
+      '  lit: fields(fromLit),',
+      '  variable: fields(fromVar),',
+      '  empty: fields(fromEmpty),',
+      '  nullQName: fields(fromNull),',
+      '  starQName: fields(fromStar),',
+      '  any: fields(fromAny),',
+      '  named: fields(fromNamed)',
+      '}));',
+      ''
+    ].join('\n'));
+    try {
+      const run = spawnSync(process.execPath, [
+        '--import',
+        './packages/syntax/src/register.js',
+        file
+      ], { encoding: 'utf8', cwd: repo });
+      assert.strictEqual(run.status, 0, run.stderr || run.stdout);
+      assert.deepStrictEqual(JSON.parse(run.stdout), {
+        lit: ['urn:order', 'item'],
+        variable: ['urn:order', 'item'],
+        empty: ['', 'item'],
+        nullQName: ['null', 'y'],
+        starQName: ['null', 'y'],
+        any: [null, 'local'],
+        named: ['urn:order', 'Body']
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('leaves new QName("local") and setName as written', () => {
+    // The constructor walks the chain. setName is not rewritten into a method.
     const out = code('new QName("local");\nsetName("a");\n');
     assert.match(out, /new QName\("local"\)/);
     assert.match(out, /setName\("a"\)/);
@@ -120,12 +188,35 @@ describe('§11.2.4 filtering predicate', () => {
     assert.match(out, /base\.filter\(\{ false: true \}\)/);
   });
 
+  it('lowers a child key compared with a string', () => {
+    const out = code([
+      'order.(item == "Tea")',
+      "list.(item == 'Tea')",
+      'base.(* == "Tea")',
+      'order.( item == "Tea" )'
+    ].join('\n'));
+    assert.match(out, /order\.filter\(\{ child: "item", equals: "Tea" \}\)/);
+    assert.match(out, /list\.filter\(\{ child: "item", equals: "Tea" \}\)/);
+    assert.match(out, /base\.filter\(\{ child: "\*", equals: "Tea" \}\)/);
+    assert.doesNotMatch(out, /\bwith\b/);
+  });
+
   it('rejects any other filter and points at for...of', () => {
-    assert.throws(() => code('base.(x > 1)'), (err) => {
-      assert.match(err.message, /filter/);
-      assert.match(err.message, /for\.\.\.of/);
-      return true;
-    });
+    for (const src of [
+      'base.(x > 1)',
+      'order.(x > 1)',
+      'order.(item > "Tea")',
+      'order.(foo())',
+      'order.(@id == "1")',
+      'order.("Tea" == item)'
+    ]) {
+      assert.throws(() => code(src), (err) => {
+        assert.ok(err instanceof SyntaxError);
+        assert.match(err.message, /filter/);
+        assert.match(err.message, /for\.\.\.of/);
+        return true;
+      });
+    }
   });
 });
 
@@ -135,14 +226,110 @@ describe('§12.1 default xml namespace', () => {
     const out = code(src);
     assert.match(out, /XML\.setDefaultNamespace\('urn:order'\)/);
     assert.match(out, /import \{ xml, XML \} from '@e5x\/runtime'/);
+    assert.doesNotMatch(out, /enterFunctionContainingDefault/);
+  });
+
+  it('pushes and pops a frame around a function that contains the statement', () => {
+    const out = code([
+      'function outer() {',
+      '  default xml namespace = "urn:outer";',
+      '  function inner() {',
+      '    default xml namespace = "urn:inner";',
+      '  }',
+      '}',
+      'function plain() { const x = 1; }',
+      'function holder() {',
+      '  function inner() { default xml namespace = "urn:inner"; }',
+      '}',
+      'const arrow = () => { default xml namespace = "urn:arrow"; };',
+      ''
+    ].join('\n'));
+    assert.match(out, /function outer\(\) \{ enterFunctionContainingDefault\(\); try \{/);
+    assert.match(out, /function inner\(\) \{ enterFunctionContainingDefault\(\); try \{/);
+    assert.match(out, /finally \{ popScopeFrame\(\); \}/);
+    assert.match(out, /function plain\(\) \{ const x = 1; \}/);
+    assert.doesNotMatch(out, /function holder\(\) \{ enterFunctionContainingDefault/);
+    assert.match(out, /const arrow = \(\) => \{ enterFunctionContainingDefault\(\); try \{/);
+    assert.match(out, /import \{ XML, enterFunctionContainingDefault, popScopeFrame \} from '@e5x\/runtime'/);
+    assert.doesNotMatch(out, /\bwith\b/);
+  });
+
+  it('restores the outer uri after the nested function returns', () => {
+    const dir = mkdtempSync(path.join(repo, '.e5x-scope-'));
+    const file = path.join(dir, 'scope.e5x.js');
+    writeFileSync(file, [
+      "import '@e5x/runtime/node';",
+      "import { QName } from '@e5x/runtime';",
+      "default xml namespace = 'urn:outer';",
+      'function inner() {',
+      "  default xml namespace = 'urn:inner';",
+      '  const node = <item/>;',
+      '  return { uri: node.namespace().uri, q: new QName("item").uri };',
+      '}',
+      'function plain() {',
+      '  return <item/>.namespace().uri;',
+      '}',
+      'let threw = false;',
+      'function boom() {',
+      "  default xml namespace = 'urn:boom';",
+      "  throw new Error('x');",
+      '}',
+      'try { boom(); } catch (e) { threw = e instanceof Error; }',
+      'const after = <item/>;',
+      'const seen = inner();',
+      'console.log(JSON.stringify({',
+      '  seen, plain: plain(), after: after.namespace().uri, threw,',
+      '  q: new QName("item").uri',
+      '}));',
+      ''
+    ].join('\n'));
+    try {
+      const run = spawnSync(process.execPath, [
+        '--import',
+        './packages/syntax/src/register.js',
+        file
+      ], { encoding: 'utf8', cwd: repo });
+      assert.strictEqual(run.status, 0, run.stderr || run.stdout);
+      assert.deepStrictEqual(JSON.parse(run.stdout), {
+        seen: { uri: 'urn:inner', q: 'urn:inner' },
+        plain: 'urn:outer',
+        after: 'urn:outer',
+        threw: true,
+        q: 'urn:outer'
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
-describe('for each', () => {
-  it('is a syntax error with the filter pointer', () => {
-    assert.throws(() => code('for each (const x of list) {}'), (err) => {
-      assert.match(err.message, /filter/);
-      assert.match(err.message, /for\.\.\.of/);
+describe('§12.3 for each', () => {
+  it('lowers both spellings onto for-of over the value sequence', () => {
+    const inn = code('for each (const x in list) { if (x) break; }');
+    assert.match(inn, /for \(const x of forEachValues\(list\)\) \{ if \(x\) break; \}/);
+    assert.match(inn, /import \{ forEachValues \} from '@e5x\/runtime'/);
+    assert.doesNotMatch(inn, /for each/);
+
+    const ofEach = code('for each (let item of order..item) {}');
+    assert.match(ofEach, /for \(let item of forEachValues\(order\.descendants\("item"\)\)\)/);
+
+    const bare = code('for each (var x in <order/>) {}');
+    assert.match(bare, /for \(var x of forEachValues\(xml`<order\/>`\)\)/);
+    assert.match(bare, /import \{ xml, forEachValues \} from '@e5x\/runtime'/);
+
+    const nested = code('for each (const node in order.(localName == "item")) {}');
+    assert.match(nested, /for \(const node of forEachValues\(order\.filter\(\{ localName: "item" \}\)\)\)/);
+
+    const quoted = code('for each (const x in `a)b`) {}');
+    assert.match(quoted, /for \(const x of forEachValues\(`a\)b`\)\)/);
+
+    const commented = code('for each (const x /*)*/ in list) {}');
+    assert.match(commented, /for \(const x \/\*\)\*\/ of forEachValues\(list\)\)/);
+  });
+
+  it('rejects a header that is not (lhs in expr) or (lhs of expr)', () => {
+    assert.throws(() => code('for each (const x) {}'), (err) => {
+      assert.match(err.message, /for each expects \(lhs in expr\) or \(lhs of expr\)/);
       return true;
     });
   });
@@ -151,6 +338,39 @@ describe('for each', () => {
     const out = code("const s = 'for each';\n// for each\nfor (const x of list) {}\n");
     assert.match(out, /for each/);
     assert.match(out, /for \(const x of list\)/);
+    assert.doesNotMatch(out, /forEachValues/);
+  });
+
+  it('runs the value sequence, not the children', () => {
+    const dir = mkdtempSync(path.join(repo, '.e5x-each-'));
+    const file = path.join(dir, 'each.e5x.js');
+    writeFileSync(file, [
+      "import '@e5x/runtime/node';",
+      'const order = <order><item>Tea</item><item>Cake</item></order>;',
+      'const names = [];',
+      'for each (const node in order) names.push(node.localName());',
+      'const texts = [];',
+      'for each (const node of order.children()) texts.push(node.toString());',
+      'let threw = false;',
+      'try { for each (const node in 1) names.push("no"); } catch (e) { threw = e instanceof TypeError; }',
+      'console.log(JSON.stringify({ names, texts, threw }));',
+      ''
+    ].join('\n'));
+    try {
+      const run = spawnSync(process.execPath, [
+        '--import',
+        './packages/syntax/src/register.js',
+        file
+      ], { encoding: 'utf8', cwd: repo });
+      assert.strictEqual(run.status, 0, run.stderr || run.stdout);
+      assert.deepStrictEqual(JSON.parse(run.stdout), {
+        names: ['order'],
+        texts: ['Tea', 'Cake'],
+        threw: true
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

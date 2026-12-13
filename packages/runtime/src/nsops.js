@@ -1,12 +1,14 @@
 'use strict';
 
 // Parent-aware namespace methods. Heap.dfy walks [[Parent]]. An attribute's
-// parent is its owner element. Names.dfy#RemoveNamespace, SetLocalName, and
-// SetNamespace are the updates. An attribute setNamespace stops after the
-// name change. A null uri throws, which is [[GetNamespace]] step 1.
+// parent is its owner element. Names.dfy#RemoveNamespace, SetLocalName,
+// SetNamespace, and SetName are the updates. An attribute setNamespace stops
+// after the name change. SetName step 7.b calls [[AddInScopeNamespace]] on
+// an attribute's parent. A null uri throws, which is [[GetNamespace]] step 1.
 
 const { makeNamespace } = require('./Namespace');
 const { QName } = require('./QName');
+const { getDefaultNamespace } = require('./settings');
 const { getBindings, addBinding, removeBinding, dropFirstBinding } = require('./nsbind');
 const { elementUri, attributeUri, setNameUri, hasNameUri, getNameUri } = require('./nameuri');
 
@@ -272,6 +274,66 @@ function setNamespace(node, value) {
   return renamed;
 }
 
+// Steps 2 and 3. A null-uri QName is the localName string, then the
+// one-argument constructor. Some("") is a uri, so it is copied.
+// "*" is a null uri. new QName(name) for every other string stores
+// GetDefaultNamespace().uri. The one-argument constructor still throws
+// for that string; this call is the proved result of new QName(name).
+function constructedSetName(name) {
+  if (name instanceof QName) {
+    if (name.uri === null) return constructedSetName(name.localName);
+    return new QName(name);
+  }
+  if (typeof name !== 'string') {
+    throw new TypeError('E5X: setName expects a string or a QName.');
+  }
+  if (name === '*') return new QName(name);
+  return new QName(getDefaultNamespace(), name);
+}
+
+// Step 6. QNamePrefix is None. A present uri is NamespaceTwo(None, uri).
+// A null uri is NamespaceFromNullUriQName: ToString of null is "null".
+function setNameNamespace(q) {
+  if (q.uri === null) return { uri: 'null', prefix: null };
+  if (q.uri === '') return { uri: '', prefix: '' };
+  return { uri: q.uri, prefix: null };
+}
+
+/**
+ * @ecma357 §13.4.4.35 XML.prototype.setName (name)
+ * @proof dafny/Names.dfy#SetName
+ * @proof-status proven
+ *   Text and comment return at step 1. A processing-instruction takes the
+ *   constructed local name. An element runs step 8, and the list does not
+ *   grow. An attribute with a parent is HeapMut.dfy HeapSetName step 7.b.
+ * @param {Node} node
+ * @param {string|QName} name
+ * @returns {Node}
+ */
+function setName(node, name) {
+  const kind = node.nodeType;
+  if (kind === 3 || kind === 4 || kind === 8) return node;
+  if (kind !== 1 && kind !== 2 && kind !== 7) return node;
+  if (kind === 7 && !node.target) return node;
+
+  const built = constructedSetName(name);
+  const local = built.localName;
+  let renamed = node;
+  if (localNameOf(node) !== local) {
+    renamed = replaceNode(node, local, kind === 7 ? null : built.uri);
+  } else if (kind !== 7 && nodeUri(node) !== built.uri) {
+    setNameUri(renamed, built.uri);
+  }
+
+  if (kind === 1) addInScope(renamed, setNameNamespace(built));
+  else if (kind === 2) {
+    const owner = renamed.ownerElement || null;
+    if (owner) addInScope(owner, setNameNamespace(built));
+  }
+  return renamed;
+}
+
 module.exports = {
-  inScopeNamespaces, namespaceDeclarations, namespaceOf, removeNamespace, setLocalName, setNamespace
+  inScopeNamespaces, namespaceDeclarations, namespaceOf, removeNamespace,
+  setLocalName, setName, setNamespace
 };

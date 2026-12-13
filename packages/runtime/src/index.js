@@ -11,10 +11,12 @@
  * Editors: HeapMut.dfy ([[Put]], [[Delete]], appendChild, replace) and Internal.dfy (addXml).
  * Constructors: Construct.dfy (createElement, createList).
  * Literals: Initialiser.dfy (xml, xmlList) and ToXml.dfy (string constructors).
+ * Statements: Statements.dfy ForEach (forEachValues), and the §12.1.1 scope chain.
  */
 const { XML, domNodeKind, parsePropertyKey, DOM_NODE_KIND, VALID_NODE_KINDS,
         escapeText, escapeAttr, serialiseNode,
-        settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+        settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+        enterFunctionContainingDefault, popScopeFrame
       } = require('./XML');
 const { QName } = require('./QName');
 const { XMLList } = require('./XMLList');
@@ -24,6 +26,7 @@ const { xml, xmlList } = require('./template');
 const { setDOMParser } = require('./fromString');
 const { isXMLName } = require('./xmlname');
 const { addXml } = require('./edit');
+const { forEachValues } = require('./navigate');
 
 module.exports = {
   XML, QName, XMLList, Namespace, NoNamespace,
@@ -31,6 +34,7 @@ module.exports = {
   escapeText, escapeAttr, serialiseNode,
   DOM_NODE_KIND, VALID_NODE_KINDS,
   createElement, createList, setOwnerDocument,
-  xml, xmlList, setDOMParser, isXMLName, addXml,
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  xml, xmlList, setDOMParser, isXMLName, addXml, forEachValues,
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 };

@@ -8,6 +8,8 @@
  * @proof dafny/Settings.dfy#SetSettings
  * @proof dafny/Names.dfy#NamespaceFromUriString
  * @proof dafny/Names.dfy#NamespaceFromQName
+ * @proof dafny/Names.dfy#ToStringNull
+ * @proof dafny/Names.dfy#NamespaceFromNullUriQName
  * @proof dafny/Names.dfy#IsXmlName
  * @proof dafny/Names.dfy#NamespaceTwo
  * @proof dafny/Names.dfy#ToAttributeName
@@ -109,6 +111,16 @@ describe('§13.2.2 Namespace constructor and §13.2.4.2 toString', () => {
     const emptyUri = N.NamespaceFromQName(qname('', 'a'));
     assert.strictEqual(nsUri(emptyUri), '');
     assert.strictEqual(nsPrefix(emptyUri), null);
+  });
+
+  it('step 3.c stringifies a null uri as "null" and leaves the prefix undefined', () => {
+    assert.strictEqual(h.dafnyStr(N.ToStringNull()), 'null');
+    const star = N.NamespaceFromNullUriQName(qname(null, '*'));
+    assert.strictEqual(nsUri(star), 'null');
+    assert.strictEqual(nsPrefix(star), null);
+    const named = N.NamespaceFromNullUriQName(qname(null, 'x'));
+    assert.strictEqual(nsUri(named), 'null');
+    assert.strictEqual(nsPrefix(named), null);
   });
 
   it('sets an undefined prefix for a non-empty uri string and an empty prefix for ""', () => {
@@ -505,6 +517,25 @@ describe('QName and Namespace refinement', () => {
     assert.deepStrictEqual(runtimeQNameFields(runtimeCopied), dafnyQNameFields(dafnyCopied));
   });
 
+  it('Refinement: a string namespace is NamespaceFromUriString', () => {
+    const dafnyNamed = N.QNameConstruct(
+      ds('item'),
+      E4XNames.QNameNsArg.create_QnNamespace(N.NamespaceFromUriString(ds('urn:order')))
+    );
+    assert.deepStrictEqual(
+      runtimeQNameFields(new QName('urn:order', 'item')),
+      dafnyQNameFields(dafnyNamed)
+    );
+
+    const dafnyEmpty = N.QNameConstruct(
+      ds('item'),
+      E4XNames.QNameNsArg.create_QnNamespace(N.NamespaceFromUriString(ds('')))
+    );
+    const runtimeEmpty = new QName('', 'item');
+    assert.deepStrictEqual(runtimeQNameFields(runtimeEmpty), dafnyQNameFields(dafnyEmpty));
+    assert.strictEqual(runtimeEmpty.uri, '');
+  });
+
   it('Refinement: empty uri still uses the brace encoding', () => {
     const dafnyNamed = N.QNameConstruct(
       ds('a'),
@@ -563,5 +594,47 @@ describe('QName and Namespace refinement', () => {
       runtimeNamespaceFields(runtimeEmpty),
       dafnyNamespaceFields(dafnyEmpty)
     );
+
+    assert.deepStrictEqual(
+      runtimeNamespaceFields(new Namespace(new QName(null, 'x'))),
+      dafnyNamespaceFields(N.NamespaceFromNullUriQName(qname(null, 'x')))
+    );
+    assert.deepStrictEqual(
+      runtimeNamespaceFields(new Namespace(new QName('*'))),
+      dafnyNamespaceFields(N.NamespaceFromNullUriQName(qname(null, '*')))
+    );
+  });
+
+  it('Refinement: an omitted namespace walks GetDefaultNamespace', () => {
+    const {
+      setDefaultNamespace, enterFunctionContainingDefault, popScopeFrame
+    } = require('../../packages/runtime/src/settings');
+    const Stmt = oracle.E4XStatements.__default;
+    const absent = E4XNames.QNameNsArg.create_QnAbsent();
+
+    setDefaultNamespace('');
+    const zero = Stmt.InitialScopeChain();
+    const dafnyEmpty = N.QNameConstruct(ds(''), absent, zero);
+    const runtimeEmpty = new QName();
+    assert.deepStrictEqual(runtimeQNameFields(runtimeEmpty), dafnyQNameFields(dafnyEmpty));
+    assert.strictEqual(runtimeEmpty.uri, '');
+
+    setDefaultNamespace('urn:order');
+    const chain = Stmt.DefaultXmlNamespace(Stmt.InitialScopeChain(), ds('urn:order'));
+    const dafnyLocal = N.QNameConstruct(ds('local'), absent, chain);
+    assert.deepStrictEqual(runtimeQNameFields(new QName('local')), dafnyQNameFields(dafnyLocal));
+
+    enterFunctionContainingDefault();
+    try {
+      const entered = Stmt.EnterFunctionContainingDefault(chain);
+      const hidden = N.QNameConstruct(ds('local'), absent, entered);
+      assert.strictEqual(new QName('local').uri, qUri(hidden));
+      assert.strictEqual(new QName('local').uri, '');
+      assert.strictEqual(new QName('*').uri, null);
+    } finally {
+      popScopeFrame();
+      setDefaultNamespace('');
+    }
+    assert.strictEqual(new QName('local').uri, '');
   });
 });

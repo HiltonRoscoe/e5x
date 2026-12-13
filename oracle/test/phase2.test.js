@@ -17,7 +17,11 @@
  * @proof dafny/Initialiser.dfy#XmlInitialiser
  * @proof dafny/Initialiser.dfy#XmlListInitialiser
  * @proof dafny/Statements.dfy#InitialXmlContext
+ * @proof dafny/Statements.dfy#InitialScopeChain
  * @proof dafny/Statements.dfy#DefaultXmlNamespace
+ * @proof dafny/Statements.dfy#EnterFunctionContainingDefault
+ * @proof dafny/Scope.dfy#GetDefaultNamespace
+ * @proof dafny/Scope.dfy#PopScopeFrame
  * @proof dafny/Identifiers.dfy#AttributeFromSelector
  * @proof dafny/Identifiers.dfy#AttributeFromQualified
  * @proof dafny/Identifiers.dfy#AttributeFromExpression
@@ -37,13 +41,15 @@ const h = require('./helpers');
 
 const {
   _dafny, E4XTypes, E4XSettings, E4XConvert,
-  E4XLexical, E4XInitialiser, E4XIdentifiers, E4XAccessors, E4XStatements
+  E4XLexical, E4XInitialiser, E4XIdentifiers, E4XAccessors, E4XStatements, E4XScope
 } = oracle;
 const Lex = E4XLexical.__default;
 const Init = E4XInitialiser.__default;
 const Ident = E4XIdentifiers.__default;
 const Acc = E4XAccessors.__default;
 const Stmt = E4XStatements.__default;
+const Scope = E4XScope.__default;
+const Frame = E4XScope.ScopeFrame;
 const CK = E4XLexical.ContextKeyword;
 const HV = E4XInitialiser.HoleValue;
 const QN = E4XIdentifiers.QualNs;
@@ -116,6 +122,12 @@ function asmText(s, hs = noHoles()) {
   const r = Init.AssembleXml(ds(s), hs);
   assert.strictEqual(r.is_AsmOk, true, 'assemble ' + s);
   return h.dafnyStr(r.text);
+}
+
+function walkedNamespace(chain) {
+  const r = Scope.GetDefaultNamespace(chain);
+  assert.strictEqual(r.is_GotDefault, true);
+  return r.ns;
 }
 
 function expectInit(s, hs, ns, opts) {
@@ -374,7 +386,7 @@ describe('§11.1.4 and §11.1.5 initialisers', () => {
   });
 
   it('passes the context namespace string into the constructor', () => {
-    const ns = Stmt.DefaultXmlNamespace(ns0(), ds('http://example/ns'));
+    const ns = walkedNamespace(Stmt.DefaultXmlNamespace(Stmt.InitialScopeChain(), ds('http://example/ns')));
     const node = expectInit('<a><b/></a>', noHoles(), ns, defaults());
     assert.strictEqual(uriOf(node), 'http://example/ns');
     assert.strictEqual(uriOf(node.children[0]), 'http://example/ns');
@@ -430,10 +442,42 @@ describe('§11.1.2 qualified identifiers and §11.1.3 wildcard', () => {
     assert.strictEqual(qUri(fromQ.q), 'http://e');
     assert.strictEqual(qLocal(fromQ.q), 'Body');
 
-    assert.strictEqual(
-      Ident.QualifiedIdentifier(QN.create_QualQName(qname(null, 'soap')), ds('Body')).is_QualUnresolved,
-      true
+    const fromNull = Ident.QualifiedIdentifier(
+      QN.create_QualQName(qname(null, 'soap')),
+      ds('Body')
     );
+    assert.strictEqual(fromNull.is_QualValue, true);
+    assert.strictEqual(qUri(fromNull.q), 'null');
+    assert.strictEqual(qLocal(fromNull.q), 'Body');
+
+    const fromStar = Ident.QualifiedIdentifier(
+      QN.create_QualQName(qname(null, '*')),
+      ds('item')
+    );
+    assert.strictEqual(qUri(fromStar.q), 'null');
+    assert.strictEqual(qLocal(fromStar.q), 'item');
+
+    const fromNullX = Ident.QualifiedIdentifier(
+      QN.create_QualQName(qname(null, 'x')),
+      ds('item')
+    );
+    assert.strictEqual(qUri(fromNullX.q), 'null');
+    assert.strictEqual(qLocal(fromNullX.q), 'item');
+
+    const fromString = Ident.QualifiedIdentifier(
+      QN.create_QualString(ds('http://e')),
+      ds('Body')
+    );
+    assert.strictEqual(qUri(fromString.q), 'http://e');
+    assert.strictEqual(qLocal(fromString.q), 'Body');
+
+    const fromEmpty = Ident.QualifiedIdentifier(
+      QN.create_QualString(ds('')),
+      ds('Body')
+    );
+    assert.strictEqual(fromEmpty.is_QualValue, true);
+    assert.strictEqual(qUri(fromEmpty.q), '');
+
     assert.strictEqual(
       Ident.QualifiedIdentifier(QN.create_QualResidue(), ds('Body')).is_QualUnresolved,
       true
@@ -452,27 +496,55 @@ describe('§11.2.3 descendant accessor', () => {
     ]);
   }
 
-  it('walks * and @id, and leaves a residue string unqueried', () => {
+  it('walks * and @id, and walks a plain name with the constructor uri', () => {
     const root = tree();
-    const all = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('*'));
+    const empty = Stmt.InitialScopeChain();
+    const ns = namespace('http://e', null);
+    const nsChain = _dafny.Seq.of(Frame.create_CarriesDefault(ns));
+    const all = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('*'), nsChain);
     assert.strictEqual(all.is_DescNodes, true);
     assert.strictEqual(all.items.length, 3);
     assert.strictEqual(localOf(all.items[0]), 'name');
     assert.strictEqual(valueOf(all.items[1]), 't');
     assert.strictEqual(valueOf(all.items[2]), 's');
 
-    const residue = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('name'));
-    assert.strictEqual(residue.is_DescResidue, true);
-    const numeric = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('0'));
+    const numeric = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('0'), nsChain);
     assert.strictEqual(numeric.is_DescTypeError, true);
 
-    const at = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('@id'));
+    const at = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('@id'), nsChain);
     assert.strictEqual(at.items.length, 1);
     assert.strictEqual(valueOf(at.items[0]), '1');
     assert.strictEqual(uriOf(at.items[0]), '');
     const star = Acc.DescendantsByIdent(DX.create_DescXml(root), ds('@*'));
     assert.strictEqual(star.items.length, 1);
     assert.strictEqual(valueOf(star.items[0]), '1');
+
+    const matched = element('name', '', [textT()]);
+    const host = element('root', '', [matched]);
+    const found = Acc.DescendantsByIdent(DX.create_DescXml(host), ds('name'), empty);
+    assert.strictEqual(found.is_DescNodes, true);
+    assert.strictEqual(found.items.length, 1);
+    assert.strictEqual(localOf(found.items[0]), 'name');
+    assert.strictEqual(uriOf(found.items[0]), '');
+
+    const foreign = element('name', 'http://e', [textT()]);
+    const other = element('name', '', []);
+    const mixed = element('root', null, [foreign, other]);
+    const hit = Acc.DescendantsByIdent(DX.create_DescXml(mixed), ds('name'), nsChain);
+    assert.strictEqual(hit.items.length, 1);
+    assert.strictEqual(uriOf(hit.items[0]), 'http://e');
+    const viaOuter = Acc.DescendantsByIdent(
+      DX.create_DescXml(mixed),
+      ds('name'),
+      _dafny.Seq.of(Frame.create_NoDefaultNamespace(), nsChain[0])
+    );
+    assert.strictEqual(viaOuter.items.length, 1);
+    assert.strictEqual(uriOf(viaOuter.items[0]), 'http://e');
+
+    for (const spelling of ['1.0', '0x10', '1e2']) {
+      const residue = Acc.DescendantsByIdent(DX.create_DescXml(root), ds(spelling), empty);
+      assert.strictEqual(residue.is_DescResidue, true, spelling);
+    }
   });
 
   it('accepts a QName, an AttributeName, and anyname, and does not append list items', () => {
@@ -507,9 +579,64 @@ describe('§11.2.3 descendant accessor', () => {
       true
     );
     assert.strictEqual(
-      Acc.DescendantsByIdent(DX.create_DescOther(), ds('name')).is_DescTypeError,
+      Acc.DescendantsByIdent(DX.create_DescOther(), ds('name'), Stmt.InitialScopeChain()).is_DescTypeError,
       true
     );
+  });
+
+  it('agrees with the runtime on a plain name and the walked uri', () => {
+    const { parseHTML, DOMParser } = require('linkedom');
+    const {
+      XML, setDOMParser, setOwnerDocument, setDefaultNamespace
+    } = require('../../packages/runtime/src/index');
+    const { document } = parseHTML('<!DOCTYPE html><html></html>');
+    setOwnerDocument(document);
+    setDOMParser(DOMParser);
+    const ToXml = oracle.E4XToXml.__default;
+    const source = '<order><item>Tea</item></order>';
+    const opts = E4XSettings.__default.DefaultSettings();
+
+    setDefaultNamespace('');
+    const bare = ToXml.ToXMLFromString(ds(source), ds(''), opts);
+    assert.strictEqual(bare.is_ToXmlNode, true);
+    const missed = Acc.DescendantsByIdent(
+      DX.create_DescXml(bare.node), ds('item'), Stmt.InitialScopeChain()
+    );
+    assert.strictEqual(missed.is_DescNodes, true);
+    assert.strictEqual(missed.items.length, 0);
+    assert.strictEqual(new XML(source).descendants('item').length(), 0);
+
+    setDefaultNamespace('urn:order');
+    try {
+      const chain = Stmt.DefaultXmlNamespace(Stmt.InitialScopeChain(), ds('urn:order'));
+      const parsed = ToXml.ToXMLFromString(ds(source), ds('urn:order'), opts);
+      assert.strictEqual(parsed.is_ToXmlNode, true);
+      const found = Acc.DescendantsByIdent(DX.create_DescXml(parsed.node), ds('item'), chain);
+      assert.strictEqual(found.is_DescNodes, true);
+      assert.strictEqual(found.items.length, 1);
+      assert.strictEqual(localOf(found.items[0]), 'item');
+      assert.strictEqual(uriOf(found.items[0]), 'urn:order');
+      assert.strictEqual(valueOf(found.items[0].children[0]), 'Tea');
+      const host = new XML(source);
+      assert.strictEqual(host.descendants('item').length(), found.items.length);
+      assert.strictEqual(host.descendants('item').toString(), 'Tea');
+      assert.strictEqual(host.descendants('item').item(0).name().uri, 'urn:order');
+      for (const spelling of ['1.0', '0x10', '1e2']) {
+        assert.strictEqual(
+          Acc.DescendantsByIdent(DX.create_DescXml(parsed.node), ds(spelling), chain).is_DescResidue,
+          true,
+          spelling
+        );
+        assert.throws(() => host.descendants(spelling), TypeError);
+      }
+      assert.strictEqual(
+        Acc.DescendantsByIdent(DX.create_DescXml(parsed.node), ds('0'), chain).is_DescTypeError,
+        true
+      );
+      assert.throws(() => host.descendants('0'), TypeError);
+    } finally {
+      setDefaultNamespace('');
+    }
   });
 });
 
@@ -519,46 +646,139 @@ describe('§11.2.4 filter', () => {
     const b = element('b', null, []);
     const text = h.makeText(oracle, 't');
     const list = FB.create_FilterList(_dafny.Seq.of(a, b, a, text));
+    const chain = Stmt.InitialScopeChain();
+    const framed = _dafny.Seq.of(Frame.create_WithXml(a), chain[0]);
+    assert.strictEqual(h.dafnyStr(walkedNamespace(framed).uri), '');
+    assert.strictEqual(h.dafnyStringOption(walkedNamespace(framed).prefix), '');
+    assert.strictEqual(Scope.PopScopeFrame(framed)[0].is_CarriesDefault, true);
 
-    const named = Acc.FilterAccessor(list, FT.create_FilterLocalName(ds('a')));
+    const named = Acc.FilterAccessor(chain, list, FT.create_FilterLocalName(ds('a')));
     assert.strictEqual(named.is_FilterNodes, true);
     assert.strictEqual(named.items.length, 2);
     assert.strictEqual(localOf(named.items[0]), 'a');
     assert.strictEqual(localOf(named.items[1]), 'a');
 
-    const texts = Acc.FilterAccessor(list, FT.create_FilterKind(E4XTypes.NodeKind.create_Text()));
+    const texts = Acc.FilterAccessor(chain, list, FT.create_FilterKind(E4XTypes.NodeKind.create_Text()));
     assert.strictEqual(texts.items.length, 1);
     assert.strictEqual(valueOf(texts.items[0]), 't');
 
-    const noneKept = Acc.FilterAccessor(list, FT.create_FilterFalse());
+    const noneKept = Acc.FilterAccessor(framed, list, FT.create_FilterFalse());
     assert.strictEqual(noneKept.items.length, 0);
-    const all = Acc.FilterAccessor(list, FT.create_FilterTrue());
+    const all = Acc.FilterAccessor(chain, list, FT.create_FilterTrue());
     assert.strictEqual(all.items.length, 4);
 
-    const self = Acc.FilterAccessor(FB.create_FilterXml(a), FT.create_FilterLocalName(ds('a')));
+    const self = Acc.FilterAccessor(chain, FB.create_FilterXml(a), FT.create_FilterLocalName(ds('a')));
     assert.strictEqual(self.items.length, 1);
     assert.strictEqual(localOf(self.items[0]), 'a');
     const childName = element('p', null, [a]);
     const notChild = Acc.FilterAccessor(
+      chain,
       FB.create_FilterXml(childName),
       FT.create_FilterLocalName(ds('a'))
     );
     assert.strictEqual(notChild.items.length, 0);
-    assert.strictEqual(Acc.FilterAccessor(FB.create_FilterOther(), FT.create_FilterTrue()).is_FilterTypeError, true);
+    assert.strictEqual(
+      Acc.FilterAccessor(chain, FB.create_FilterOther(), FT.create_FilterTrue()).is_FilterTypeError,
+      true
+    );
+    const namedOnFrame = Acc.FilterAccessor(framed, list, FT.create_FilterLocalName(ds('a')));
+    assert.strictEqual(namedOnFrame.items.length, named.items.length);
   });
 });
 
 describe('§12.1 default xml namespace', () => {
   it('starts from no namespace and stores an empty prefix as None when the uri is not empty', () => {
-    const initial = Stmt.InitialXmlContext();
+    const initialNs = Stmt.InitialXmlContext();
+    assert.strictEqual(h.dafnyStr(initialNs.uri), '');
+    assert.strictEqual(h.dafnyStringOption(initialNs.prefix), '');
+    const chain = Stmt.InitialScopeChain();
+    const initial = walkedNamespace(chain);
     assert.strictEqual(h.dafnyStr(initial.uri), '');
     assert.strictEqual(h.dafnyStringOption(initial.prefix), '');
-    const cleared = Stmt.DefaultXmlNamespace(initial, ds(''));
-    assert.strictEqual(h.dafnyStr(cleared.uri), '');
-    assert.strictEqual(h.dafnyStringOption(cleared.prefix), '');
+    const cleared = Stmt.DefaultXmlNamespace(chain, ds(''));
+    const clearedNs = walkedNamespace(cleared);
+    assert.strictEqual(h.dafnyStr(clearedNs.uri), '');
+    assert.strictEqual(h.dafnyStringOption(clearedNs.prefix), '');
     const set = Stmt.DefaultXmlNamespace(cleared, ds('http://example/ns'));
-    assert.strictEqual(h.dafnyStr(set.uri), 'http://example/ns');
-    assert.strictEqual(h.dafnyStringOption(set.prefix), null);
+    const setNs = walkedNamespace(set);
+    assert.strictEqual(h.dafnyStr(setNs.uri), 'http://example/ns');
+    assert.strictEqual(h.dafnyStringOption(setNs.prefix), null);
+  });
+
+  it('pops an inner assignment and restores the outer uri', () => {
+    const outer = Stmt.DefaultXmlNamespace(Stmt.InitialScopeChain(), ds('http://example/ns'));
+    const entered = Stmt.EnterFunctionContainingDefault(outer);
+    assert.strictEqual(h.dafnyStr(walkedNamespace(entered).uri), '');
+    assert.strictEqual(h.dafnyStringOption(walkedNamespace(entered).prefix), '');
+    const inner = Stmt.DefaultXmlNamespace(entered, ds('http://inner'));
+    assert.strictEqual(h.dafnyStr(walkedNamespace(inner).uri), 'http://inner');
+    assert.strictEqual(h.dafnyStringOption(walkedNamespace(inner).prefix), null);
+    const restored = Scope.PopScopeFrame(inner);
+    assert.strictEqual(h.dafnyStr(walkedNamespace(restored).uri), 'http://example/ns');
+    assert.strictEqual(h.dafnyStringOption(walkedNamespace(restored).prefix), null);
+  });
+
+  it('skips a frame that does not carry [[DefaultNamespace]] and throws when none does', () => {
+    const ns = Stmt.InitialXmlContext();
+    const skipped = _dafny.Seq.of(
+      Frame.create_NoDefaultNamespace(),
+      Frame.create_CarriesDefault(ns)
+    );
+    assert.strictEqual(h.dafnyStr(walkedNamespace(skipped).uri), '');
+    const written = Stmt.DefaultXmlNamespace(skipped, ds('http://example/ns'));
+    assert.strictEqual(written[0].is_NoDefaultNamespace, true);
+    assert.strictEqual(h.dafnyStr(walkedNamespace(written).uri), 'http://example/ns');
+    assert.strictEqual(Scope.GetDefaultNamespace(_dafny.Seq.of()).is_GetDefaultTypeError, true);
+    assert.strictEqual(
+      Scope.GetDefaultNamespace(_dafny.Seq.of(Frame.create_NoDefaultNamespace())).is_GetDefaultTypeError,
+      true
+    );
+  });
+
+  it('agrees with the runtime scope chain on an inner assignment', () => {
+    const {
+      setDefaultNamespace, getDefaultNamespace, QName,
+      enterFunctionContainingDefault, popScopeFrame
+    } = require('../../packages/runtime/src/index');
+    const Names = oracle.E4XNames.__default;
+    const absent = oracle.E4XNames.QNameNsArg.create_QnAbsent();
+
+    setDefaultNamespace('http://example/ns');
+    assert.strictEqual(getDefaultNamespace().uri, 'http://example/ns');
+    assert.strictEqual(getDefaultNamespace().prefix, null);
+    enterFunctionContainingDefault();
+    try {
+      assert.strictEqual(getDefaultNamespace().uri, '');
+      assert.strictEqual(getDefaultNamespace().prefix, '');
+      const outer = Stmt.DefaultXmlNamespace(Stmt.InitialScopeChain(), ds('http://example/ns'));
+      const entered = Stmt.EnterFunctionContainingDefault(outer);
+      assert.strictEqual(h.dafnyStr(walkedNamespace(entered).uri), '');
+      const hidden = Names.QNameConstruct(ds('local'), absent, entered);
+      assert.strictEqual(new QName('local').uri, h.dafnyStringOption(hidden.uri));
+      assert.strictEqual(new QName().localName, '');
+      assert.strictEqual(new QName().uri, '');
+
+      setDefaultNamespace('http://inner');
+      const inner = Stmt.DefaultXmlNamespace(entered, ds('http://inner'));
+      assert.strictEqual(getDefaultNamespace().uri, 'http://inner');
+      assert.strictEqual(getDefaultNamespace().prefix, null);
+      assert.strictEqual(h.dafnyStr(walkedNamespace(inner).uri), getDefaultNamespace().uri);
+      const built = Names.QNameConstruct(ds('local'), absent, inner);
+      assert.strictEqual(new QName('local').uri, h.dafnyStringOption(built.uri));
+      assert.strictEqual(new QName('local').localName, h.dafnyStr(built.localName));
+    } finally {
+      popScopeFrame();
+    }
+    assert.strictEqual(getDefaultNamespace().uri, 'http://example/ns');
+    assert.strictEqual(getDefaultNamespace().prefix, null);
+    const restored = Scope.PopScopeFrame(Stmt.DefaultXmlNamespace(
+      Stmt.EnterFunctionContainingDefault(
+        Stmt.DefaultXmlNamespace(Stmt.InitialScopeChain(), ds('http://example/ns'))
+      ),
+      ds('http://inner')
+    ));
+    assert.strictEqual(h.dafnyStr(walkedNamespace(restored).uri), getDefaultNamespace().uri);
+    setDefaultNamespace('');
   });
 });
 
@@ -591,5 +811,27 @@ describe('§12.2 for-in and §12.3 for-each-in', () => {
 
     assert.strictEqual(Stmt.ForIn(EB.create_EnumOther()).is_EnumTypeError, true);
     assert.strictEqual(Stmt.ForEach(EB.create_EnumOther()).is_EnumTypeError, true);
+  });
+
+  it('agrees with the runtime value sequence on one XML value', () => {
+    const { parseHTML, DOMParser } = require('linkedom');
+    const {
+      XML, forEachValues, setDOMParser, setOwnerDocument
+    } = require('../../packages/runtime/src/index');
+    const { document } = parseHTML('<!DOCTYPE html><html></html>');
+    setOwnerDocument(document);
+    setDOMParser(DOMParser);
+
+    const root = element('order', null, [element('item', null, [])]);
+    const values = Stmt.ForEach(EB.create_EnumXml(root));
+    assert.strictEqual(values.is_EnumValues, true);
+    assert.strictEqual(values.items.length, 1);
+    assert.strictEqual(localOf(values.items[0]), 'order');
+
+    const order = new XML('<order><item>Tea</item></order>');
+    const seq = forEachValues(order);
+    assert.strictEqual(seq.length, 1);
+    assert.strictEqual(seq[0].localName(), 'order');
+    assert.strictEqual(seq[0], order);
   });
 });

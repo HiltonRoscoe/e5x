@@ -1,13 +1,19 @@
 'use strict';
 
-// One settings record and one default-namespace cell.
+// One settings record and the §12.1.1 scope chain.
 // setSettings(null | undefined | omitted) restores DefaultSettings.
 // A non-object leaves the record. An object copies a property only when
 // its type matches. prettyIndent accepts an integer, including negatives.
 // A non-integer Number is outside the record and is rejected.
 //
-// The default namespace is DefaultXmlNamespace: new Namespace("", s),
-// which is NamespaceTwo(Some(""), s). There is no scope-chain walk.
+// Index 0 is the innermost frame. A frame either carries
+// [[DefaultNamespace]] or it does not. The initial chain is one carrying
+// frame holding NamespaceZero(), the same Namespace as InitialXmlContext.
+// setDefaultNamespace writes NamespaceTwo(Some(""), s) onto the innermost
+// carrying frame. getDefaultNamespace walks from the front and skips a
+// frame that does not carry the property. A nested *.e5x.js function that
+// contains the statement pushes a carrying frame of NamespaceZero() and
+// pops it on return, so the outer uri comes back.
 
 const { Namespace, makeNamespace } = require('./Namespace');
 
@@ -27,8 +33,18 @@ let current = {
   prettyIndent: 2
 };
 
-/** @type {Namespace} */
-let defaultNamespace = new Namespace();
+function namespaceZero() {
+  return new Namespace();
+}
+
+// kind 'default' is CarriesDefault. kind 'plain' does not carry the property.
+/** @type {{kind: 'default', ns: Namespace} | {kind: 'plain'}}[] */
+let chain = [{ kind: 'default', ns: namespaceZero() }];
+
+function namespaceTwoEmptyPrefix(s) {
+  if (s === '') return makeNamespace('', '');
+  return makeNamespace(s, null);
+}
 
 function copySettings(s) {
   return {
@@ -100,7 +116,7 @@ function setSettings(arg) {
  * @ecma357 §12.1 default xml namespace
  * @proof dafny/Statements.dfy#DefaultXmlNamespace
  * @proof-status proven
- * @oracle-test packages/runtime/test/pretty.test.js
+ * @oracle-test oracle/test/phase2.test.js
  * @param {string} s
  * @returns {Namespace}
  */
@@ -109,25 +125,69 @@ function setDefaultNamespace(s) {
     throw new TypeError('E5X: setDefaultNamespace requires a string.');
   }
   // NamespaceTwo(Some(""), s). An empty uri keeps prefix "". A non-empty
-  // uri fails IsXmlName("") and stores prefix None.
-  if (s === '') defaultNamespace = makeNamespace('', '');
-  else defaultNamespace = makeNamespace(s, null);
-  return defaultNamespace;
+  // uri fails IsXmlName("") and stores prefix None. The write lands on the
+  // innermost frame that carries [[DefaultNamespace]].
+  const ns = namespaceTwoEmptyPrefix(s);
+  for (let i = 0; i < chain.length; i++) {
+    if (chain[i].kind === 'default') {
+      chain[i] = { kind: 'default', ns };
+      return ns;
+    }
+  }
+  throw new TypeError(
+    'E5X: setDefaultNamespace requires a frame that carries [[DefaultNamespace]].'
+  );
 }
 
 /**
- * The namespace cell written by setDefaultNamespace. This is not §12.1.1.
+ * §12.1.1. The first carrying frame's [[DefaultNamespace]], or TypeError
+ * when none carries it.
  *
- * @ecma357 §12.1 default xml namespace
- * @proof dafny/Statements.dfy#DefaultXmlNamespace
+ * @ecma357 §12.1.1 GetDefaultNamespace ()
+ * @proof dafny/Scope.dfy#GetDefaultNamespace
  * @proof-status proven
- * @oracle-test packages/runtime/test/pretty.test.js
+ * @oracle-test oracle/test/phase2.test.js
  * @returns {Namespace}
  */
 function getDefaultNamespace() {
-  return defaultNamespace;
+  for (const frame of chain) {
+    if (frame.kind === 'default') return frame.ns;
+  }
+  throw new TypeError(
+    'E5X: GetDefaultNamespace found no [[DefaultNamespace]] (§12.1.1 step 2).'
+  );
+}
+
+/**
+ * The frame a function entry starts with when that function contains
+ * default xml namespace. The new activation carries no namespace, which
+ * hides the outer uri until the frame is popped.
+ *
+ * @ecma357 §12.1 default xml namespace
+ * @proof dafny/Statements.dfy#EnterFunctionContainingDefault
+ * @proof-status proven
+ * @oracle-test oracle/test/phase2.test.js
+ */
+function enterFunctionContainingDefault() {
+  chain.unshift({ kind: 'default', ns: namespaceZero() });
+}
+
+/**
+ * Leaving a function removes its activation from the front of the chain.
+ *
+ * @ecma357 §12.1 default xml namespace
+ * @proof dafny/Scope.dfy#PopScopeFrame
+ * @proof-status proven
+ * @oracle-test oracle/test/phase2.test.js
+ */
+function popScopeFrame() {
+  if (chain.length === 0) {
+    throw new TypeError('E5X: PopScopeFrame requires a frame on the scope chain.');
+  }
+  chain.shift();
 }
 
 module.exports = {
-  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace
+  settings, setSettings, defaultSettings, setDefaultNamespace, getDefaultNamespace,
+  enterFunctionContainingDefault, popScopeFrame
 };

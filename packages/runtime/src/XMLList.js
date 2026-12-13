@@ -429,13 +429,14 @@ class XMLList {
   }
 
   /**
-   * The items for which the closed test holds, in order.
+   * The items for which the test holds, in order. The test is one of the
+   * four closed tests, or { child, equals } on each item.
    *
    * @ecma357 §11.2.4 XML filtering predicate operator
    * @proof dafny/Accessors.dfy#FilterAccessor
    * @proof-status proven
    * @oracle-test packages/runtime/test/navigate.test.js
-   * @param {{ true?: true, false?: true, kind?: string, localName?: string }} test
+   * @param {{ true: true } | { false: true } | { kind: string } | { localName: string } | { child: string, equals: string }} test
    * @returns {XMLList}
    */
   filter(test) {
@@ -519,8 +520,9 @@ class XMLList {
   /**
    * @proof dafny/Types.dfy#XMLList
    * @proof-status out-of-scope
-   *   Iteration walks this list in order. `ForEach` in `Statements.dfy` is the
-   *   verified ECMA-357 §12.3 enumeration. `@e5x/syntax` does not parse that statement.
+   *   Iteration walks this list in order. It is an ECMAScript inspection hook.
+   *   `ForEach` in `Statements.dfy` is the §12.3 value sequence. The host loop
+   *   walks that sequence; this iterator is not that statement.
    */
   [Symbol.iterator]() { return this[LIST_ITEMS][Symbol.iterator](); }
 

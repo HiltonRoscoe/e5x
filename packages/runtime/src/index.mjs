@@ -24,11 +24,14 @@ export const {
   setDOMParser,
   isXMLName,
   addXml,
+  forEachValues,
   settings,
   setSettings,
   defaultSettings,
   setDefaultNamespace,
-  getDefaultNamespace
+  getDefaultNamespace,
+  enterFunctionContainingDefault,
+  popScopeFrame
 } = api;
 
 export default api;
