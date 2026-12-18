@@ -1,0 +1,56 @@
+name: Publish to npm
+
+on:
+  push:
+    tags:
+      - '**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  check-main:
+    name: Verify tag belongs to main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require tagged commit on main
+        shell: bash
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The tagged commit must be reachable from the main branch."
+            exit 1
+          fi
+
+  ci:
+    needs: check-main
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish workspace packages
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Publish runtime
+        run: npm publish --workspace @e5x/runtime --access public --provenance
+      - name: Publish syntax
+        run: npm publish --workspace @e5x/syntax --access public --provenance
+      - name: Publish Babel plugin
+        run: npm publish --workspace @e5x/babel-plugin --access public --provenance

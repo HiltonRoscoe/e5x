@@ -1,6 +1,6 @@
 {
   "name": "@e5x/babel-plugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Babel 7 plugin that turns JSX-shaped XML literals into @e5x/runtime createElement calls",
   "license": "MIT",
   "files": [
@@ -27,7 +27,7 @@
   },
   "peerDependencies": {
     "@babel/core": "^7.23.0",
-    "@e5x/runtime": "^0.1.0"
+    "@e5x/runtime": "^0.2.0"
   },
   "scripts": {
     "test": "mocha test/**/*.test.js",

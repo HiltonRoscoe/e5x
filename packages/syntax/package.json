@@ -1,6 +1,6 @@
 {
   "name": "@e5x/syntax",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "E5X syntax — one transform for *.e5x.js, used by the Node loader and the Vite plugin",
   "license": "MIT",
   "type": "module",
@@ -27,7 +27,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@e5x/runtime": "^0.1.0"
+    "@e5x/runtime": "^0.2.0"
   },
   "peerDependencies": {
     "vite": ">=5"
