@@ -116,6 +116,19 @@ npm publish --access public -w @e5x/babel-plugin
 
 Confirm with `npm view @e5x/runtime version` (and the same for `@e5x/syntax` and `@e5x/babel-plugin`). Consumers then run `npm install @e5x/runtime`. Bump the `version` in the package you are shipping, and the `@e5x/runtime` range in the other two when the runtime version moves, before the next publish.
 
+### GitHub Actions trusted publishing
+
+The tag-triggered workflow at `.github/workflows/publish.yml` uses npm trusted publishing, not an npm token. An npm package administrator must configure a GitHub Actions trusted publisher **on each package**, including `@e5x/babel-plugin`, with these values:
+
+- Organization or user: `HiltonRoscoe`
+- Repository: `e5x`
+- Workflow filename: `publish.yml`
+- Environment: leave blank (the publish job does not use a GitHub environment)
+
+A successful runtime or syntax publish does not authorize the Babel plugin. If its publish fails with `E404` on the registry `PUT`, check that package's trusted-publisher settings and publishing access. Successful provenance signing alone does not establish npm publishing authorization.
+
+The workflow skips exact package versions already present on npm, so a partially completed release can resume without republishing immutable versions. Registry errors other than `E404` stop the job rather than being treated as an unpublished version. To use a workflow fix after a failed release, create a new tag on a release commit on `main` containing the fix; rerunning the old Actions run still uses the old workflow.
+
 ## CI
 `.github/workflows/ci.yml` runs on push to `master`, `main`, and `phase*/**`, and on every pull request. The `dafny` job uses Node 24. It runs `npm ci`, `dafny:verify`, `dafny:build:js`, `dafny:smoke`, `oracle:conformance`, and `traceability:check`, then uploads `oracle/`. The `packages` job downloads that oracle and runs `npm run lint` and `npm test` on Node 22 and Node 24.
 

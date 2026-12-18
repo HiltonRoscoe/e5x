@@ -48,9 +48,19 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: Publish runtime
-        run: npm publish --workspace @e5x/runtime --access public --provenance
-      - name: Publish syntax
-        run: npm publish --workspace @e5x/syntax --access public --provenance
-      - name: Publish Babel plugin
-        run: npm publish --workspace @e5x/babel-plugin --access public --provenance
+      - name: Publish unpublished workspace versions
+        shell: bash
+        run: |
+          for workspace in runtime syntax babel-plugin; do
+            package="@e5x/$workspace"
+            version=$(node -p "require('./packages/$workspace/package.json').version")
+            if published=$(npm view "$package@$version" version --json); then
+              jq -e --arg version "$version" '. == $version' <<< "$published" > /dev/null
+              echo "Skipping $package@$version: already published."
+              continue
+            elif ! jq -e '.error.code == "E404"' <<< "$published" > /dev/null; then
+              echo "::error::Failed to check $package@$version on npm."
+              exit 1
+            fi
+            npm publish --workspace "$package" --access public --provenance
+          done
