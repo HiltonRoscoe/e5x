@@ -245,6 +245,13 @@ const invoice = <Invoice xmlns:cac={CAC} xmlns:cbc={CBC}>
   </cac:AccountingCustomerParty>
 </Invoice>;
 
+// UBL-Invoice-2.1.xsd, InvoiceType sequence: LegalMonetaryTotal precedes InvoiceLine.
+invoice.appendChild(<cac:LegalMonetaryTotal xmlns:cac={CAC} xmlns:cbc={CBC}>
+  <cbc:LineExtensionAmount>{payable}</cbc:LineExtensionAmount>
+  <cbc:TaxExclusiveAmount>{payable}</cbc:TaxExclusiveAmount>
+  <cbc:PayableAmount>{payable}</cbc:PayableAmount>
+</cac:LegalMonetaryTotal>);
+
 for (const line of priced) {
   invoice.appendChild(<cac:InvoiceLine xmlns:cac={CAC} xmlns:cbc={CBC}>
     <cbc:ID>{line.id}</cbc:ID>
@@ -254,12 +261,6 @@ for (const line of priced) {
     <cac:Price><cbc:PriceAmount>{line.price}</cbc:PriceAmount></cac:Price>
   </cac:InvoiceLine>);
 }
-
-invoice.appendChild(<cac:LegalMonetaryTotal xmlns:cac={CAC} xmlns:cbc={CBC}>
-  <cbc:LineExtensionAmount>{payable}</cbc:LineExtensionAmount>
-  <cbc:TaxExclusiveAmount>{payable}</cbc:TaxExclusiveAmount>
-  <cbc:PayableAmount>{payable}</cbc:PayableAmount>
-</cac:LegalMonetaryTotal>);
 
 console.log(\`Converted \${order.ID} → \${invoice.ID} (\${payable} \${invoice.DocumentCurrencyCode})\`);
 console.log(invoice);
