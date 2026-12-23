@@ -569,7 +569,9 @@ function onCodeChanged() {
   compileSource(source);
   if (els.autorunToggle.checked) {
     clearTimeout(state.autorunTimer);
-    state.autorunTimer = setTimeout(runCurrentCode, AUTORUN_DELAY_MS);
+    state.autorunTimer = setTimeout(() => {
+      if (els.autorunToggle.checked) runCurrentCode();
+    }, AUTORUN_DELAY_MS);
   }
 }
 
