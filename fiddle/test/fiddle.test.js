@@ -54,6 +54,13 @@ test('sandbox srcdoc encodes runtime and user code safely for Blob ES module exe
   );
   assert.ok(rewritten.includes('from "blob:null/1234"'));
   assert.ok(rewritten.includes('import("blob:null/1234")'));
+
+  const multiline = rewriteRuntimeImports(
+    "import {\n  xml,\n  QName\n} from '@e5x/runtime';\nconsole.log(\"import { XML } from '@e5x/runtime'\");",
+    'blob:null/1234'
+  );
+  assert.ok(multiline.includes('} from "blob:null/1234";'));
+  assert.ok(multiline.includes("console.log(\"import { XML } from '@e5x/runtime'\");"));
 });
 
 test('runner helpers compute injected line offsets and missing-import hints', () => {
