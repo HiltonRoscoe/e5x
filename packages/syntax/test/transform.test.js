@@ -456,3 +456,10 @@ describe('Vite browser example', () => {
     }
   });
 });
+
+describe('error positions in nested scans', () => {
+  it('reports editor-absolute lines inside XML holes and default namespace', () => {
+    assert.throws(() => transform('a;\nb;\nc;\nconst x = <a>{\n  y.(\n}</a>;'), (e) => e.line === 5);
+    assert.throws(() => transform('\n\n\ndefault xml namespace = y.('), (e) => e.line === 4);
+  });
+});
