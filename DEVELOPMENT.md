@@ -54,6 +54,17 @@ npm run example:browser
 
 This serves the browser examples locally; `examples/browser/order.html` is the Vite page, and `examples/browser/index.html` is the separate IIFE page. To build the Vite page into `examples/browser/dist/` (`dist/` is gitignored), run `npm run example:browser:build`. Regenerate the IIFE bundle with `npm run example:browser:bundle`; do not hand-edit `examples/browser/e5x.js`.
 
+## E5X Fiddle
+`fiddle/` is a client-side static Vite playground that lowers `*.e5x.js` in the browser with `@e5x/syntax` and runs it inside an isolated `sandbox="allow-scripts"` iframe against `@e5x/runtime`:
+
+```sh
+npm run fiddle          # start local Vite dev server
+npm run fiddle:build    # build static site to fiddle/dist/
+npm run fiddle:test     # run unit, preset, and build tests
+```
+
+To deploy the static build to GitHub Pages, enable **Settings → Pages → Source: GitHub Actions** and run `.github/workflows/fiddle-pages.yml`.
+
 Phase 6, the query annex, is deferred. Do not add FontoXPath, `xpath`, or an `xquery` template under that deferral.
 
 ## Dafny command resolution

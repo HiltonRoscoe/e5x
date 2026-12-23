@@ -1,0 +1,316 @@
+/**
+ * Sandboxed iframe runner builder for E5X Fiddle.
+ *
+ * Receives already-lowered ES module JS from `@e5x/syntax` and builds an
+ * isolated `srcdoc` HTML document that mounts `@e5x/runtime` and the user
+ * module as in-sandbox Blob ES modules (avoiding `data:` import-map quirks in
+ * opaque-origin `sandbox="allow-scripts"` iframes) and captures console output
+ * and runtime errors via `postMessage`.
+ */
+
+export const MESSAGE_SOURCE = 'e5x-fiddle';
+
+const RUNTIME_SYMBOL_HINTS = new Set([
+  'XML',
+  'XMLList',
+  'QName',
+  'Namespace',
+  'NoNamespace',
+  'xml',
+  'xmlList',
+  'addXml',
+  'isXMLName',
+  'forEachValues'
+]);
+
+/**
+ * UTF-8 safe Base64 encoder that handles large payloads (like the runtime
+ * bundle) without overflowing the call stack.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export function utf8ToBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+/**
+ * Rewrite `@e5x/runtime` module specifiers in compiled ES module code to a
+ * concrete runtime module URL.
+ *
+ * @param {string} code
+ * @param {string} runtimeUrl
+ * @returns {string}
+ */
+export function rewriteRuntimeImports(code, runtimeUrl) {
+  const quoted = JSON.stringify(runtimeUrl);
+  return code
+    .replace(/(\b(?:import|export)\b[^'"\n]*?\bfrom\s*)(['"])@e5x\/runtime\2/g, `$1${quoted}`)
+    .replace(/(\bimport\s*)(['"])@e5x\/runtime\2/g, `$1${quoted}`)
+    .replace(/(\bimport\s*\(\s*)(['"])@e5x\/runtime\2(\s*\))/g, `$1${quoted}$3`);
+}
+
+/**
+ * Compute how many leading lines `transform()` added when injecting an
+ * `import { ... } from '@e5x/runtime';` statement so runtime error line
+ * numbers can be adjusted back toward the original E5X source.
+ *
+ * @param {string} source
+ * @param {string} compiled
+ * @returns {number}
+ */
+export function computeInjectedLineOffset(source, compiled) {
+  const sourceLines = source.split('\n').length;
+  const compiledLines = compiled.split('\n').length;
+  return compiledLines > sourceLines ? compiledLines - sourceLines : 0;
+}
+
+/**
+ * Return a concise remediation hint for common E5X runtime errors.
+ *
+ * @param {string} message
+ * @returns {string | null}
+ */
+export function hintForRuntimeError(message) {
+  if (!message) return null;
+  const match = message.match(/\b([A-Za-z_$][\w$]*)\s+is not defined\b/);
+  if (match && RUNTIME_SYMBOL_HINTS.has(match[1])) {
+    return `Tip: add \`import { ${match[1]} } from '@e5x/runtime';\` at the top of your script.`;
+  }
+  return null;
+}
+
+/**
+ * Build the isolated `srcdoc` HTML string for executing a compiled E5X module.
+ *
+ * @param {{
+ *   compiledCode: string,
+ *   runtimeEsmSource: string,
+ *   runId: number
+ * }} options
+ * @returns {string}
+ */
+export function buildSandboxSrcdoc({ compiledCode, runtimeEsmSource, runId }) {
+  const runtimeB64 = utf8ToBase64(runtimeEsmSource);
+  const userB64 = utf8ToBase64(compiledCode);
+  const safeSource = JSON.stringify(MESSAGE_SOURCE);
+  const safeRunId = Number(runId) || 0;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+</head>
+<body>
+<script>
+window.__e5xPost = function (type, payload) {
+  window.parent.postMessage(
+    Object.assign({ source: ${safeSource}, runId: ${safeRunId}, type: type }, payload || {}),
+    '*'
+  );
+};
+window.addEventListener('error', function (event) {
+  var err = event.error;
+  window.__e5xReportedError = true;
+  window.__e5xPost('runtime-error', {
+    name: (err && err.name) || 'Error',
+    message: (err && err.message) || event.message || 'Uncaught error',
+    stack: (err && err.stack) || '',
+    line: event.lineno || null
+  });
+});
+window.addEventListener('unhandledrejection', function (event) {
+  var reason = event.reason;
+  window.__e5xReportedError = true;
+  window.__e5xPost('runtime-error', {
+    name: (reason && reason.name) || 'Error',
+    message: (reason && reason.message) || String(reason),
+    stack: (reason && reason.stack) || ''
+  });
+});
+</script>
+<script type="module">
+const post = window.__e5xPost;
+
+function base64ToUtf8(b64) {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function rewriteImports(code, runtimeUrl) {
+  const quoted = JSON.stringify(runtimeUrl);
+  return code
+    .replace(/(\\b(?:import|export)\\b[^'"\\n]*?\\bfrom\\s*)(['"])@e5x\\/runtime\\2/g, '$1' + quoted)
+    .replace(/(\\bimport\\s*)(['"])@e5x\\/runtime\\2/g, '$1' + quoted)
+    .replace(/(\\bimport\\s*\\(\\s*)(['"])@e5x\\/runtime\\2(\\s*\\))/g, '$1' + quoted + '$3');
+}
+
+function safeCall(fn, fallback = '') {
+  try {
+    return fn();
+  } catch (err) {
+    return fallback || (err && err.message ? '[' + err.message + ']' : '[error]');
+  }
+}
+
+const startedAt = performance.now();
+let runtimeUrl = '';
+let userUrl = '';
+
+try {
+  const runtimeSrc = base64ToUtf8(${JSON.stringify(runtimeB64)});
+  runtimeUrl = URL.createObjectURL(new Blob([runtimeSrc], { type: 'text/javascript' }));
+  const { XML, XMLList, QName, Namespace } = await import(runtimeUrl);
+
+  function formatXmlNode(val) {
+    try {
+      return val.toXMLString();
+    } catch {
+      const str = safeCall(() => val.toString(), '');
+      const nk = safeCall(() => val.nodeKind(), 'xml');
+      if (nk === 'element' && safeCall(() => val.hasSimpleContent(), false)) {
+        const tag = safeCall(() => val.localName(), '') || 'element';
+        return str ? '<' + tag + '>' + str + '</' + tag + '>' : '<' + tag + '/>';
+      }
+      return str;
+    }
+  }
+
+  function formatXmlList(val) {
+    try {
+      return val.toXMLString();
+    } catch {
+      const items = safeCall(() => val.toArray(), null);
+      if (Array.isArray(items)) {
+        return items.map((item) => formatXmlNode(item)).join('\\n');
+      }
+      return safeCall(() => val.toString(), '');
+    }
+  }
+
+  function formatPlain(val, depth, seen) {
+    if (val === null) return 'null';
+    if (val === undefined) return 'undefined';
+    if (typeof val === 'string') return JSON.stringify(val);
+    if (typeof val !== 'object') return String(val);
+    if (val instanceof XML) return 'XML(' + formatXmlNode(val) + ')';
+    if (val instanceof XMLList) return 'XMLList[' + safeCall(() => val.length(), 0) + '](' + formatXmlList(val) + ')';
+    if (val instanceof QName) return 'QName(' + safeCall(() => val.toString(), '') + ')';
+    if (val instanceof Namespace) return 'Namespace(' + JSON.stringify(val.prefix) + ', ' + JSON.stringify(val.uri) + ')';
+    if (depth > 4) return Array.isArray(val) ? '[...]' : '{...}';
+    if (seen.has(val)) return '[Circular]';
+    seen.add(val);
+    if (Array.isArray(val)) {
+      return '[' + val.map((item) => formatPlain(item, depth + 1, seen)).join(', ') + ']';
+    }
+    const entries = Object.keys(val).map(
+      (key) => JSON.stringify(key) + ': ' + formatPlain(val[key], depth + 1, seen)
+    );
+    return '{ ' + entries.join(', ') + ' }';
+  }
+
+  function serializeValue(val, depth = 0, seen = new WeakSet()) {
+    if (val === null) return { kind: 'null', text: 'null' };
+    if (val === undefined) return { kind: 'undefined', text: 'undefined' };
+    const t = typeof val;
+    if (t === 'string') return { kind: 'string', text: val };
+    if (t === 'number') return { kind: 'number', text: Object.is(val, -0) ? '-0' : String(val) };
+    if (t === 'boolean') return { kind: 'boolean', text: String(val) };
+    if (t === 'bigint') return { kind: 'bigint', text: val.toString() + 'n' };
+    if (t === 'symbol') return { kind: 'symbol', text: val.toString() };
+    if (t === 'function') return { kind: 'function', text: '[Function' + (val.name ? ': ' + val.name : '') + ']' };
+
+    if (val instanceof XML) {
+      return {
+        kind: 'xml',
+        nodeKind: safeCall(() => val.nodeKind(), 'xml'),
+        xml: formatXmlNode(val),
+        text: safeCall(() => val.toString(), '')
+      };
+    }
+    if (val instanceof XMLList) {
+      return {
+        kind: 'xmllist',
+        length: safeCall(() => val.length(), 0),
+        xml: formatXmlList(val),
+        text: safeCall(() => val.toString(), '')
+      };
+    }
+    if (val instanceof QName) {
+      return {
+        kind: 'qname',
+        uri: val.uri,
+        localName: val.localName,
+        text: safeCall(() => val.toString(), '')
+      };
+    }
+    if (val instanceof Namespace) {
+      return {
+        kind: 'namespace',
+        prefix: val.prefix,
+        uri: val.uri,
+        text: safeCall(() => val.toString(), '')
+      };
+    }
+    if (val instanceof Error) {
+      return {
+        kind: 'error',
+        name: val.name || 'Error',
+        message: val.message || String(val),
+        stack: val.stack || ''
+      };
+    }
+    if (val instanceof Date) return { kind: 'object', text: val.toISOString() };
+    if (val instanceof RegExp) return { kind: 'object', text: val.toString() };
+    if (depth > 4) return { kind: 'object', text: Array.isArray(val) ? '[Array]' : '[Object]' };
+    if (seen.has(val)) return { kind: 'object', text: '[Circular]' };
+    seen.add(val);
+    try {
+      return { kind: 'object', text: formatPlain(val, depth, seen) };
+    } catch {
+      return { kind: 'object', text: String(val) };
+    }
+  }
+
+  function emitConsole(level, args) {
+    post('console', {
+      level,
+      args: Array.from(args).map((arg) => serializeValue(arg))
+    });
+  }
+
+  console.log = (...args) => emitConsole('log', args);
+  console.info = (...args) => emitConsole('info', args);
+  console.warn = (...args) => emitConsole('warn', args);
+  console.error = (...args) => emitConsole('error', args);
+  console.clear = () => post('clear', {});
+
+  const userSrc = rewriteImports(base64ToUtf8(${JSON.stringify(userB64)}), runtimeUrl);
+  userUrl = URL.createObjectURL(new Blob([userSrc], { type: 'text/javascript' }));
+  await import(userUrl);
+  post('done', { durationMs: performance.now() - startedAt, failed: Boolean(window.__e5xReportedError) });
+} catch (err) {
+  window.__e5xReportedError = true;
+  post('runtime-error', {
+    name: (err && err.name) || 'Error',
+    message: (err && err.message) || String(err),
+    stack: (err && err.stack) || ''
+  });
+  post('done', { durationMs: performance.now() - startedAt, failed: true });
+} finally {
+  if (userUrl) URL.revokeObjectURL(userUrl);
+  if (runtimeUrl) URL.revokeObjectURL(runtimeUrl);
+}
+</script>
+</body>
+</html>`;
+}

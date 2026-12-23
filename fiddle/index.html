@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E5X Fiddle — Interactive ECMAScript for XML (ECMA-357) Playground</title>
+  <meta name="description" content="Write, transform, and run E5X (ECMA-357 / E4X) XML literals, attribute accessors, descendant queries, namespaces, and filters directly in your browser.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23c44b1d'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-size='13' font-weight='700' fill='%23ffffff'%3E%26lt;/%26gt;%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./src/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar" role="banner">
+      <div class="topbar-brand">
+        <a class="brand-mark" href="./" aria-label="E5X Fiddle Home">
+          <span class="brand-glyph" aria-hidden="true">&lt;/&gt;</span>
+          <div class="brand-titles">
+            <h1 class="brand-name">E5X Fiddle</h1>
+            <span class="brand-spec">ECMA-357 · Client-Side Playground</span>
+          </div>
+        </a>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="preset-field" for="preset-select">
+          <span class="preset-label">Example</span>
+          <select id="preset-select" class="preset-select" aria-label="Load an E5X example"></select>
+        </label>
+
+        <div class="toolbar-actions">
+          <button id="run-btn" class="btn btn-primary" type="button" title="Run E5X code (Ctrl+Enter / Cmd+Enter)">
+            <svg class="icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M4 2.75a.75.75 0 0 1 1.14-.64l8.5 5.25a.75.75 0 0 1 0 1.28l-8.5 5.25A.75.75 0 0 1 4 13.25V2.75Z"/>
+            </svg>
+            <span>Run</span>
+            <kbd class="kbd" id="run-kbd">⌘↵</kbd>
+          </button>
+
+          <label class="toggle-control" for="autorun-toggle" title="Automatically run after edits">
+            <input id="autorun-toggle" type="checkbox" checked>
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span class="toggle-label">Auto</span>
+          </label>
+
+          <button id="share-btn" class="btn btn-secondary" type="button" title="Copy a shareable link to this snippet">
+            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6.5 9.5 9.5 6.5"/>
+              <path d="M8.5 4.5 10 3a2.83 2.83 0 0 1 4 4l-1.5 1.5"/>
+              <path d="M7.5 11.5 6 13a2.83 2.83 0 0 1-4-4l1.5-1.5"/>
+            </svg>
+            <span>Share</span>
+          </button>
+
+          <button id="theme-btn" class="btn btn-icon" type="button" aria-label="Toggle color theme" title="Toggle light or dark theme">
+            <svg id="theme-icon-moon" class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7Z"/>
+            </svg>
+            <svg id="theme-icon-sun" class="icon hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="3"/>
+              <path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M12.6 3.4l-.9.9M4.3 11.7l-.9.9"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="workbench" class="workbench" role="main">
+      <section class="pane pane-editor" aria-label="E5X source code editor">
+        <div class="pane-header">
+          <div class="pane-title-group">
+            <span class="pane-filename">fiddle.e5x.js</span>
+            <span id="preset-summary" class="pane-subtitle"></span>
+          </div>
+          <div class="pane-header-actions">
+            <button id="reset-btn" class="btn btn-ghost btn-sm" type="button" title="Reset editor to the selected example">Reset</button>
+          </div>
+        </div>
+
+        <div class="editor-stage" id="editor-stage">
+          <div id="editor-gutter" class="editor-gutter" aria-hidden="true"></div>
+          <div class="editor-surface">
+            <pre id="editor-highlight" class="editor-highlight" aria-hidden="true"><code id="editor-highlight-code"></code></pre>
+            <textarea
+              id="editor-input"
+              class="editor-textarea"
+              spellcheck="false"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              aria-label="E5X source code"
+            ></textarea>
+          </div>
+        </div>
+
+        <footer class="pane-statusbar">
+          <span id="cursor-pos" class="status-metric">Ln 1, Col 1</span>
+          <button id="compile-status" class="status-pill status-ok" type="button" disabled>Ready</button>
+        </footer>
+      </section>
+
+      <div
+        id="split-handle"
+        class="split-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize editor and output panes"
+        aria-valuemin="25"
+        aria-valuemax="75"
+        aria-valuenow="52"
+        tabindex="0"
+      ></div>
+
+      <section class="pane pane-output" aria-label="Execution output and lowered JavaScript">
+        <div class="pane-header pane-header-tabs">
+          <div class="tablist" role="tablist" aria-label="Output views">
+            <button id="tab-output" class="tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-output">
+              <span>Output</span>
+              <span id="output-count" class="tab-count hidden">0</span>
+            </button>
+            <button id="tab-compiled" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-compiled">
+              <span>Compiled JS</span>
+            </button>
+            <button id="tab-reference" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-reference">
+              <span>Syntax Reference</span>
+            </button>
+          </div>
+
+          <div class="pane-header-actions">
+            <button id="clear-output-btn" class="btn btn-ghost btn-sm" type="button">Clear</button>
+            <button id="copy-compiled-btn" class="btn btn-ghost btn-sm hidden" type="button">Copy JS</button>
+          </div>
+        </div>
+
+        <div id="panel-output" class="tab-panel" role="tabpanel" aria-labelledby="tab-output">
+          <div id="console-output" class="console-stream" aria-live="polite"></div>
+          <footer class="pane-statusbar">
+            <span id="run-status" class="status-metric">Idle</span>
+            <span class="status-note">Isolated sandbox · native browser DOMParser</span>
+          </footer>
+        </div>
+
+        <div id="panel-compiled" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-compiled">
+          <div class="compiled-stage">
+            <div id="compiled-gutter" class="compiled-gutter" aria-hidden="true"></div>
+            <pre id="compiled-code-pre" class="compiled-code"><code id="compiled-code"></code></pre>
+          </div>
+          <footer class="pane-statusbar">
+            <span id="compiled-meta" class="status-metric">Lowered by @e5x/syntax</span>
+            <span class="status-note">Standard ES module output</span>
+          </footer>
+        </div>
+
+        <div id="panel-reference" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-reference">
+          <div id="reference-content" class="reference-stream"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="sandbox-host" class="sandbox-host" aria-hidden="true"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { buildRuntimeEsmSource, RUNTIME_EXPORTS, repoRoot } from '../lib/runtime-bundle.mjs';
+import {
+  buildSandboxSrcdoc,
+  computeInjectedLineOffset,
+  hintForRuntimeError,
+  rewriteRuntimeImports,
+  utf8ToBase64
+} from '../src/runner.js';
+import { encodeSourceToHash, decodeSourceFromHash } from '../src/share.js';
+import { highlightE5x, highlightJs, highlightXml } from '../src/highlight.js';
+import { PRESETS, SYNTAX_REFERENCE } from '../src/presets.js';
+import { transform } from '../../packages/syntax/src/transform.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const fiddleDir = path.resolve(__dirname, '..');
+
+test('runtime ESM bundle exposes all public @e5x/runtime exports without Node-only imports', () => {
+  const esm = buildRuntimeEsmSource();
+  assert.ok(esm.length > 10_000, 'expected non-trivial runtime ESM bundle');
+  assert.ok(!esm.includes("require('linkedom')"), 'browser bundle must not include linkedom');
+  for (const name of RUNTIME_EXPORTS) {
+    assert.ok(esm.includes(name), `missing export ${name}`);
+  }
+  assert.ok(esm.includes('export default _e5xApi;'));
+});
+
+test('sandbox srcdoc encodes runtime and user code safely for Blob ES module execution', () => {
+  const runtimeEsm = 'export const xml = () => null;';
+  const userCode = "import { xml } from '@e5x/runtime';\nconst s = '</script> — 茶';\nconsole.log(s);";
+  const html = buildSandboxSrcdoc({
+    compiledCode: userCode,
+    runtimeEsmSource: runtimeEsm,
+    runId: 7
+  });
+
+  assert.ok(html.includes('runId: 7'));
+  assert.ok(html.includes(utf8ToBase64(runtimeEsm)));
+  assert.ok(html.includes(utf8ToBase64(userCode)));
+  assert.ok(html.includes('URL.createObjectURL'));
+  // Ensure raw </script> from user code never appears unencoded in the HTML shell
+  const scriptCloseMatches = html.match(/<\/script>/g) || [];
+  assert.equal(scriptCloseMatches.length, 2, 'only classic error harness and module closing tags');
+
+  const rewritten = rewriteRuntimeImports(
+    "import { xml, QName } from '@e5x/runtime';\nconst m = await import(\"@e5x/runtime\");",
+    'blob:null/1234'
+  );
+  assert.ok(rewritten.includes('from "blob:null/1234"'));
+  assert.ok(rewritten.includes('import("blob:null/1234")'));
+});
+
+test('runner helpers compute injected line offsets and missing-import hints', () => {
+  assert.equal(computeInjectedLineOffset('const x = 1;', "import { xml } from '@e5x/runtime';\nconst x = 1;"), 1);
+  assert.equal(computeInjectedLineOffset('const x = 1;', 'const x = 1;'), 0);
+
+  const hint = hintForRuntimeError('QName is not defined');
+  assert.ok(hint && hint.includes("import { QName } from '@e5x/runtime'"));
+  assert.equal(hintForRuntimeError('fooBar is not defined'), null);
+});
+
+test('URL hash sharing round-trips ASCII, Unicode, and multiline E5X snippets', async () => {
+  const samples = [
+    '',
+    'const x = <a/>;',
+    PRESETS[0].code,
+    PRESETS[PRESETS.length - 1].code,
+    '// Unicode: 茶 → €51.75\nconst t = <tea>Assam</tea>;'
+  ];
+
+  for (const sample of samples) {
+    const hash = await encodeSourceToHash(sample);
+    assert.ok(hash.startsWith('#code=') || hash.startsWith('#raw='), `unexpected hash prefix: ${hash}`);
+    const decoded = await decodeSourceFromHash(hash);
+    assert.equal(decoded, sample);
+  }
+
+  assert.equal(await decodeSourceFromHash(''), null);
+  assert.equal(await decodeSourceFromHash('#unknown=abc'), null);
+  assert.equal(await decodeSourceFromHash('#code=!!!not-valid-base64!!!'), null);
+});
+
+test('E5X, JS, and XML highlighters escape HTML and classify key E4X tokens', () => {
+  const e5x = `default xml namespace = 'urn:t';\nconst o = <order id="1">{name}</order>;\nfor each (const x in o..item) console.log(x.@*, ns::a);`;
+  const html = highlightE5x(e5x);
+  assert.ok(!html.includes('<order'), 'raw XML tags must be HTML-escaped');
+  assert.ok(html.includes('tok-e4x-keyword'), 'highlights default xml namespace / for each');
+  assert.ok(html.includes('tok-xml-tag'), 'highlights XML tag names');
+  assert.ok(html.includes('tok-xml-attr'), 'highlights XML attribute names');
+  assert.ok(html.includes('tok-e4x-punct'), 'highlights E4X punctuators');
+
+  const jsHtml = highlightJs("import { xml } from '@e5x/runtime';\nconst n = 42;");
+  assert.ok(jsHtml.includes('tok-keyword'));
+  assert.ok(jsHtml.includes('tok-string'));
+  assert.ok(jsHtml.includes('tok-number'));
+
+  const xmlHtml = highlightXml('<order id="1"><item>Tea &amp; Cup</item></order>');
+  assert.ok(!xmlHtml.includes('<order'), 'XML output tags must be HTML-escaped');
+  assert.ok(xmlHtml.includes('tok-xml-tag'));
+  assert.ok(xmlHtml.includes('tok-xml-attr'));
+});
+
+test('all fiddle presets compile via @e5x/syntax and execute cleanly under @e5x/runtime', async () => {
+  assert.ok(PRESETS.length >= 5);
+  assert.ok(SYNTAX_REFERENCE.length >= 4);
+
+  const runtimeNode = await import('@e5x/runtime/node');
+  const runtimeUrl = pathToFileURL(path.join(repoRoot, 'packages', 'runtime', 'src', 'index.mjs')).href;
+  const origLog = console.log;
+  const logs = [];
+  console.log = (...args) => logs.push(args);
+
+  try {
+    for (const preset of PRESETS) {
+      logs.length = 0;
+      runtimeNode.XML.setSettings();
+      runtimeNode.XML.setDefaultNamespace('');
+
+      const compiled = transform(preset.code, `${preset.id}.e5x.js`)
+        .replaceAll("'@e5x/runtime'", JSON.stringify(runtimeUrl))
+        .replaceAll('"@e5x/runtime"', JSON.stringify(runtimeUrl));
+
+      const dataUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`;
+      await import(dataUrl);
+      assert.ok(logs.length > 0, `preset ${preset.id} should emit at least one console.log`);
+    }
+  } finally {
+    console.log = origLog;
+    runtimeNode.XML.setSettings();
+    runtimeNode.XML.setDefaultNamespace('');
+  }
+});
+
+test('Vite builds the static fiddle site cleanly into fiddle/dist', () => {
+  const viteBin = path.join(repoRoot, 'node_modules', 'vite', 'bin', 'vite.js');
+  execFileSync(process.execPath, [viteBin, 'build', '--config', path.join(fiddleDir, 'vite.config.js')], {
+    cwd: repoRoot,
+    stdio: 'pipe'
+  });
+  assert.ok(existsSync(path.join(fiddleDir, 'dist', 'index.html')), 'fiddle/dist/index.html should exist');
+});
