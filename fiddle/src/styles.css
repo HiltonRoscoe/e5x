@@ -425,7 +425,7 @@ body {
 .workbench {
   --split-pct: 52%;
   display: grid;
-  grid-template-columns: minmax(280px, var(--split-pct)) 6px minmax(280px, 1fr);
+  grid-template-columns: clamp(280px, var(--split-pct), calc(100% - 286px)) 6px minmax(280px, 1fr);
   flex: 1;
   min-height: 0;
   background: var(--bg-canvas);
