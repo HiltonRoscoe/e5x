@@ -166,6 +166,25 @@ function jumpToLine(lineNumber) {
   updateCursorStatus();
 }
 
+// Edits via execCommand keep the textarea's native undo history; the
+// setRangeText fallback (no undo) is used only where it is unsupported.
+function replaceEditorRange(start, end, text, selStart, selEnd) {
+  const el = els.editorInput;
+  el.focus();
+  el.setSelectionRange(start, end);
+  let ok = false;
+  try {
+    ok = document.execCommand('insertText', false, text);
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    el.setRangeText(text, start, end, 'end');
+    onCodeChanged();
+  }
+  el.setSelectionRange(selStart, selEnd);
+}
+
 function handleEditorKeydown(event) {
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
     event.preventDefault();
@@ -181,8 +200,7 @@ function handleEditorKeydown(event) {
     const val = el.value;
 
     if (start === end && !event.shiftKey) {
-      el.value = val.slice(0, start) + '  ' + val.slice(end);
-      el.setSelectionRange(start + 2, start + 2);
+      replaceEditorRange(start, end, '  ', start + 2, start + 2);
     } else {
       const lineStart = val.lastIndexOf('\n', start - 1) + 1;
       const selected = val.slice(lineStart, end);
@@ -200,13 +218,14 @@ function handleEditorKeydown(event) {
         deltaTotal += 2;
         return '  ' + line;
       });
-      el.value = val.slice(0, lineStart) + updated.join('\n') + val.slice(end);
-      el.setSelectionRange(
+      replaceEditorRange(
+        lineStart,
+        end,
+        updated.join('\n'),
         Math.max(lineStart, start + deltaFirst),
         Math.max(lineStart, end + deltaTotal)
       );
     }
-    onCodeChanged();
     return;
   }
 
@@ -221,10 +240,8 @@ function handleEditorKeydown(event) {
       const indentMatch = currentLine.match(/^[ \t]*/);
       const indent = indentMatch ? indentMatch[0] : '';
       event.preventDefault();
-      el.value = val.slice(0, start) + '\n' + indent + val.slice(end);
       const nextPos = start + 1 + indent.length;
-      el.setSelectionRange(nextPos, nextPos);
-      onCodeChanged();
+      replaceEditorRange(start, end, '\n' + indent, nextPos, nextPos);
     }
   }
 }
