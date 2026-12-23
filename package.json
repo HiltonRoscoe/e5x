@@ -21,7 +21,11 @@
     "lint": "npm run lint --workspaces --if-present",
     "example:node": "node ./examples/node/tea.mjs && node --import @e5x/syntax/register ./examples/node/tea.e5x.js",
     "example:order": "node --import @e5x/syntax/register ./examples/node/order.e5x.js",
-    "example:vite": "node ./node_modules/vite/bin/vite.js build --config ./examples/browser/vite.config.js"
+    "example:vite": "node ./node_modules/vite/bin/vite.js build --config ./examples/browser/vite.config.js",
+    "fiddle": "vite --config ./fiddle/vite.config.js",
+    "fiddle:build": "vite build --config ./fiddle/vite.config.js",
+    "fiddle:preview": "vite preview --config ./fiddle/vite.config.js",
+    "fiddle:test": "node --test fiddle/test/*.test.js"
   },
   "engines": {
     "node": ">=22"

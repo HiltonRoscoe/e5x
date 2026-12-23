@@ -68,3 +68,4 @@ jobs:
           path: oracle/
       - run: npm run lint --if-present
       - run: npm run test --if-present
+      - run: npm run fiddle:test

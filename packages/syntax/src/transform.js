@@ -686,6 +686,26 @@ function injectImports(code, needs) {
   return line + code;
 }
 
+/**
+ * Scan a slice of `s` that starts at `offset`. A syntax error reports its
+ * position in the enclosing source, not in the slice.
+ */
+function scanSlice(s, offset, text, ctx, endOnBrace) {
+  try {
+    return scan(text, ctx, endOnBrace);
+  } catch (err) {
+    if (err instanceof SyntaxError && typeof err.line === 'number') {
+      const lines = s.slice(0, offset).split('\n').length - 1;
+      if (lines > 0) {
+        err.line += lines;
+        err.message = err.message.replace(/\(\d+\)$/, `(${err.line})`);
+      }
+      if (typeof err.index === 'number') err.index += offset;
+    }
+    throw err;
+  }
+}
+
 function scan(source, ctx, endOnBrace) {
   const s = source;
   let i = 0;
@@ -1118,7 +1138,7 @@ function copyTemplate(s, i, ctx) {
       return { text, end: j + 1 };
     }
     if (s[j] === '$' && s[j + 1] === '{') {
-      const inner = scan(s.slice(j + 2), ctx, true);
+      const inner = scanSlice(s, j + 2, s.slice(j + 2), ctx, true);
       text += '${' + inner.code + '}';
       j = j + 2 + inner.index + 1;
       continue;
@@ -1172,8 +1192,10 @@ function lowerForEach(s, at, ctx, errorAt) {
   while (open < s.length && /[ \t\r\n\f]/.test(s[open])) open++;
   if (s[open] !== '(') syntaxError(FOR_EACH, s, errorAt);
   const header = readForEachHeader(s, open);
-  const lhs = scan(header.lhs.trim(), ctx, false).code.trim();
-  const expr = scan(header.expr.trim(), ctx, false).code.trim();
+  const lhsStart = open + 1 + (header.lhs.length - header.lhs.trimStart().length);
+  const exprStart = header.exprStart + (header.expr.length - header.expr.trimStart().length);
+  const lhs = scanSlice(s, lhsStart, header.lhs.trim(), ctx, false).code.trim();
+  const expr = scanSlice(s, exprStart, header.expr.trim(), ctx, false).code.trim();
   if (!lhs || !expr) syntaxError(FOR_EACH, s, errorAt);
   ctx.needs.add('forEachValues');
   return { code: `for (${lhs} of forEachValues(${expr}))`, end: header.end };
@@ -1205,7 +1227,7 @@ function readForEachHeader(s, open) {
 
   function finish(end) {
     if (sepStart < 0) syntaxError(FOR_EACH, s, open);
-    return { lhs: s.slice(open + 1, sepStart), expr: s.slice(sepEnd, end - 1), end };
+    return { lhs: s.slice(open + 1, sepStart), expr: s.slice(sepEnd, end - 1), exprStart: sepEnd, end };
   }
 
   while (i < s.length && stack.length) {
@@ -1355,7 +1377,7 @@ function tryDefaultNamespace(s, at, ctx) {
   if (s[j] !== '=') return null;
   j = skipSpaces(s, j + 1);
   const bounded = readExprSource(s, j);
-  const rewritten = scan(bounded.text, ctx, false);
+  const rewritten = scanSlice(s, j, bounded.text, ctx, false);
   ctx.needs.add('XML');
   return { code: `XML.setDefaultNamespace(${rewritten.code.trim()})`, end: bounded.end };
 }
@@ -1462,7 +1484,7 @@ function parseHole(s, i, ctx) {
       depth--;
       if (depth === 0) {
         const inner = s.slice(i + 1, j);
-        const rewritten = scan(inner, ctx, false);
+        const rewritten = scanSlice(s, i + 1, inner, ctx, false);
         return { code: rewritten.code.trim(), end: j + 1 };
       }
     }
