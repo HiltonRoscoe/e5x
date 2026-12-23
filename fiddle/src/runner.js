@@ -50,11 +50,127 @@ export function utf8ToBase64(text) {
  * @returns {string}
  */
 export function rewriteRuntimeImports(code, runtimeUrl) {
+  const target = '@e5x/runtime';
   const quoted = JSON.stringify(runtimeUrl);
-  return code
-    .replace(/(\b(?:import|export)\b[^'"\n]*?\bfrom\s*)(['"])@e5x\/runtime\2/g, `$1${quoted}`)
-    .replace(/(\bimport\s*)(['"])@e5x\/runtime\2/g, `$1${quoted}`)
-    .replace(/(\bimport\s*\(\s*)(['"])@e5x\/runtime\2(\s*\))/g, `$1${quoted}$3`);
+  const idStart = /[A-Za-z_$]/;
+  const idPart = /[\w$]/;
+  let out = '';
+  let i = 0;
+  let prev = '';
+  let prevPrev = '';
+  const len = code.length;
+
+  const push = (tok, text) => {
+    out += text;
+    prevPrev = prev;
+    prev = tok;
+  };
+
+  const skipTemplate = (start) => {
+    let j = start + 1;
+    while (j < len) {
+      const ch = code[j];
+      if (ch === '\\') {
+        j += 2;
+      } else if (ch === '`') {
+        return j + 1;
+      } else if (ch === '$' && code[j + 1] === '{') {
+        let depth = 1;
+        j += 2;
+        while (j < len && depth > 0) {
+          const c = code[j];
+          if (c === '{') depth++;
+          else if (c === '}') depth--;
+          else if (c === '`') {
+            j = skipTemplate(j);
+            continue;
+          } else if (c === '"' || c === "'") {
+            const q = c;
+            j++;
+            while (j < len && code[j] !== q) j += code[j] === '\\' ? 2 : 1;
+          }
+          j++;
+        }
+      } else {
+        j++;
+      }
+    }
+    return len;
+  };
+
+  while (i < len) {
+    const ch = code[i];
+    if (/\s/.test(ch)) {
+      out += ch;
+      i++;
+    } else if (ch === '/' && code[i + 1] === '/') {
+      let j = code.indexOf('\n', i);
+      if (j === -1) j = len;
+      out += code.slice(i, j);
+      i = j;
+    } else if (ch === '/' && code[i + 1] === '*') {
+      let j = code.indexOf('*/', i + 2);
+      j = j === -1 ? len : j + 2;
+      out += code.slice(i, j);
+      i = j;
+    } else if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < len && code[j] !== ch && code[j] !== '\n') j += code[j] === '\\' ? 2 : 1;
+      j = Math.min(j + 1, len);
+      const literal = code.slice(i, j);
+      const isTarget = literal.slice(1, -1) === target;
+      const isImportSpecifier =
+        prev === 'from' || prev === 'import' || (prev === '(' && prevPrev === 'import');
+      out += isTarget && isImportSpecifier ? quoted : literal;
+      push('string', '');
+      i = j;
+    } else if (ch === '`') {
+      const j = skipTemplate(i);
+      out += code.slice(i, j);
+      push('template', '');
+      i = j;
+    } else if (idStart.test(ch)) {
+      let j = i + 1;
+      while (j < len && idPart.test(code[j])) j++;
+      const word = code.slice(i, j);
+      out += word;
+      const isProperty = prev === '.';
+      push(isProperty ? 'name' : word, '');
+      i = j;
+    } else if (/[0-9]/.test(ch)) {
+      let j = i + 1;
+      while (j < len && /[\w.]/.test(code[j])) j++;
+      out += code.slice(i, j);
+      push('number', '');
+      i = j;
+    } else if (
+      ch === '/' &&
+      !(prev === 'name' || prev === 'number' || prev === 'string' || prev === 'template' ||
+        prev === ')' || prev === ']' || prev === '}' ||
+        (/^[A-Za-z_$][\w$]*$/.test(prev) && !/^(return|typeof|case|in|of|delete|void|throw|new|else|do|yield|await)$/.test(prev)))
+    ) {
+      let j = i + 1;
+      let inClass = false;
+      while (j < len && code[j] !== '\n') {
+        const c = code[j];
+        if (c === '\\') j++;
+        else if (c === '[') inClass = true;
+        else if (c === ']') inClass = false;
+        else if (c === '/' && !inClass) break;
+        j++;
+      }
+      j++;
+      while (j < len && idPart.test(code[j])) j++;
+      out += code.slice(i, j);
+      push('regex', '');
+      i = j;
+    } else {
+      out += ch;
+      push(ch, '');
+      i++;
+    }
+  }
+  return out;
 }
 
 /**
@@ -146,13 +262,7 @@ function base64ToUtf8(b64) {
   return new TextDecoder().decode(bytes);
 }
 
-function rewriteImports(code, runtimeUrl) {
-  const quoted = JSON.stringify(runtimeUrl);
-  return code
-    .replace(/(\\b(?:import|export)\\b[^'"\\n]*?\\bfrom\\s*)(['"])@e5x\\/runtime\\2/g, '$1' + quoted)
-    .replace(/(\\bimport\\s*)(['"])@e5x\\/runtime\\2/g, '$1' + quoted)
-    .replace(/(\\bimport\\s*\\(\\s*)(['"])@e5x\\/runtime\\2(\\s*\\))/g, '$1' + quoted + '$3');
-}
+${rewriteRuntimeImports.toString()}
 
 function safeCall(fn, fallback = '') {
   try {
@@ -287,7 +397,7 @@ try {
   console.error = (...args) => emitConsole('error', args);
   console.clear = () => post('clear', {});
 
-  const userSrc = rewriteImports(base64ToUtf8(${JSON.stringify(userB64)}), runtimeUrl);
+  const userSrc = rewriteRuntimeImports(base64ToUtf8(${JSON.stringify(userB64)}), runtimeUrl);
   userUrl = URL.createObjectURL(new Blob([userSrc], { type: 'text/javascript' }));
   await import(userUrl);
   post('done', { durationMs: performance.now() - startedAt, failed: Boolean(window.__e5xReportedError) });
