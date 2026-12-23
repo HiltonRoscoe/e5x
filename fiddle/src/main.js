@@ -185,7 +185,17 @@ function replaceEditorRange(start, end, text, selStart, selEnd) {
   el.setSelectionRange(selStart, selEnd);
 }
 
+let tabEscapes = false;
+
 function handleEditorKeydown(event) {
+  if (event.key === 'Escape') {
+    tabEscapes = true;
+    return;
+  }
+  if (event.key !== 'Tab' && event.key !== 'Shift') {
+    tabEscapes = false;
+  }
+
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
     event.preventDefault();
     runCurrentCode();
@@ -193,6 +203,10 @@ function handleEditorKeydown(event) {
   }
 
   if (event.key === 'Tab') {
+    if (tabEscapes) {
+      tabEscapes = false;
+      return;
+    }
     event.preventDefault();
     const el = els.editorInput;
     const start = el.selectionStart;
@@ -711,6 +725,9 @@ async function init() {
   els.editorInput.addEventListener('input', onCodeChanged);
   els.editorInput.addEventListener('scroll', syncEditorScroll);
   els.editorInput.addEventListener('keydown', handleEditorKeydown);
+  els.editorInput.addEventListener('blur', () => {
+    tabEscapes = false;
+  });
   els.editorInput.addEventListener('click', updateCursorStatus);
   els.editorInput.addEventListener('keyup', updateCursorStatus);
 
