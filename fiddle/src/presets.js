@@ -168,7 +168,7 @@ console.log(\`Total (\${invoice.@*}): \${total.toFixed(2)}\`);
   {
     id: 'ubl-invoice',
     title: 'UBL 2.1 Order → Invoice',
-    summary: 'Transform an OASIS UBL 2.1 XML Order into a UBL 2.1 Invoice across four XML namespaces.',
+    summary: 'Illustrative UBL 2.1 Order → Invoice transform across four namespaces; not schema-valid (required currencyID attributes are omitted).',
     code: `import { XML, Namespace } from '@e5x/runtime';
 
 const ORDER = 'urn:oasis:names:specification:ubl:schema:xsd:Order-2';
