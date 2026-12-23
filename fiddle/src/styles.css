@@ -1083,7 +1083,7 @@ body {
 
   .workbench {
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(220px, 50%) 1px minmax(220px, 50%);
+    grid-template-rows: minmax(0, 1fr) 1px minmax(0, 1fr);
   }
 
   .split-handle {
