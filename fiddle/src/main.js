@@ -441,6 +441,15 @@ window.addEventListener('message', (event) => {
     return;
   }
 
+  if (data.type === 'console' || data.type === 'runtime-error') {
+    els.consoleOutput.querySelector('.console-empty')?.remove();
+    if (data.type === 'runtime-error') {
+      els.runStatus.textContent = 'Failed';
+    } else if (state.entryCount === 0) {
+      els.runStatus.textContent = 'Output received';
+    }
+  }
+
   if (data.type === 'console') {
     appendConsoleEntry(data.level, data.args || []);
     return;
