@@ -267,7 +267,6 @@ try {
     if (val instanceof RegExp) return { kind: 'object', text: val.toString() };
     if (depth > 4) return { kind: 'object', text: Array.isArray(val) ? '[Array]' : '[Object]' };
     if (seen.has(val)) return { kind: 'object', text: '[Circular]' };
-    seen.add(val);
     try {
       return { kind: 'object', text: formatPlain(val, depth, seen) };
     } catch {
