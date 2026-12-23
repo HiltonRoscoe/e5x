@@ -5,7 +5,8 @@ import {
   MESSAGE_SOURCE,
   buildSandboxSrcdoc,
   computeInjectedLineOffset,
-  hintForRuntimeError
+  hintForRuntimeError,
+  prettyPrintXml
 } from './runner.js';
 import { decodeSourceFromHash, encodeSourceToHash } from './share.js';
 import { escapeHtml, highlightE5x, highlightJs, highlightXml } from './highlight.js';
@@ -341,8 +342,11 @@ function renderSerializedArg(arg) {
 
     const pre = document.createElement('pre');
     pre.className = 'log-xml-pre';
-    pre.innerHTML = arg.xml
-      ? highlightXml(arg.xml)
+    const xmlText = arg.xml && arg.needsPretty
+      ? prettyPrintXml(arg.xml, arg.prettyIndent)
+      : arg.xml;
+    pre.innerHTML = xmlText
+      ? highlightXml(xmlText)
       : '<span class="tok-comment">(empty)</span>';
 
     wrap.append(header, pre);

@@ -204,6 +204,160 @@ export function hintForRuntimeError(message) {
 }
 
 /**
+ * Format compact XML emitted by `XML.prototype.toString()` (the §10.1 subset
+ * serialiser) using the active `XML.settings()` indentation when §10.2.1
+ * `toXMLString()` cannot run (for example on unnamespaced elements or
+ * unqualified attributes). Returns `xmlStr` unchanged if it is not balanced
+ * XML markup.
+ *
+ * @param {string} xmlStr
+ * @param {number} [indentStep=2]
+ * @returns {string}
+ */
+export function prettyPrintXml(xmlStr, indentStep = 2) {
+  if (!xmlStr || !xmlStr.includes('<')) return xmlStr;
+  const step = Number.isInteger(indentStep) && indentStep > 0 ? indentStep : 0;
+
+  const tokens = [];
+  let i = 0;
+  const len = xmlStr.length;
+
+  while (i < len) {
+    if (xmlStr[i] !== '<') {
+      const next = xmlStr.indexOf('<', i);
+      const end = next === -1 ? len : next;
+      tokens.push({ type: 'text', raw: xmlStr.slice(i, end) });
+      i = end;
+      continue;
+    }
+
+    if (xmlStr.startsWith('<!--', i)) {
+      const close = xmlStr.indexOf('-->', i + 4);
+      if (close === -1) return xmlStr;
+      tokens.push({ type: 'comment', raw: xmlStr.slice(i, close + 3) });
+      i = close + 3;
+      continue;
+    }
+
+    if (xmlStr.startsWith('<![CDATA[', i)) {
+      const close = xmlStr.indexOf(']]>', i + 9);
+      if (close === -1) return xmlStr;
+      tokens.push({ type: 'cdata', raw: xmlStr.slice(i, close + 3) });
+      i = close + 3;
+      continue;
+    }
+
+    if (xmlStr.startsWith('<?', i)) {
+      const close = xmlStr.indexOf('?>', i + 2);
+      if (close === -1) return xmlStr;
+      tokens.push({ type: 'pi', raw: xmlStr.slice(i, close + 2) });
+      i = close + 2;
+      continue;
+    }
+
+    if (xmlStr.startsWith('</', i)) {
+      const close = xmlStr.indexOf('>', i + 2);
+      if (close === -1) return xmlStr;
+      const tagName = xmlStr.slice(i + 2, close).trim();
+      if (!tagName) return xmlStr;
+      tokens.push({ type: 'close', tagName, raw: xmlStr.slice(i, close + 1) });
+      i = close + 1;
+      continue;
+    }
+
+    // Opening or self-closing tag — scan while respecting quoted attributes
+    let j = i + 1;
+    let quote = null;
+    while (j < len) {
+      const ch = xmlStr[j];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    if (j >= len) return xmlStr;
+
+    const raw = xmlStr.slice(i, j + 1);
+    const selfClosing = raw.endsWith('/>');
+    const nameMatch = raw.match(/^<([^\s/>]+)/);
+    if (!nameMatch) return xmlStr;
+    tokens.push({
+      type: selfClosing ? 'self' : 'open',
+      tagName: nameMatch[1],
+      raw
+    });
+    i = j + 1;
+  }
+
+  const roots = [];
+  const stack = [];
+  const append = (node) => {
+    if (stack.length > 0) stack[stack.length - 1].children.push(node);
+    else roots.push(node);
+  };
+
+  for (const tok of tokens) {
+    if (tok.type === 'open') {
+      const el = { type: 'element', tagName: tok.tagName, openRaw: tok.raw, closeRaw: '', selfClosing: false, children: [] };
+      append(el);
+      stack.push(el);
+    } else if (tok.type === 'self') {
+      append({ type: 'element', tagName: tok.tagName, openRaw: tok.raw, closeRaw: '', selfClosing: true, children: [] });
+    } else if (tok.type === 'close') {
+      if (stack.length === 0 || stack[stack.length - 1].tagName !== tok.tagName) {
+        return xmlStr;
+      }
+      const el = stack.pop();
+      el.closeRaw = tok.raw;
+    } else {
+      append(tok);
+    }
+  }
+
+  if (stack.length !== 0) return xmlStr;
+
+  const trimXmlWs = (s) => s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+
+  function render(node, depth) {
+    const lead = ' '.repeat(depth * step);
+    if (node.type === 'text') {
+      return lead + trimXmlWs(node.raw);
+    }
+    if (node.type === 'comment' || node.type === 'pi' || node.type === 'cdata') {
+      return lead + node.raw;
+    }
+    if (node.selfClosing) {
+      return lead + node.openRaw;
+    }
+    if (node.children.length === 0) {
+      return lead + node.openRaw.slice(0, -1) + '/>';
+    }
+    if (node.children.length === 1 && node.children[0].type === 'text') {
+      return lead + node.openRaw + trimXmlWs(node.children[0].raw) + node.closeRaw;
+    }
+    const meaningful = node.children.filter(
+      (child) => child.type !== 'text' || trimXmlWs(child.raw) !== ''
+    );
+    if (meaningful.length === 0) {
+      return lead + node.openRaw.slice(0, -1) + '/>';
+    }
+    if (meaningful.length === 1 && meaningful[0].type === 'text') {
+      return lead + node.openRaw + trimXmlWs(meaningful[0].raw) + node.closeRaw;
+    }
+    const body = meaningful.map((child) => render(child, depth + 1)).join('\n');
+    return `${lead}${node.openRaw}\n${body}\n${lead}${node.closeRaw}`;
+  }
+
+  const topNodes = roots.filter((node) => node.type !== 'text' || trimXmlWs(node.raw) !== '');
+  if (topNodes.length === 0) return xmlStr;
+  return topNodes.map((node) => render(node, 0)).join('\n');
+}
+
+/**
  * Build the isolated `srcdoc` HTML string for executing a compiled E5X module.
  *
  * @param {{
@@ -284,28 +438,56 @@ try {
   runtimeUrl = URL.createObjectURL(new Blob([runtimeSrc], { type: 'text/javascript' }));
   const { XML, XMLList, QName, Namespace } = await import(runtimeUrl);
 
+  function readPrettyOptions() {
+    const opts = safeCall(() => XML.settings(), null);
+    return {
+      prettyPrinting: Boolean(opts && opts.prettyPrinting),
+      prettyIndent: opts && Number.isInteger(opts.prettyIndent) ? opts.prettyIndent : 2
+    };
+  }
+
   function formatXmlNode(val) {
     try {
-      return val.toXMLString();
+      return { xml: val.toXMLString(), needsPretty: false, prettyIndent: 2 };
     } catch (err) {
+      const opts = readPrettyOptions();
       if (safeCall(() => val.hasComplexContent(), false)) {
-        return safeCall(() => val.toString(), '');
+        return {
+          xml: safeCall(() => val.toString(), ''),
+          needsPretty: opts.prettyPrinting,
+          prettyIndent: opts.prettyIndent
+        };
       }
       const text = safeCall(() => val.toString(), null);
-      if (text !== null) return text;
-      return '[XML serialization failed: ' + ((err && err.message) || String(err)) + ']';
+      if (text !== null) return { xml: text, needsPretty: false, prettyIndent: opts.prettyIndent };
+      return {
+        xml: '[XML serialization failed: ' + ((err && err.message) || String(err)) + ']',
+        needsPretty: false,
+        prettyIndent: opts.prettyIndent
+      };
     }
   }
 
   function formatXmlList(val) {
     try {
-      return val.toXMLString();
+      return { xml: val.toXMLString(), needsPretty: false, prettyIndent: 2 };
     } catch {
+      const opts = readPrettyOptions();
       const items = safeCall(() => val.toArray(), null);
       if (Array.isArray(items)) {
-        return items.map((item) => formatXmlNode(item)).join('\\n');
+        const parts = items.map((item) => formatXmlNode(item));
+        const sep = opts.prettyPrinting ? '\\n' : '';
+        return {
+          xml: parts.map((part) => part.xml).join(sep),
+          needsPretty: opts.prettyPrinting && parts.some((part) => part.needsPretty),
+          prettyIndent: opts.prettyIndent
+        };
       }
-      return safeCall(() => val.toString(), '');
+      return {
+        xml: safeCall(() => val.toString(), ''),
+        needsPretty: false,
+        prettyIndent: opts.prettyIndent
+      };
     }
   }
 
@@ -314,8 +496,8 @@ try {
     if (val === undefined) return 'undefined';
     if (typeof val === 'string') return JSON.stringify(val);
     if (typeof val !== 'object') return String(val);
-    if (val instanceof XML) return 'XML(' + formatXmlNode(val) + ')';
-    if (val instanceof XMLList) return 'XMLList[' + safeCall(() => val.length(), 0) + '](' + formatXmlList(val) + ')';
+    if (val instanceof XML) return 'XML(' + formatXmlNode(val).xml + ')';
+    if (val instanceof XMLList) return 'XMLList[' + safeCall(() => val.length(), 0) + '](' + formatXmlList(val).xml + ')';
     if (val instanceof QName) return 'QName(' + safeCall(() => val.toString(), '') + ')';
     if (val instanceof Namespace) return 'Namespace(' + JSON.stringify(val.prefix) + ', ' + JSON.stringify(val.uri) + ')';
     if (depth > 4) return Array.isArray(val) ? '[...]' : '{...}';
@@ -342,18 +524,24 @@ try {
     if (t === 'function') return { kind: 'function', text: '[Function' + (val.name ? ': ' + val.name : '') + ']' };
 
     if (val instanceof XML) {
+      const formatted = formatXmlNode(val);
       return {
         kind: 'xml',
         nodeKind: safeCall(() => val.nodeKind(), 'xml'),
-        xml: formatXmlNode(val),
+        xml: formatted.xml,
+        needsPretty: formatted.needsPretty,
+        prettyIndent: formatted.prettyIndent,
         text: safeCall(() => val.toString(), '')
       };
     }
     if (val instanceof XMLList) {
+      const formatted = formatXmlList(val);
       return {
         kind: 'xmllist',
         length: safeCall(() => val.length(), 0),
-        xml: formatXmlList(val),
+        xml: formatted.xml,
+        needsPretty: formatted.needsPretty,
+        prettyIndent: formatted.prettyIndent,
         text: safeCall(() => val.toString(), '')
       };
     }

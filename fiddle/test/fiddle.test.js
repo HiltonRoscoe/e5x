@@ -10,6 +10,7 @@ import {
   buildSandboxSrcdoc,
   computeInjectedLineOffset,
   hintForRuntimeError,
+  prettyPrintXml,
   rewriteRuntimeImports,
   utf8ToBase64
 } from '../src/runner.js';
@@ -83,6 +84,39 @@ test('runner helpers compute injected line offsets and missing-import hints', ()
   const hint = hintForRuntimeError('QName is not defined');
   assert.ok(hint && hint.includes("import { QName } from '@e5x/runtime'"));
   assert.equal(hintForRuntimeError('fooBar is not defined'), null);
+});
+
+test('prettyPrintXml formats compact XML according to prettyIndent and preserves attributes/escaping', () => {
+  const teaOrder = '<order id="ORD-42"><item>Assam Tea</item><item>Stoneware Cup</item><quantity>2</quantity></order>';
+  assert.equal(
+    prettyPrintXml(teaOrder, 2),
+    '<order id="ORD-42">\n  <item>Assam Tea</item>\n  <item>Stoneware Cup</item>\n  <quantity>2</quantity>\n</order>'
+  );
+  assert.equal(
+    prettyPrintXml(teaOrder, 4),
+    '<order id="ORD-42">\n    <item>Assam Tea</item>\n    <item>Stoneware Cup</item>\n    <quantity>2</quantity>\n</order>'
+  );
+  assert.equal(
+    prettyPrintXml(teaOrder, 0),
+    '<order id="ORD-42">\n<item>Assam Tea</item>\n<item>Stoneware Cup</item>\n<quantity>2</quantity>\n</order>'
+  );
+
+  // Attributes with > and escaped entities, comments, and empty elements
+  const complex = '<doc note="a > b"><!-- hi --><empty></empty><msg>A &amp; B</msg></doc>';
+  assert.equal(
+    prettyPrintXml(complex, 2),
+    '<doc note="a > b">\n  <!-- hi -->\n  <empty/>\n  <msg>A &amp; B</msg>\n</doc>'
+  );
+
+  // Sibling root elements (XMLList)
+  assert.equal(
+    prettyPrintXml('<a><x>1</x></a>\n<b><y>2</y></b>', 2),
+    '<a>\n  <x>1</x>\n</a>\n<b>\n  <y>2</y>\n</b>'
+  );
+
+  // Unbalanced markup or plain text is returned unchanged
+  assert.equal(prettyPrintXml('plain text', 2), 'plain text');
+  assert.equal(prettyPrintXml('<a><b></a>', 2), '<a><b></a>');
 });
 
 test('URL hash sharing round-trips ASCII, Unicode, and multiline E5X snippets', async () => {
