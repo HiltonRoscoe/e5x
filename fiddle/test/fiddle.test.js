@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -34,6 +34,7 @@ test('runtime ESM bundle exposes all public @e5x/runtime exports without Node-on
 test('sandbox srcdoc encodes runtime and user code safely for Blob ES module execution', () => {
   const runtimeEsm = 'export const xml = () => null;';
   const userCode = "import { xml } from '@e5x/runtime';\nconst s = '</script> — 茶';\nconsole.log(s);";
+  const expectedPrepared = rewriteRuntimeImports(userCode, '__E5X_RUNTIME_MODULE_URL__');
   const html = buildSandboxSrcdoc({
     compiledCode: userCode,
     runtimeEsmSource: runtimeEsm,
@@ -42,11 +43,23 @@ test('sandbox srcdoc encodes runtime and user code safely for Blob ES module exe
 
   assert.ok(html.includes('runId: 7'));
   assert.ok(html.includes(utf8ToBase64(runtimeEsm)));
-  assert.ok(html.includes(utf8ToBase64(userCode)));
+  assert.ok(html.includes(utf8ToBase64(expectedPrepared)));
   assert.ok(html.includes('URL.createObjectURL'));
+  assert.ok(!html.includes('rewriteRuntimeImports('), 'sandbox must not call a minifiable host function name');
   // Ensure raw </script> from user code never appears unencoded in the HTML shell
   const scriptCloseMatches = html.match(/<\/script>/g) || [];
   assert.equal(scriptCloseMatches.length, 2, 'only classic error harness and module closing tags');
+
+  // Sentinel must avoid colliding with user source text
+  const collidingCode = "import { xml } from '@e5x/runtime';\nconsole.log('__E5X_RUNTIME_MODULE_URL__');";
+  const collidingHtml = buildSandboxSrcdoc({
+    compiledCode: collidingCode,
+    runtimeEsmSource: runtimeEsm,
+    runId: 8
+  });
+  const expectedExtended = rewriteRuntimeImports(collidingCode, '__E5X_RUNTIME_MODULE_URL___');
+  assert.ok(collidingHtml.includes(utf8ToBase64(expectedExtended)));
+  assert.ok(collidingHtml.includes('"__E5X_RUNTIME_MODULE_URL___"'));
 
   const rewritten = rewriteRuntimeImports(
     "import { xml, QName } from '@e5x/runtime';\nconst m = await import(\"@e5x/runtime\");",
@@ -151,4 +164,15 @@ test('Vite builds the static fiddle site cleanly into fiddle/dist', () => {
     stdio: 'pipe'
   });
   assert.ok(existsSync(path.join(fiddleDir, 'dist', 'index.html')), 'fiddle/dist/index.html should exist');
+
+  const assetsDir = path.join(fiddleDir, 'dist', 'assets');
+  const jsAssets = readdirSync(assetsDir).filter((name) => name.endsWith('.js'));
+  assert.ok(jsAssets.length > 0, 'fiddle/dist/assets should contain a JS bundle');
+  for (const name of jsAssets) {
+    const bundle = readFileSync(path.join(assetsDir, name), 'utf8');
+    assert.ok(
+      !bundle.includes('rewriteRuntimeImports('),
+      `minified bundle ${name} must not reference unminified rewriteRuntimeImports() inside sandbox HTML`
+    );
+  }
 });

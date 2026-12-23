@@ -214,8 +214,13 @@ export function hintForRuntimeError(message) {
  * @returns {string}
  */
 export function buildSandboxSrcdoc({ compiledCode, runtimeEsmSource, runId }) {
+  let runtimeSentinel = '__E5X_RUNTIME_MODULE_URL__';
+  while (compiledCode.includes(runtimeSentinel)) {
+    runtimeSentinel += '_';
+  }
+  const preparedUserCode = rewriteRuntimeImports(compiledCode, runtimeSentinel);
   const runtimeB64 = utf8ToBase64(runtimeEsmSource);
-  const userB64 = utf8ToBase64(compiledCode);
+  const userB64 = utf8ToBase64(preparedUserCode);
   const safeSource = JSON.stringify(MESSAGE_SOURCE);
   const safeRunId = Number(runId) || 0;
 
@@ -262,8 +267,6 @@ function base64ToUtf8(b64) {
   return new TextDecoder().decode(bytes);
 }
 
-${rewriteRuntimeImports.toString()}
-
 function safeCall(fn, fallback = '') {
   try {
     return fn();
@@ -285,6 +288,11 @@ try {
     try {
       return val.toXMLString();
     } catch (err) {
+      if (safeCall(() => val.hasComplexContent(), false)) {
+        return safeCall(() => val.toString(), '');
+      }
+      const text = safeCall(() => val.toString(), null);
+      if (text !== null) return text;
       return '[XML serialization failed: ' + ((err && err.message) || String(err)) + ']';
     }
   }
@@ -397,7 +405,10 @@ try {
   console.error = (...args) => emitConsole('error', args);
   console.clear = () => post('clear', {});
 
-  const userSrc = rewriteRuntimeImports(base64ToUtf8(${JSON.stringify(userB64)}), runtimeUrl);
+  const userSrc = base64ToUtf8(${JSON.stringify(userB64)}).replaceAll(
+    ${JSON.stringify(runtimeSentinel)},
+    runtimeUrl
+  );
   userUrl = URL.createObjectURL(new Blob([userSrc], { type: 'text/javascript' }));
   await import(userUrl);
   post('done', { durationMs: performance.now() - startedAt, failed: Boolean(window.__e5xReportedError) });
