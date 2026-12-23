@@ -428,6 +428,8 @@ function runCurrentCode() {
 
 window.addEventListener('message', (event) => {
   const data = event.data;
+  const sandboxFrame = els.sandboxHost.querySelector('iframe');
+  if (!sandboxFrame || event.source !== sandboxFrame.contentWindow) return;
   if (!data || data.source !== MESSAGE_SOURCE || data.runId !== state.runId) {
     return;
   }
