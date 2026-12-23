@@ -174,14 +174,8 @@ try {
   function formatXmlNode(val) {
     try {
       return val.toXMLString();
-    } catch {
-      const str = safeCall(() => val.toString(), '');
-      const nk = safeCall(() => val.nodeKind(), 'xml');
-      if (nk === 'element' && safeCall(() => val.hasSimpleContent(), false)) {
-        const tag = safeCall(() => val.localName(), '') || 'element';
-        return str ? '<' + tag + '>' + str + '</' + tag + '>' : '<' + tag + '/>';
-      }
-      return str;
+    } catch (err) {
+      return '[XML serialization failed: ' + ((err && err.message) || String(err)) + ']';
     }
   }
 
