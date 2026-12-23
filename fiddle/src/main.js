@@ -685,10 +685,12 @@ async function init() {
   const sharedSource = await decodeSourceFromHash(window.location.hash);
   if (sharedSource !== null) {
     els.presetSummary.textContent = 'Loaded from shared URL';
+    els.autorunToggle.checked = false;
     els.editorInput.value = sharedSource;
     renderEditorHighlight();
     syncEditorScroll();
-    runCurrentCode();
+    compileSource(sharedSource);
+    els.runStatus.textContent = 'Shared code loaded — review it, then press Run';
   } else {
     loadPreset(PRESETS[0].id);
   }
