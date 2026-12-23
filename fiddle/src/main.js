@@ -411,6 +411,8 @@ function runCurrentCode() {
   const source = els.editorInput.value;
   const result = compileSource(source);
   if (!result.ok) {
+    state.runId += 1;
+    els.sandboxHost.innerHTML = '';
     const err = result.error;
     appendErrorCard({
       title: 'E5X Syntax Error',
