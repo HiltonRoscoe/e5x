@@ -203,10 +203,40 @@ describe('settings and spec serialisation', () => {
     assert.ok(printed.includes('\n  <item>Tea</item>\n'));
   });
 
-  it('rejects a non-integer indent and a null attribute uri', () => {
+  it('serialises unnamespaced XML and unqualified attributes with oracle parity, and rejects a genuine null uri', () => {
+    XML.setDefaultNamespace('');
+    XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
+    const teaSrc = '<order id="ORD-42"><item>Assam Tea</item><item>Stoneware Cup</item><quantity>2</quantity></order>';
+    const tea = new XML(teaSrc);
+    assert.strictEqual(tea.toXMLString(), oracleXml(teaSrc, '', XML.settings()));
+    assert.strictEqual(tea.namespace().uri, '');
+    assert.ok(tea.toXMLString().includes('\n  <item>Assam Tea</item>\n'));
+
+    XML.setSettings({ prettyPrinting: false });
+    assert.strictEqual(tea.toXMLString(), oracleXml(teaSrc, '', XML.settings()));
+    assert.ok(!tea.toXMLString().includes('\n'));
+
+    XML.setSettings({ prettyPrinting: true, prettyIndent: 4 });
+    assert.strictEqual(tea.toXMLString(), oracleXml(teaSrc, '', XML.settings()));
+    assert.ok(tea.toXMLString().includes('\n    <item>Assam Tea</item>\n'));
+
+    XML.setSettings({ prettyPrinting: false });
     XML.setDefaultNamespace('urn:order');
-    const order = xml`<order id="1"/>`;
-    assert.throws(() => order.toXMLString(), TypeError);
+    const withAttr = xml`<order id="1"/>`;
+    assert.strictEqual(withAttr.toXMLString(), oracleXml('<order id="1"/>', 'urn:order', XML.settings()));
+    assert.strictEqual(withAttr.toXMLString(), '<order id="1" xmlns="urn:order"/>');
+
+    const nestedClear = xml`<a xmlns="urn:e"><b xmlns=""><c/></b></a>`;
+    assert.strictEqual(
+      nestedClear.toXMLString(),
+      oracleXml('<a xmlns="urn:e"><b xmlns=""><c/></b></a>', 'urn:order', XML.settings())
+    );
+    assert.strictEqual(nestedClear.toXMLString(), '<a xmlns="urn:e"><b xmlns=""><c/></b></a>');
+
+    // A genuine null uri (from setName('*')) still violates §13.3.5.4 step 1.
+    const wildcard = xml`<order/>`;
+    wildcard.setName('*');
+    assert.throws(() => wildcard.toXMLString(), TypeError);
   });
 
   it('keeps a comment when ignoreComments is false and matches ToXMLStringList', () => {

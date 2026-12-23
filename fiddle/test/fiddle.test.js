@@ -149,6 +149,14 @@ test('all fiddle presets compile via @e5x/syntax and execute cleanly under @e5x/
       const dataUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`;
       await import(dataUrl);
       assert.ok(logs.length > 0, `preset ${preset.id} should emit at least one console.log`);
+      if (preset.id === 'quick-start') {
+        assert.deepEqual(logs[0], ['Order ID:', 'ORD-42']);
+        assert.deepEqual(logs[3], ['Item count:', 2]);
+        const orderArg = logs[4][0];
+        assert.ok(orderArg instanceof runtimeNode.XML, 'quick-start final log should be an XML value');
+        const rendered = orderArg.toXMLString();
+        assert.ok(rendered.includes('\n  <item>Assam Tea</item>\n'), `expected pretty-printed output, got:\n${rendered}`);
+      }
     }
   } finally {
     console.log = origLog;

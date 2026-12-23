@@ -51,7 +51,7 @@ Equivalence is approximate in three places:
 | `order..item` or `order.descendants("item")` | `$order//item` |
 | `order..*` or `order.descendants("*")` | `$order//*` (descendant elements and text: `$order/descendant::node()`) |
 
-Descendant walks match by namespace uri and local name. With no default namespace set, `order..item` matches only items whose uri is null.
+Descendant walks match by namespace uri and local name. With no default namespace set, `order..item` matches items in no namespace (`uri === ""`).
 
 ## Namespaces (`::`)
 

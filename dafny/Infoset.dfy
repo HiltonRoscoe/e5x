@@ -100,12 +100,47 @@ module E4XInfoset {
       [Namespace(nss[0].uri, prefix)] + MapNamespaces(nss[1..])
   }
 
+  // §10.3.2.1 steps 5.b and 6.b: when an Attribute or Element information item's
+  // [namespace name] has no value (None), the E4X QName stores the no-namespace
+  // URI "" (Some("")), never the wildcard null (None).
+  function MappedNamespaceUri(ns: Option<string>): Option<string>
+    ensures MappedNamespaceUri(ns).Some?
+  {
+    match ns
+    case None => Some("")
+    case Some(u) => Some(u)
+  }
+
+  // Every Element and Attribute node in the subtree carries a concrete (non-null)
+  // namespace URI, and every ProcessingInstruction carries a target name.
+  predicate HasConcreteUris(x: XMLNode)
+    decreases x
+  {
+    match x.kind
+    case Element =>
+      && x.name.Some?
+      && x.name.value.uri.Some?
+      && (forall i | 0 <= i < |x.attributes| ::
+            x.attributes[i].name.Some? && x.attributes[i].name.value.uri.Some?)
+      && (forall i | 0 <= i < |x.children| :: HasConcreteUris(x.children[i]))
+    case Attribute => x.name.Some? && x.name.value.uri.Some?
+    case ProcessingInstruction => x.name.Some?
+    case Text => true
+    case Comment => true
+  }
+
+  predicate HasConcreteUrisList(cs: seq<XMLNode>) {
+    forall i | 0 <= i < |cs| :: HasConcreteUris(cs[i])
+  }
+
   function MapAttrList(attrs: seq<InfoItem>, opts: XMLSettings): seq<XMLNode>
     requires forall k | 0 <= k < |attrs| ::
       attrs[k].AttributeItem? && InfoWellFormed(attrs[k])
     ensures forall k | 0 <= k < |MapAttrList(attrs, opts)| ::
       WellFormed(MapAttrList(attrs, opts)[k]) &&
-      MapAttrList(attrs, opts)[k].kind == Attribute
+      MapAttrList(attrs, opts)[k].kind == Attribute &&
+      MapAttrList(attrs, opts)[k].name.Some? &&
+      MapAttrList(attrs, opts)[k].name.value.uri.Some?
     decreases attrs
   {
     if |attrs| == 0 then []
@@ -120,7 +155,8 @@ module E4XInfoset {
     ensures MapChildList(cs, opts).ChildNodes? ==>
       (forall k | 0 <= k < |MapChildList(cs, opts).nodes| ::
         WellFormed(MapChildList(cs, opts).nodes[k]) &&
-        MapChildList(cs, opts).nodes[k].kind != Attribute)
+        MapChildList(cs, opts).nodes[k].kind != Attribute &&
+        HasConcreteUris(MapChildList(cs, opts).nodes[k]))
     decreases cs
   {
     if |cs| == 0 then ChildNodes([])
@@ -132,7 +168,7 @@ module E4XInfoset {
       else
         assert ChildItem(cs[0]);
         assert !cs[0].AttributeItem?;
-        assert head.MapNode? && WellFormed(head.node) && head.node.kind != Attribute;
+        assert head.MapNode? && WellFormed(head.node) && head.node.kind != Attribute && HasConcreteUris(head.node);
         assert tail.ChildNodes?;
         ChildNodes([head.node] + tail.nodes)
   }
@@ -140,11 +176,13 @@ module E4XInfoset {
   // §10.3.2 and §10.3.2.1. Step 8 returns TypeError for an unexpanded
   // entity. Step 9 returns null for a document type declaration and for
   // any item the clause does not map. Step 7 maps a document item by
-  // mapping its [document element].
+  // mapping its [document element]. Steps 5.b and 6.b map an absent
+  // [namespace name] to the empty-string URI "".
   function MapInfoItemToXML(i: InfoItem, opts: XMLSettings): MapResult
     requires InfoWellFormed(i)
     ensures MapInfoItemToXML(i, opts).MapNode? ==>
-      WellFormed(MapInfoItemToXML(i, opts).node)
+      WellFormed(MapInfoItemToXML(i, opts).node) &&
+      HasConcreteUris(MapInfoItemToXML(i, opts).node)
     ensures MapInfoItemToXML(i, opts).MapNode? && i.AttributeItem? ==>
       MapInfoItemToXML(i, opts).node.kind == Attribute
     ensures MapInfoItemToXML(i, opts).MapNode? && !i.AttributeItem? ==>
@@ -167,7 +205,7 @@ module E4XInfoset {
         ProcessingInstruction, Some(QName(None, target)), content, [], [], []))
     case AttributeItem(localName, namespaceName, normalizedValue) =>
       MapNode(XMLNode(
-        Attribute, Some(QName(namespaceName, localName)), normalizedValue, [], [], []))
+        Attribute, Some(QName(MappedNamespaceUri(namespaceName), localName)), normalizedValue, [], [], []))
     case DocumentTypeItem => MapNull
     case UnexpandedEntityItem => MapTypeError
     case DocumentItem(documentElement) =>
@@ -179,7 +217,7 @@ module E4XInfoset {
       case ChildNodes(nodes) =>
         MapNode(XMLNode(
           Element,
-          Some(QName(namespaceName, localName)),
+          Some(QName(MappedNamespaceUri(namespaceName), localName)),
           "",
           nodes,
           MapAttrList(attributes, opts),

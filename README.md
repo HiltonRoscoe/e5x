@@ -102,7 +102,8 @@ const name = 'Tea';
 const order = <order id="1"><item>{name}</item></order>;
 
 order.descendants(new QName(null, 'item')).toString(); // Tea
-order..item;                                            // empty until the default namespace matches
+order..item.toString();                                 // Tea
+order.@id.toString();                                   // 1
 order.children().(localName == 'item');
 order.(item == 'Tea');
 
@@ -116,7 +117,7 @@ Run the repository program from the repository root:
 node --import @e5x/syntax/register ./examples/node/order.e5x.js
 ```
 
-`order..item` on that first order is empty: the walked uri is `""` and the item's uri is null. After `default xml namespace = 'urn:order'`, `inNamespace..item` is `Tea`. `new QName("item")` uses the same walk.
+Both unnamespaced elements and the initial `default xml namespace` carry the empty-string URI `""` (ECMA-357 §10.3.2.1), so `order..item` is `Tea`, `order.@id` is `1`, and `order.toXMLString()` pretty-prints directly. After `default xml namespace = 'urn:order'`, `inNamespace..item` matches elements in `urn:order`, and `new QName("item")` uses the same walk.
 
 In ordinary JavaScript the filter is `order.children().filter({ localName: 'item' })`, and the literal is `` xml`<order id="1"><item>${name}</item></order>` ``.
 

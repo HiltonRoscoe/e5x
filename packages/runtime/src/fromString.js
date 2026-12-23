@@ -82,12 +82,13 @@ function renameElement(node, local) {
   return created;
 }
 
+const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+
 function stamp(node, inheritedUri, inheritedPrefixes) {
   if (node.nodeType !== 1) return;
   let defaultUri = inheritedUri;
   if (typeof node.hasAttribute === 'function' && node.hasAttribute('xmlns')) {
-    const declared = node.getAttribute('xmlns');
-    defaultUri = declared === '' ? null : declared;
+    defaultUri = node.getAttribute('xmlns');
     node.removeAttribute('xmlns');
   }
   const prefixed = [];
@@ -113,11 +114,47 @@ function stamp(node, inheritedUri, inheritedPrefixes) {
     if (node.localName !== tag.local) target = renameElement(node, tag.local);
   }
 
+  // §10.3.2.1 steps 5.b and 6.b: absent [namespace name] maps to "".
   setNameUri(target, nameUri);
-  // An empty prefix binding is the default namespace. A prefixed element
-  // keeps the prefix binding only, so toXMLString can reuse an ancestor's
-  // xmlns:prefix instead of repeating xmlns on every child.
-  if (!tag && nameUri !== null) addBinding(target, '', nameUri);
+  if (target.attributes) {
+    const attrs = Array.from(target.attributes);
+    const resolved = attrs.map((attr) => {
+      const attrTag = prefixedTag(attr);
+      if (!attrTag) {
+        return { attr, local: attr.localName || attr.name, uri: '', rename: false };
+      }
+      if (!prefixes.has(attrTag.prefix)) {
+        throw new TypeError('E5X: unbound namespace prefix "' + attrTag.prefix + '".');
+      }
+      return {
+        attr,
+        local: attrTag.local,
+        uri: prefixes.get(attrTag.prefix),
+        rename: attr.localName !== attrTag.local
+      };
+    });
+    if (resolved.some((entry) => entry.rename)) {
+      const doc = target.ownerDocument;
+      for (const entry of resolved) {
+        target.removeAttribute(entry.attr.name || entry.attr.nodeName);
+      }
+      for (const entry of resolved) {
+        const fresh = doc.createAttribute(entry.local);
+        fresh.value = entry.attr.value;
+        target.setAttributeNode(fresh);
+        setNameUri(fresh, entry.uri);
+      }
+    } else {
+      for (const entry of resolved) {
+        setNameUri(entry.attr, entry.uri);
+      }
+    }
+  }
+  // An empty prefix binding is the default namespace. Only a non-empty
+  // default namespace is stored in [[InScopeNamespaces]] (§10.3.2.1 step 6.f
+  // + XmlParse.dfy ApplyDecl); a prefixed element keeps its prefix binding
+  // only so toXMLString can reuse an ancestor's xmlns:prefix.
+  if (!tag && nameUri !== '') addBinding(target, '', nameUri);
   for (const decl of prefixed) addBinding(target, decl.prefix, decl.uri);
   for (const child of Array.from(target.childNodes)) {
     stamp(child, defaultUri, prefixes);
@@ -168,11 +205,11 @@ function parseParent(s) {
   if (parseFailed(doc, root)) {
     throw new TypeError('E5X: XML literal is not well-formed.');
   }
-  // The wrapper is ParentString: xmlns is the uri the scope walk returned.
-  // An empty uri is None. A host that drops the xmlns attribute still
-  // starts from that uri; a real xmlns attribute replaces it.
+  // The wrapper is ParentString: xmlns is the uri the scope walk returned
+  // (including "" for no namespace). A host that drops the xmlns attribute
+  // still starts from that uri; a real xmlns attribute replaces it.
   const fallback = getDefaultNamespace().uri;
-  stamp(root, fallback === '' ? null : fallback, new Map());
+  stamp(root, fallback, new Map([['xml', XML_NS]]));
   prune(root);
   return root;
 }

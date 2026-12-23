@@ -111,11 +111,33 @@ function getNamespace(uri, inScope) {
   return namespaceFromUri(uri);
 }
 
+function defaultBoundToNonEmpty(nss) {
+  for (let i = nss.length - 1; i >= 0; i -= 1) {
+    if (nss[i].prefix === '') return nss[i].uri !== '';
+  }
+  return false;
+}
+
 function ensureDeclared(uri, ancestors, decls) {
   const found = getNamespace(uri, ancestors.concat(decls));
   if (found.prefix !== null) return { ns: found, decls };
   const created = { uri: found.uri, prefix: freshPrefix(ancestors.concat(decls)) };
   return { ns: created, decls: decls.concat([created]) };
+}
+
+// ECMA-357 §10.2.1 step 11 + Namespaces in XML 1.0 (3rd Ed.) §6.2:
+// Emit xmlns="" on an element with uri "" when an ancestor binds "" to a
+// non-empty URI. Attributes use ensureDeclared directly because default
+// namespaces do not apply to attributes.
+function ensureElementDeclared(uri, ancestors, decls) {
+  if (uri === '') {
+    const ns = { uri: '', prefix: '' };
+    if (defaultBoundToNonEmpty(ancestors.concat(decls))) {
+      return { ns, decls: decls.concat([ns]) };
+    }
+    return { ns, decls };
+  }
+  return ensureDeclared(uri, ancestors, decls);
 }
 
 function qualName(ns, localName) {
@@ -262,7 +284,7 @@ function toXMLStringSpec(node, ancestors, indent, opts) {
     case 1: {
       const uri = elementUri(node);
       const decls0 = newDeclarations(ownNamespaces(node), ancestors);
-      const named = ensureDeclared(uri, ancestors, decls0);
+      const named = ensureElementDeclared(uri, ancestors, decls0);
       const attrs = attrList(node);
       const decls1 = accumulateAttrDecls(attrs, ancestors, named.decls);
       const emitted = emitAttrs(attrs, decls1, ancestors);

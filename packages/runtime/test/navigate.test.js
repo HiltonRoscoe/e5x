@@ -134,7 +134,9 @@ describe('navigation', () => {
   it('resolves a plain name through the walked uri and rejects residue spellings', () => {
     XML.setDefaultNamespace('');
     const order = new XML(SOURCE);
-    assert.strictEqual(order.descendants('item').length(), 0);
+    assert.strictEqual(order.descendants('item').toString(), 'Tea');
+    assert.strictEqual(order.descendants('item').item(0).name().uri, '');
+    assert.strictEqual(order.attribute('id').toString(), '1');
     assert.strictEqual(order.descendants('00').length(), 0);
     assert.strictEqual(order.descendants('').length(), 0);
     assert.throws(() => order.descendants('0'), TypeError, 'canonical integer');

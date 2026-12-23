@@ -228,7 +228,7 @@ describe('assignment, deletion, and editors', () => {
 
   it('creates the chain root.a.b.c and stamps the default namespace', () => {
     const root = xml`<root/>`;
-    assert.strictEqual(elementUri(root.domNode), null);
+    assert.strictEqual(elementUri(root.domNode), '');
     XML.setDefaultNamespace('http://default');
     const held = root.a;
     const mid = held.b;
@@ -237,7 +237,7 @@ describe('assignment, deletion, and editors', () => {
     assert.strictEqual(mid.length(), 1);
     assert.strictEqual(mid.item(0).localName(), 'b');
     assert.strictEqual(serialiseNode(root.domNode), '<root><a><b><c>z</c></b></a></root>');
-    assert.strictEqual(elementUri(root.domNode), null);
+    assert.strictEqual(elementUri(root.domNode), '');
     assert.strictEqual(elementUri(root.a.item(0).domNode), 'http://default');
     assert.strictEqual(elementUri(root.a.b.item(0).domNode), 'http://default');
     assert.strictEqual(elementUri(root.a.b.c.item(0).domNode), 'http://default');
@@ -262,7 +262,7 @@ describe('assignment, deletion, and editors', () => {
   it('puts a missing name in the default namespace, including the empty uri', () => {
     const root = xml`<root/>`;
     root.extra = 'z';
-    assert.strictEqual(elementUri(root.domNode), null);
+    assert.strictEqual(elementUri(root.domNode), '');
     assert.strictEqual(elementUri(root.extra.item(0).domNode), '');
     assert.strictEqual(root.extra.toString(), 'z');
 
