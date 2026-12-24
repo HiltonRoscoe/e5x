@@ -31,6 +31,13 @@
  *                       object is the test on a list. Any other predicate
  *                       is a syntax error. The message points at filter's
  *                       closed tests and at for...of.
+ *   §11.6.3 / §11.4.1   lhs += <elem/> / <>…</>      → lhs = addXml(lhs, xml`…` / xmlList`…`)
+ *                       Parentheses around the literal are unwrapped, matching
+ *                       @e5x/babel-plugin. Non-XML right-hand sides, compound
+ *                       expressions like `x += <a/> + <b/>`, and other compound
+ *                       operators (`*=`, `-=`, …) stay ordinary JS. The
+ *                       syntactic left-hand side appears on both sides of `=`,
+ *                       so side-effecting base expressions should be bound first.
  *   §12.1               default xml namespace = "…"  → XML.setDefaultNamespace
  *                       A nested function that contains the statement pushes
  *                       a frame and pops it, so the outer uri returns.
@@ -67,8 +74,12 @@ const PAREN_KEYWORDS = new Set([
   'if', 'while', 'for', 'switch', 'catch', 'with', 'function', 'class'
 ]);
 
+const CONTROL_PAREN_KEYWORDS = new Set([
+  'if', 'while', 'for', 'with'
+]);
+
 const IMPORT_ORDER = [
-  'xml', 'xmlList', 'XML', 'QName', 'Namespace', 'forEachValues',
+  'xml', 'xmlList', 'addXml', 'XML', 'QName', 'Namespace', 'forEachValues',
   'enterFunctionContainingDefault', 'popScopeFrame'
 ];
 
@@ -713,11 +724,18 @@ function scan(source, ctx, endOnBrace) {
   let expect = 'expr';
   let afterDot = false;
   let valueStart = 0;
+  let valueEnd = 0;
   let brace = 0;
   const values = [];
+  const controlParens = [];
+  let nextParenIsControl = false;
 
   function startValue() {
     valueStart = out.length;
+  }
+
+  function markValueEnd() {
+    valueEnd = out.length;
   }
 
   function readIdent(at) {
@@ -749,8 +767,7 @@ function scan(source, ctx, endOnBrace) {
       // ASI. A newline ends a statement when the next token cannot continue
       // the expression, so `default xml namespace` can follow an import.
       if (expect === 'binop') {
-        let j = i;
-        while (j < s.length && (s[j] === ' ' || s[j] === '\t' || s[j] === '\r')) j++;
+        const j = skipWsAndComments(s, i);
         const c = s[j];
         const continues = c === '.' || c === '[' || c === '(' || c === ',' ||
           (c !== undefined && '+-*/%&|^<>?:=!'.includes(c));
@@ -783,9 +800,11 @@ function scan(source, ctx, endOnBrace) {
       const end = scanQuoted(s, i);
       if (expect === 'expr') startValue();
       out += s.slice(i, end);
+      markValueEnd();
       i = end;
       expect = 'binop';
       afterDot = false;
+      nextParenIsControl = false;
       continue;
     }
 
@@ -793,9 +812,11 @@ function scan(source, ctx, endOnBrace) {
       const copied = copyTemplate(s, i, ctx);
       if (expect === 'expr') startValue();
       out += copied.text;
+      markValueEnd();
       i = copied.end;
       expect = 'binop';
       afterDot = false;
+      nextParenIsControl = false;
       continue;
     }
 
@@ -803,8 +824,10 @@ function scan(source, ctx, endOnBrace) {
       const end = scanRegex(s, i);
       startValue();
       out += s.slice(i, end);
+      markValueEnd();
       i = end;
       expect = 'binop';
+      nextParenIsControl = false;
       continue;
     }
 
@@ -815,14 +838,18 @@ function scan(source, ctx, endOnBrace) {
 
       if (afterDot) {
         out += word;
+        markValueEnd();
         afterDot = false;
         expect = 'binop';
+        nextParenIsControl = false;
         continue;
       }
 
       if (expect === 'new') {
         out += word;
+        markValueEnd();
         expect = 'binop';
+        nextParenIsControl = false;
         continue;
       }
 
@@ -835,6 +862,7 @@ function scan(source, ctx, endOnBrace) {
           i = lowered.end;
           expect = 'expr';
           afterDot = false;
+          nextParenIsControl = false;
           continue;
         }
       }
@@ -844,8 +872,10 @@ function scan(source, ctx, endOnBrace) {
         if (lowered) {
           startValue();
           out += lowered.code;
+          markValueEnd();
           i = lowered.end;
           expect = 'binop';
+          nextParenIsControl = false;
           continue;
         }
       }
@@ -854,30 +884,36 @@ function scan(source, ctx, endOnBrace) {
         startValue();
         out += word;
         expect = 'new';
+        nextParenIsControl = false;
         continue;
       }
 
       if (expect === 'expr' && OPERAND_KEYWORDS.has(word)) {
         out += word;
         expect = 'expr';
+        if (!(word === 'await' && nextParenIsControl)) nextParenIsControl = false;
         continue;
       }
 
       if (expect === 'expr' && PAREN_KEYWORDS.has(word)) {
         out += word;
         expect = 'expr';
+        nextParenIsControl = CONTROL_PAREN_KEYWORDS.has(word);
         continue;
       }
 
       if (expect === 'binop' && (word === 'in' || word === 'instanceof' || word === 'of')) {
         out += word;
         expect = 'expr';
+        nextParenIsControl = false;
         continue;
       }
 
       if (expect === 'expr') startValue();
       out += word;
+      markValueEnd();
       expect = 'binop';
+      nextParenIsControl = false;
       continue;
     }
 
@@ -885,9 +921,11 @@ function scan(source, ctx, endOnBrace) {
       const end = scanNumber(s, i);
       if (expect === 'expr') startValue();
       out += s.slice(i, end);
+      markValueEnd();
       i = end;
       expect = 'binop';
       afterDot = false;
+      nextParenIsControl = false;
       continue;
     }
 
@@ -895,12 +933,15 @@ function scan(source, ctx, endOnBrace) {
       const end = scanNumber(s, i);
       startValue();
       out += s.slice(i, end);
+      markValueEnd();
       i = end;
       expect = 'binop';
+      nextParenIsControl = false;
       continue;
     }
 
     if (ch === '.' && expect === 'binop') {
+      nextParenIsControl = false;
       if (s[i + 1] === '.' && s[i + 2] === '.') {
         out += '...';
         i += 3;
@@ -911,6 +952,7 @@ function scan(source, ctx, endOnBrace) {
         const name = readDescendant(s, i + 2);
         if (!name) syntaxError('E5X: descendant accessor expects a name or "*".', s, i);
         out += `.descendants(${JSON.stringify(name.text)})`;
+        markValueEnd();
         i = name.end;
         expect = 'binop';
         continue;
@@ -920,6 +962,7 @@ function scan(source, ctx, endOnBrace) {
         if (!name) syntaxError('E5X: attribute identifier expects a name or "*".', s, i);
         if (name.text === '*') out += '.attributes()';
         else out += `.attribute(${JSON.stringify(name.text)})`;
+        markValueEnd();
         i = name.end;
         expect = 'binop';
         continue;
@@ -927,6 +970,7 @@ function scan(source, ctx, endOnBrace) {
       if (s[i + 1] === '(') {
         const close = matchParen(s, i + 1);
         out += `.filter(${lowerFilter(s.slice(i + 2, close - 1), ctx.source, i)})`;
+        markValueEnd();
         i = close;
         expect = 'binop';
         continue;
@@ -943,8 +987,10 @@ function scan(source, ctx, endOnBrace) {
       if (!local) syntaxError('E5X: qualified identifier expects a local name.', s, i);
       const left = out.slice(valueStart);
       out = out.slice(0, valueStart) + lowerQual(left, local.text, ctx.needs, ctx.source, i);
+      markValueEnd();
       i = local.end;
       expect = 'binop';
+      nextParenIsControl = false;
       continue;
     }
 
@@ -953,8 +999,10 @@ function scan(source, ctx, endOnBrace) {
       if (xml) {
         startValue();
         out += xml.code;
+        markValueEnd();
         i = xml.end;
         expect = 'binop';
+        nextParenIsControl = false;
         continue;
       }
     }
@@ -964,6 +1012,7 @@ function scan(source, ctx, endOnBrace) {
       i++;
       brace++;
       expect = 'expr';
+      nextParenIsControl = false;
       continue;
     }
     if (ch === '}') {
@@ -971,9 +1020,12 @@ function scan(source, ctx, endOnBrace) {
       i++;
       brace--;
       expect = 'expr';
+      nextParenIsControl = false;
       continue;
     }
     if (ch === '(') {
+      controlParens.push(nextParenIsControl);
+      nextParenIsControl = false;
       if (expect === 'binop' || expect === 'new') values.push(valueStart);
       else {
         startValue();
@@ -988,10 +1040,18 @@ function scan(source, ctx, endOnBrace) {
       out += ')';
       i++;
       if (values.length) valueStart = values.pop();
-      expect = 'binop';
+      const isControl = controlParens.pop();
+      nextParenIsControl = false;
+      if (isControl) {
+        expect = 'expr';
+      } else {
+        markValueEnd();
+        expect = 'binop';
+      }
       continue;
     }
     if (ch === '[') {
+      nextParenIsControl = false;
       if (expect === 'binop') values.push(valueStart);
       else {
         startValue();
@@ -1006,7 +1066,9 @@ function scan(source, ctx, endOnBrace) {
       out += ']';
       i++;
       if (values.length) valueStart = values.pop();
+      markValueEnd();
       expect = 'binop';
+      nextParenIsControl = false;
       continue;
     }
 
@@ -1016,9 +1078,26 @@ function scan(source, ctx, endOnBrace) {
       if (s[j] === ':' && s[j + 1] === ':') {
         startValue();
         out += '*';
+        markValueEnd();
         i += 1;
         expect = 'binop';
         afterDot = false;
+        nextParenIsControl = false;
+        continue;
+      }
+    }
+
+    if (ch === '+' && s[i + 1] === '=' && expect === 'binop' && valueEnd > valueStart) {
+      const lowered = tryPlusAssignXml(s, i, ctx);
+      if (lowered) {
+        const lhs = out.slice(valueStart, valueEnd);
+        const gap = out.slice(valueEnd);
+        out = out.slice(0, valueStart) + `${lhs}${gap}= addXml(${lhs}, ${lowered.code})`;
+        markValueEnd();
+        i = lowered.end;
+        expect = 'binop';
+        afterDot = false;
+        nextParenIsControl = false;
         continue;
       }
     }
@@ -1026,17 +1105,122 @@ function scan(source, ctx, endOnBrace) {
     const op = readOperator(s, i, expect);
     if (op) {
       out += op.text;
+      if (op.expect === 'binop') markValueEnd();
       i += op.text.length;
       expect = op.expect;
       afterDot = false;
+      nextParenIsControl = false;
       continue;
     }
 
     out += ch;
     i++;
+    nextParenIsControl = false;
   }
 
   return { code: out, index: i };
+}
+
+function skipWsAndComments(s, i) {
+  let j = i;
+  while (j < s.length) {
+    if (/[ \t\r\n\f]/.test(s[j])) {
+      j++;
+      continue;
+    }
+    if (s[j] === '/' && s[j + 1] === '/') {
+      const nl = s.indexOf('\n', j + 2);
+      j = nl < 0 ? s.length : nl + 1;
+      continue;
+    }
+    if (s[j] === '/' && s[j + 1] === '*') {
+      const end = s.indexOf('*/', j + 2);
+      if (end < 0) return s.length;
+      j = end + 2;
+      continue;
+    }
+    break;
+  }
+  return j;
+}
+
+function endsPlusAssignRhs(s, i) {
+  let j = i;
+  let sawNewline = false;
+  while (j < s.length) {
+    const c = s[j];
+    if (c === '\n') {
+      sawNewline = true;
+      j++;
+      continue;
+    }
+    if (c === ' ' || c === '\t' || c === '\r' || c === '\f') {
+      j++;
+      continue;
+    }
+    if (c === '/' && s[j + 1] === '/') {
+      const nl = s.indexOf('\n', j + 2);
+      if (nl < 0) return true;
+      sawNewline = true;
+      j = nl + 1;
+      continue;
+    }
+    if (c === '/' && s[j + 1] === '*') {
+      const end = s.indexOf('*/', j + 2);
+      if (end < 0) return false;
+      if (s.slice(j + 2, end).includes('\n')) sawNewline = true;
+      j = end + 2;
+      continue;
+    }
+    break;
+  }
+  if (j >= s.length) return true;
+  const c = s[j];
+  if (';,)]}'.includes(c)) return true;
+  if (c === ':' && s[j + 1] !== ':') return true;
+  if (!sawNewline) return false;
+  if ('.[(?`'.includes(c) || s.startsWith('::', j)) return false;
+  if ('+-*/%&|^<>='.includes(c) || (c === '!' && s[j + 1] === '=')) return false;
+  if (wordAtLimit(s, j, 'in', s.length) || wordAtLimit(s, j, 'instanceof', s.length)) return false;
+  return true;
+}
+
+/**
+ * ECMA-357 2nd Edition §11.6.3 Compound Assignment (`+=`) + §11.4.1 step 5.
+ *
+ * Rationale: JavaScript's native `+=` coerces XML/XMLList objects through
+ * ToPrimitive/toString (dropping attributes on simple-content elements and
+ * turning complex-content elements into escaped text). Lowering `lhs += <xml>`
+ * and `lhs += <>…</>` (including parenthesized literals) to
+ * `lhs = addXml(lhs, rhs)` routes through the proved `dafny/Internal.dfy#XmlAddition`
+ * and `dafny/HeapMut.dfy` `AssignXml`/`AssignList` operations, matching
+ * `@e5x/babel-plugin`.
+ *
+ * Deviation / subset limitation: Only standalone XML/XMLList literals on the
+ * right-hand side are rewritten so ordinary JS numeric/string `+=` (which is
+ * outside §11.4.1 step 5) is preserved. As in `@e5x/babel-plugin`, the syntactic
+ * `lhs` expression is emitted on both sides of `=`, so a side-effecting base
+ * expression is evaluated twice unless bound to a variable first.
+ */
+function tryPlusAssignXml(s, i, ctx) {
+  let j = skipWsAndComments(s, i + 2);
+  let parens = 0;
+  while (j < s.length && s[j] === '(') {
+    parens++;
+    j = skipWsAndComments(s, j + 1);
+  }
+  if (j >= s.length || s[j] !== '<') return null;
+  const xml = tryXml(s, j, ctx);
+  if (!xml) return null;
+  j = xml.end;
+  for (let p = 0; p < parens; p++) {
+    j = skipWsAndComments(s, j);
+    if (s[j] !== ')') return null;
+    j++;
+  }
+  if (!endsPlusAssignRhs(s, j)) return null;
+  ctx.needs.add('addXml');
+  return { code: xml.code, end: j };
 }
 
 function readOperator(s, i, expect) {

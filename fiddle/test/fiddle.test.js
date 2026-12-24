@@ -165,6 +165,39 @@ test('all fiddle presets compile via @e5x/syntax and execute cleanly under @e5x/
   }
 });
 
+test('fiddle transform lowers += of an XML literal via addXml and preserves attributes', async () => {
+  const runtimeNode = await import('@e5x/runtime/node');
+  const runtimeUrl = pathToFileURL(path.join(repoRoot, 'packages', 'runtime', 'src', 'index.mjs')).href;
+  const origLog = console.log;
+  const logs = [];
+  console.log = (...args) => logs.push(args);
+
+  try {
+    runtimeNode.XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
+    runtimeNode.XML.setDefaultNamespace('');
+    const source = `
+      default xml namespace = 'urn:example:catalog';
+      let catalog = <catalog>
+        <section><product><name>Darjeeling</name></product></section>
+      </catalog>;
+      catalog.product += <product a="b" />;
+      console.log(catalog.toXMLString());
+    `;
+    const compiled = transform(source, 'plus-assign.e5x.js')
+      .replaceAll("'@e5x/runtime'", JSON.stringify(runtimeUrl))
+      .replaceAll('"@e5x/runtime"', JSON.stringify(runtimeUrl));
+    assert.ok(compiled.includes('addXml('), 'compiled output should lower += to addXml()');
+    const dataUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`;
+    await import(dataUrl);
+    assert.equal(logs.length, 1);
+    assert.ok(logs[0][0].includes('<product a="b"/>'), `expected <product a="b"/> in:\n${logs[0][0]}`);
+  } finally {
+    console.log = origLog;
+    runtimeNode.XML.setSettings();
+    runtimeNode.XML.setDefaultNamespace('');
+  }
+});
+
 test('Vite builds the static fiddle site cleanly into fiddle/dist', () => {
   const viteBin = path.join(repoRoot, 'node_modules', 'vite', 'bin', 'vite.js');
   execFileSync(process.execPath, [viteBin, 'build', '--config', path.join(fiddleDir, 'vite.config.js')], {
