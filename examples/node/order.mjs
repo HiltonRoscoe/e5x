@@ -22,7 +22,7 @@ if (byName.toString() !== 'Tea') fail('descendants');
 const byFilter = order.children().filter({ localName: 'item' });
 if (byFilter.toString() !== 'Tea') fail('filter');
 
-if (order.attribute('id').length() !== 0) fail('attribute');
+if (order.attribute('id').toString() !== '1') fail('attribute');
 if (order.attributes().toString() !== '1') fail('id');
 if (order.child('0').toString() !== 'Tea') fail('child');
 

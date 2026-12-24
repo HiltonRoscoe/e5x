@@ -20,9 +20,9 @@ function fail(label) {
 const byName = order.descendants(new QName(null, 'item'));
 if (byName.toString() !== 'Tea') fail('descendants');
 
-// A plain name is ToXMLNameString. The initial uri is "", Some(""), and
-// this item's uri is null, so the walk does not include it.
-if (order..item.length() !== 0) fail('descendant uri');
+// A plain name is ToXMLNameString. Both the walked default namespace and
+// unnamespaced elements carry the empty-string uri "" (§10.3.2.1).
+if (order..item.toString() !== 'Tea') fail('descendant uri');
 
 // new QName("local") is left as written. The constructor uses that walk.
 // setName is XML.prototype.setName. A prefix is not stored.
@@ -50,7 +50,7 @@ if (elements.toString() !== 'Tea') fail('kind');
 if (order.(true).length() !== 1) fail('true');
 if (order.(false).length() !== 0) fail('false');
 
-if (order.@id.length() !== 0) fail('attribute');
+if (order.@id.toString() !== '1') fail('attribute');
 if (order.@*.toString() !== '1') fail('id');
 
 const ns = new Namespace('urn:extra');

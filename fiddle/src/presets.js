@@ -9,8 +9,8 @@ export const PRESETS = [
   {
     id: 'quick-start',
     title: 'Quick Start: Tea Order',
-    summary: 'XML literals, {expr} interpolation, attribute access (.@*), and pretty-printed output.',
-    code: `import { QName, XML } from '@e5x/runtime';
+    summary: 'XML literals, {expr} interpolation, attribute access (.@id), descendants (..), and pretty-printed output.',
+    code: `import { XML } from '@e5x/runtime';
 
 const drink = 'Assam Tea';
 const qty = '2';
@@ -21,12 +21,12 @@ const order = <order id="ORD-42">
   <quantity>{qty}</quantity>
 </order>;
 
-console.log('Order attribute (@*):', order.@*.toString());
+console.log('Order ID:', order.@id.toString());
 console.log('First item:', order.item[0].toString());
 console.log('Quantity:', order.quantity.toString());
 
-// Query descendants with an explicit null-namespace QName
-const items = order.descendants(new QName(null, 'item'));
+// Descendant walk (..) matches unnamespaced elements under the default no-namespace
+const items = order..item;
 console.log('Item count:', items.length());
 
 XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
@@ -162,7 +162,7 @@ for each (const line in invoice.line) {
   console.log(\`\${line.item} — \${qty} × \${price.toFixed(2)} = \${subtotal.toFixed(2)}\`);
 }
 
-console.log(\`Total (\${invoice.@*}): \${total.toFixed(2)}\`);
+console.log(\`Total (\${invoice.@currency}): \${total.toFixed(2)}\`);
 `
   },
   {

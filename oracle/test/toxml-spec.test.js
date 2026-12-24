@@ -151,7 +151,7 @@ describe('§10.3.2.1 MapInfoItemToXML', () => {
     assert.strictEqual(node.attributes.length, 1);
     assert.strictEqual(kind(node.attributes[0]), 'attribute');
     assert.strictEqual(localOf(node.attributes[0]), 'id');
-    assert.strictEqual(uriOf(node.attributes[0]), null);
+    assert.strictEqual(uriOf(node.attributes[0]), '');
     assert.strictEqual(valueOf(node.attributes[0]), 'v');
     assert.deepStrictEqual(bindings(node), [
       { uri: 'http://e', prefix: '' },
@@ -172,15 +172,21 @@ describe('§10.3.2.1 MapInfoItemToXML', () => {
     assert.strictEqual(valueOf(noSpace.children[0]), 'hi');
   });
 
-  it('leaves a no-value namespace name as uri null and keeps an empty uri', () => {
+  it('maps a no-value namespace name to the empty string uri "" (§10.3.2.1 steps 5.b, 6.b)', () => {
     const absent = mapped(keepAll());
-    assert.strictEqual(uriOf(absent.attributes[0]), null);
+    assert.strictEqual(uriOf(absent.attributes[0]), '');
     const empty = M.MapInfoItemToXML(
       elementItem('a', '', [], [], []),
       defaults()
     );
     assert.strictEqual(empty.$tag, 0);
     assert.strictEqual(uriOf(empty.node), '');
+    const absentElem = M.MapInfoItemToXML(
+      elementItem('a', null, [], [], []),
+      defaults()
+    );
+    assert.strictEqual(absentElem.$tag, 0);
+    assert.strictEqual(uriOf(absentElem.node), '');
   });
 
   it('returns TypeError for an unexpanded entity and null for a document type', () => {
@@ -208,7 +214,7 @@ describe('§10.3.1 ToXML applied to a string', () => {
     const node = expectNode(toXml('<a/>', ''));
     assert.strictEqual(kind(node), 'element');
     assert.strictEqual(localOf(node), 'a');
-    assert.strictEqual(uriOf(node), null);
+    assert.strictEqual(uriOf(node), '');
     assert.strictEqual(node.children.length, 0);
     assert.strictEqual(node.attributes.length, 0);
     assert.deepStrictEqual(bindings(node), []);
@@ -248,14 +254,14 @@ describe('§10.3.1 ToXML applied to a string', () => {
     assert.strictEqual(uriOf(replaced), 'http://f');
     assert.deepStrictEqual(bindings(replaced), [{ uri: 'http://f', prefix: '' }]);
     const cleared = expectNode(toXml('<a xmlns=""/>', 'http://e'));
-    assert.strictEqual(uriOf(cleared), null);
+    assert.strictEqual(uriOf(cleared), '');
     assert.deepStrictEqual(bindings(cleared), []);
   });
 
   it('gives an unprefixed attribute no namespace and resolves a prefixed attribute', () => {
     const plain = expectNode(toXml('<a xmlns="http://e" id="v"/>', ''));
     assert.strictEqual(uriOf(plain), 'http://e');
-    assert.strictEqual(uriOf(plain.attributes[0]), null);
+    assert.strictEqual(uriOf(plain.attributes[0]), '');
     assert.strictEqual(valueOf(plain.attributes[0]), 'v');
     const prefixed = expectNode(toXml('<a p:id="v" xmlns:p="http://p"/>', ''));
     assert.strictEqual(localOf(prefixed.attributes[0]), 'id');
@@ -291,8 +297,8 @@ describe('§10.4.1 ToXMLList applied to a string', () => {
     assert.strictEqual(nodes.length, 2);
     assert.strictEqual(localOf(nodes[0]), 'a');
     assert.strictEqual(localOf(nodes[1]), 'b');
-    assert.strictEqual(uriOf(nodes[0]), null);
-    assert.strictEqual(uriOf(nodes[1]), null);
+    assert.strictEqual(uriOf(nodes[0]), '');
+    assert.strictEqual(uriOf(nodes[1]), '');
   });
 
   it('returns one text node for a text-only string and an empty list for an empty string', () => {

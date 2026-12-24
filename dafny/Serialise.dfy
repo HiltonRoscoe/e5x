@@ -31,6 +31,8 @@ module E4XSerialise {
   import opened E4XPrototype
   import opened E4XSettings
   import opened E4XNames
+  import opened E4XInfoset
+  import opened E4XToXml
 
   // =========================================================================
   // Escaping helpers
@@ -469,6 +471,16 @@ module E4XSerialise {
       [inScope[0]] + NewDeclarations(inScope[1..], ancestors)
   }
 
+  // Namespaces in XML 1.0 (3rd Ed.) §6.2: true iff the innermost binding
+  // for the empty prefix "" in `nss` maps to a non-empty namespace URI.
+  predicate DefaultBoundToNonEmpty(nss: seq<Namespace>)
+    decreases |nss|
+  {
+    if |nss| == 0 then false
+    else if nss[|nss| - 1].prefix == Some("") then nss[|nss| - 1].uri != ""
+    else DefaultBoundToNonEmpty(nss[..|nss| - 1])
+  }
+
   function EnsureDeclared(q: QName, ancestors: seq<Namespace>, decls: seq<Namespace>): (Namespace, seq<Namespace>)
     requires q.uri.Some?
   {
@@ -477,6 +489,24 @@ module E4XSerialise {
     else
       var created := Namespace(found.uri, Some(FreshPrefix(ancestors + decls)));
       (created, decls + [created])
+  }
+
+  // ECMA-357 §10.2.1 step 11 + Namespaces in XML 1.0 (3rd Ed.) §6.2:
+  // An element in no namespace (uri == "") inside an active non-empty default
+  // namespace must undeclare the default namespace with xmlns="". Unprefixed
+  // attributes are not affected by default namespaces and continue to use
+  // EnsureDeclared via AccumulateAttrDecls.
+  function EnsureElementDeclared(q: QName, ancestors: seq<Namespace>, decls: seq<Namespace>): (Namespace, seq<Namespace>)
+    requires q.uri.Some?
+  {
+    if q.uri.value == "" then
+      var ns := Namespace("", Some(""));
+      if DefaultBoundToNonEmpty(ancestors + decls) then
+        (ns, decls + [ns])
+      else
+        (ns, decls)
+    else
+      EnsureDeclared(q, ancestors, decls)
   }
 
   function AccumulateAttrDecls(attrs: seq<XMLNode>, ancestors: seq<Namespace>, decls: seq<Namespace>): seq<Namespace>
@@ -553,6 +583,46 @@ module E4XSerialise {
     forall i | 0 <= i < |cs| :: Serializable(cs[i])
   }
 
+  // Every WellFormed node with concrete URIs (as guaranteed by §10.3.2.1
+  // MapInfoItemToXML) satisfies the §10.2.1 Serializable precondition.
+  lemma ConcreteUrisImpliesSerializable(x: XMLNode)
+    requires WellFormed(x) && HasConcreteUris(x)
+    ensures Serializable(x)
+    decreases x
+  {
+    if x.kind == Element {
+      forall i | 0 <= i < |x.children| ensures Serializable(x.children[i]) {
+        ConcreteUrisImpliesSerializable(x.children[i]);
+      }
+    }
+  }
+
+  // §10.3.1 + §10.2.1: any XML value produced by ToXMLFromString is
+  // guaranteed serialisable by ToXMLStringSpec.
+  lemma ToXMLFromStringSerializable(s: string, defaultNs: string, opts: XMLSettings)
+    ensures ToXMLFromString(s, defaultNs, opts).ToXmlNode? ==>
+      Serializable(ToXMLFromString(s, defaultNs, opts).node)
+  {
+    var r := ToXMLFromString(s, defaultNs, opts);
+    if r.ToXmlNode? {
+      ConcreteUrisImpliesSerializable(r.node);
+    }
+  }
+
+  // §10.4.1 + §10.2.2: any XMLList produced by ToXMLListFromString is
+  // guaranteed serialisable by ToXMLStringList.
+  lemma ToXMLListFromStringSerializable(s: string, defaultNs: string, opts: XMLSettings)
+    ensures ToXMLListFromString(s, defaultNs, opts).ToXmlList? ==>
+      SerializableList(ToXMLListFromString(s, defaultNs, opts).nodes)
+  {
+    var r := ToXMLListFromString(s, defaultNs, opts);
+    if r.ToXmlList? {
+      forall i | 0 <= i < |r.nodes| ensures Serializable(r.nodes[i]) {
+        ConcreteUrisImpliesSerializable(r.nodes[i]);
+      }
+    }
+  }
+
   function ToXMLStringSpec(x: XMLNode, ancestors: seq<Namespace>, indent: int, opts: XMLSettings): string
     requires Serializable(x)
     decreases x
@@ -577,7 +647,7 @@ module E4XSerialise {
         x.attributes[i].name.Some? && x.attributes[i].name.value.uri.Some?;
       assert SerializableList(x.children);
       var decls0 := NewDeclarations(x.inScopeNamespaces, ancestors);
-      var named := EnsureDeclared(x.name.value, ancestors, decls0);
+      var named := EnsureElementDeclared(x.name.value, ancestors, decls0);
       var decls1 := AccumulateAttrDecls(x.attributes, ancestors, named.1);
       var attrs := EmitAttrs(x.attributes, decls1, ancestors);
       var open := lead + "<" + QualName(named.0, x.name.value.localName) + attrs.0

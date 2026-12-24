@@ -34,7 +34,7 @@ import { e5x } from '@e5x/syntax/vite';
 export default { plugins: [e5x()] };
 ```
 
-`order..item` is emitted as `descendants("item")`. The runtime resolves that string through the walked default namespace. With the initial uri `""`, an item whose uri is null is not included. After `default xml namespace = "urn:order"`, the same form returns the item. `new QName("local")` is left as written, and the constructor uses that walk.
+`order..item` is emitted as `descendants("item")`. The runtime resolves that string through the walked default namespace. With the initial uri `""`, unnamespaced elements (whose uri is `""` per §10.3.2.1) match directly. After `default xml namespace = "urn:order"`, the same form matches elements in `"urn:order"`. `new QName("local")` is left as written, and the constructor uses that walk.
 
 Filters are `localName`, `nodeKind`, `true`, `false`, and a child key compared with a string (`order.(item == "Tea")`). Any other predicate is a syntax error that points at `filter` and `for...of`. `for each (lhs in expr)` and `for each (lhs of expr)` become `for (lhs of forEachValues(expr))`. `break`, `continue`, labels, and completion records in that body stay the host loop. `setName` is left as written and runs as `XML.prototype.setName`. A prefix is not stored.
 

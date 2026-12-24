@@ -47,7 +47,7 @@ describe('§13.4.4.35 setName', () => {
   it('uses new QName(name) for a string other than "*"', () => {
     XML.setDefaultNamespace('');
     const element = xml`<a/>`;
-    assert.strictEqual(element.name().uri, null);
+    assert.strictEqual(element.name().uri, '');
     element.setName('item');
     assert.strictEqual(element.localName(), 'item');
     assert.strictEqual(element.name().uri, '');

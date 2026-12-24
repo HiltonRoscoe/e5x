@@ -199,6 +199,31 @@ describe('§10.2.1 steps 10–17, elements', () => {
     const node = element('a', '', [], [attr('id', '', 'a>b"<\n')]);
     assert.strictEqual(xml(node), '<a id="a>b&quot;&lt;&#xA;"/>');
   });
+
+  it('undeclares default namespace with xmlns="" on an unnamespaced child without repeating it', () => {
+    const nested = element(
+      'a',
+      'http://e',
+      [element('b', '', [element('c', '')])],
+      [],
+      [namespace('http://e', '')]
+    );
+    assert.strictEqual(
+      xml(nested),
+      '<a xmlns="http://e"><b xmlns=""><c/></b></a>'
+    );
+  });
+
+  it('serialises an unqualified attribute on a namespaced element without emitting xmlns=""', () => {
+    const node = element(
+      'order',
+      'urn:order',
+      [],
+      [attr('id', '', '1')],
+      [namespace('urn:order', '')]
+    );
+    assert.strictEqual(xml(node), '<order id="1" xmlns="urn:order"/>');
+  });
 });
 
 describe('§10.2.1 steps 19–26, pretty printing', () => {

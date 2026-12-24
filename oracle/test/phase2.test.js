@@ -278,10 +278,10 @@ describe('§11.1.4 and §11.1.5 initialisers', () => {
     const node = expectInit('<a id="5"/>', noHoles(), ns0(), defaults());
     assert.strictEqual(kind(node), 'element');
     assert.strictEqual(localOf(node), 'a');
-    assert.strictEqual(uriOf(node), null);
+    assert.strictEqual(uriOf(node), '');
     assert.strictEqual(node.attributes.length, 1);
     assert.strictEqual(localOf(node.attributes[0]), 'id');
-    assert.strictEqual(uriOf(node.attributes[0]), null);
+    assert.strictEqual(uriOf(node.attributes[0]), '');
     assert.strictEqual(valueOf(node.attributes[0]), '5');
   });
 
@@ -599,12 +599,14 @@ describe('§11.2.3 descendant accessor', () => {
     setDefaultNamespace('');
     const bare = ToXml.ToXMLFromString(ds(source), ds(''), opts);
     assert.strictEqual(bare.is_ToXmlNode, true);
-    const missed = Acc.DescendantsByIdent(
+    const bareFound = Acc.DescendantsByIdent(
       DX.create_DescXml(bare.node), ds('item'), Stmt.InitialScopeChain()
     );
-    assert.strictEqual(missed.is_DescNodes, true);
-    assert.strictEqual(missed.items.length, 0);
-    assert.strictEqual(new XML(source).descendants('item').length(), 0);
+    assert.strictEqual(bareFound.is_DescNodes, true);
+    assert.strictEqual(bareFound.items.length, 1);
+    assert.strictEqual(uriOf(bareFound.items[0]), '');
+    assert.strictEqual(new XML(source).descendants('item').length(), 1);
+    assert.strictEqual(new XML(source).descendants('item').toString(), 'Tea');
 
     setDefaultNamespace('urn:order');
     try {

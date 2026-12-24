@@ -47,6 +47,7 @@ module E4XToXml {
   // §10.3.1 step 5.a. Class "text", value "", parent null.
   function EmptyText(): XMLNode
     ensures WellFormed(EmptyText())
+    ensures HasConcreteUris(EmptyText())
     ensures EmptyText().kind == Text
     ensures EmptyText().value == ""
   {
@@ -58,16 +59,18 @@ module E4XToXml {
   // that text has no children, so step 5 returns it again.
   function UnwrapToXml(elem: InfoItem, opts: XMLSettings): ToXmlResult
     requires InfoWellFormed(elem) && elem.ElementItem?
-    ensures UnwrapToXml(elem, opts).ToXmlNode? ==> WellFormed(UnwrapToXml(elem, opts).node)
+    ensures UnwrapToXml(elem, opts).ToXmlNode? ==>
+      WellFormed(UnwrapToXml(elem, opts).node) &&
+      HasConcreteUris(UnwrapToXml(elem, opts).node)
   {
     match MapInfoItemToXML(elem, opts)
     case MapTypeError => ToXmlTypeError
     case MapNull => ToXmlNode(EmptyText())
     case MapNode(node) =>
-      assert node.kind == Element && WellFormed(node);
+      assert node.kind == Element && WellFormed(node) && HasConcreteUris(node);
       if |node.children| == 0 then ToXmlNode(EmptyText())
       else if |node.children| == 1 then
-        assert WellFormed(node.children[0]);
+        assert WellFormed(node.children[0]) && HasConcreteUris(node.children[0]);
         ToXmlNode(node.children[0])
       else ToXmlSyntaxError
   }
@@ -77,13 +80,14 @@ module E4XToXml {
   function UnwrapToXmlList(elem: InfoItem, opts: XMLSettings): ToXmlListResult
     requires InfoWellFormed(elem) && elem.ElementItem?
     ensures UnwrapToXmlList(elem, opts).ToXmlList? ==>
-      WellFormedList(UnwrapToXmlList(elem, opts).nodes)
+      WellFormedList(UnwrapToXmlList(elem, opts).nodes) &&
+      HasConcreteUrisList(UnwrapToXmlList(elem, opts).nodes)
   {
     match MapInfoItemToXML(elem, opts)
     case MapTypeError => ToXmlListTypeError
     case MapNull => ToXmlList([])
     case MapNode(node) =>
-      assert node.kind == Element && WellFormed(node);
+      assert node.kind == Element && WellFormed(node) && HasConcreteUris(node);
       ToXmlList(node.children)
   }
 
@@ -92,7 +96,8 @@ module E4XToXml {
   // entity, so a string does not take that path.
   function ToXMLFromString(s: string, defaultNamespace: string, opts: XMLSettings): ToXmlResult
     ensures ToXMLFromString(s, defaultNamespace, opts).ToXmlNode? ==>
-      WellFormed(ToXMLFromString(s, defaultNamespace, opts).node)
+      WellFormed(ToXMLFromString(s, defaultNamespace, opts).node) &&
+      HasConcreteUris(ToXMLFromString(s, defaultNamespace, opts).node)
   {
     match ParseElementString(ParentString(s, defaultNamespace))
     case SyntaxError => ToXmlSyntaxError
@@ -103,7 +108,8 @@ module E4XToXml {
   // child the mapping kept.
   function ToXMLListFromString(s: string, defaultNamespace: string, opts: XMLSettings): ToXmlListResult
     ensures ToXMLListFromString(s, defaultNamespace, opts).ToXmlList? ==>
-      WellFormedList(ToXMLListFromString(s, defaultNamespace, opts).nodes)
+      WellFormedList(ToXMLListFromString(s, defaultNamespace, opts).nodes) &&
+      HasConcreteUrisList(ToXMLListFromString(s, defaultNamespace, opts).nodes)
   {
     match ParseElementString(ParentString(s, defaultNamespace))
     case SyntaxError => ToXmlListSyntaxError
