@@ -130,7 +130,7 @@ E4X edits the tree in place. XPath 3.1 is read-only; the closest equivalent is X
 | `xml.addNamespace(ns)`, `xml.removeNamespace(ns)` | No equivalent |
 | `delete order.item` | `delete node $order/item` |
 | `order.@id = "2"` | `replace value of node $order/@id with '2'` |
-| `+=` of a literal (Babel plugin: `addXml`) | `insert node … as last into …` |
+| `+=` of an XML/XMLList literal (`@e5x/syntax` and `@e5x/babel-plugin`: `addXml`) | `insert node … as last into …` |
 
 ## Not supported
 

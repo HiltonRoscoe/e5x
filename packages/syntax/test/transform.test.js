@@ -220,6 +220,122 @@ describe('§11.2.4 filtering predicate', () => {
   });
 });
 
+describe('§11.6.3 compound assignment (+=)', () => {
+  it('lowers identifier, member, and computed-member += with XML literals to addXml', () => {
+    const ident = code('let x = <list/>; x += <item a="1"/>;');
+    assert.match(ident, /import \{ xml, addXml \} from '@e5x\/runtime'/);
+    assert.match(ident, /x = addXml\(x, xml`<item a="1"\/>`\);/);
+    assert.doesNotMatch(ident, /\+=/);
+
+    const member = code('catalog.product += <product a="b" />;');
+    assert.match(member, /catalog\.product = addXml\(catalog\.product, xml`<product a="b" \/>`\);/);
+
+    const computed = code('employees.employee[0] += <title role={r}/>;');
+    assert.match(
+      computed,
+      /employees\.employee\[0\] = addXml\(employees\.employee\[0\], xml`<title role=\$\{r\}\/>`\);/
+    );
+  });
+
+  it('lowers XMLList fragments and unwraps parentheses around the literal', () => {
+    const frag = code('catalog.product += <><product a="1"/><product a="2"/></>;');
+    assert.match(frag, /import \{ xmlList, addXml \} from '@e5x\/runtime'/);
+    assert.match(
+      frag,
+      /catalog\.product = addXml\(catalog\.product, xmlList`<><product a="1"\/><product a="2"\/><\/>`\);/
+    );
+
+    const parens = code('x += ((/* keep */ <item a="b"/>));');
+    assert.match(parens, /x = addXml\(x, xml`<item a="b"\/>`\);/);
+    assert.doesNotMatch(parens, /\+=/);
+  });
+
+  it('handles control-flow headers, ASI, ternary branches, and comments around +=', () => {
+    const ctrl = code([
+      'if (ok) catalog.product += <product a="b"/>;',
+      'for (const s of sections) s.product += <product c="d"/>;',
+      'const y = ok ? catalog.product += <product e="f"/> : null;'
+    ].join('\n'));
+    assert.match(ctrl, /if \(ok\) catalog\.product = addXml\(catalog\.product, xml`<product a="b"\/>`\);/);
+    assert.match(ctrl, /for \(const s of sections\) s\.product = addXml\(s\.product, xml`<product c="d"\/>`\);/);
+    assert.match(ctrl, /ok \? catalog\.product = addXml\(catalog\.product, xml`<product e="f"\/>`\) : null;/);
+
+    const asi = code([
+      'const catalog = <catalog/>',
+      '/* add */ catalog.product += <product a="b"/>',
+      'console.log(catalog)'
+    ].join('\n'));
+    assert.match(asi, /\/\* add \*\/ catalog\.product = addXml\(catalog\.product, xml`<product a="b"\/>`\)/);
+    assert.doesNotMatch(asi, /\+=/);
+  });
+
+  it('leaves ordinary +=, other compound operators, and compound XML RHS untouched', () => {
+    for (const src of [
+      'let n = 0; n += 1;',
+      "let s = ''; s += 'a';",
+      'let x = <a/>; x += y;',
+      'let x = <list/>; x *= <item/>;',
+      'let x = <list/>; x = x + <item/>;',
+      'x += <a/> + <b/>;',
+      'x += (<a/> + <b/>);',
+      'x += (<a/>).toString();',
+      'x += <a/>\n  + <b/>;'
+    ]) {
+      const out = code(src);
+      assert.doesNotMatch(out, /\baddXml\b/, `unexpected addXml in:\n${out}`);
+    }
+  });
+
+  it('preserves attributes and appends nodes at runtime under the Node loader', () => {
+    const dir = mkdtempSync(path.join(repo, '.e5x-plusassign-'));
+    const file = path.join(dir, 'plusassign.e5x.js');
+    writeFileSync(file, [
+      "import '@e5x/runtime/node';",
+      "import { XML } from '@e5x/runtime';",
+      "default xml namespace = 'urn:example:catalog';",
+      'XML.setSettings({ prettyPrinting: false });',
+      'let catalog = <catalog>',
+      '  <section>',
+      '    <product><name>Darjeeling</name></product>',
+      '  </section>',
+      '</catalog>;',
+      'catalog.product += <product a="b" />;',
+      'catalog.section[0].product += <product c="d"/>;',
+      'catalog.product += <><product e="f"/><product g="h"/></>;',
+      'let total = 0;',
+      'total += 2;',
+      'let list = <a/>;',
+      'list += <b id="2"/>;',
+      'console.log(JSON.stringify({',
+      '  catalog: catalog.toXMLString(),',
+      '  attr: catalog.product[0].@a.toString(),',
+      '  sectionProducts: catalog.section[0].product.length(),',
+      '  list: list.toXMLString(),',
+      '  total',
+      '}));',
+      ''
+    ].join('\n'));
+    try {
+      const run = spawnSync(process.execPath, [
+        '--import',
+        './packages/syntax/src/register.js',
+        file
+      ], { encoding: 'utf8', cwd: repo });
+      assert.strictEqual(run.status, 0, run.stderr || run.stdout);
+      const res = JSON.parse(run.stdout);
+      assert.strictEqual(res.attr, 'b');
+      assert.strictEqual(res.sectionProducts, 2);
+      assert.strictEqual(res.total, 2);
+      assert.match(res.catalog, /<product a="b"\/>/);
+      assert.match(res.catalog, /<product c="d"\/>/);
+      assert.match(res.catalog, /<product e="f"\/><product g="h"\/>/);
+      assert.match(res.list, /<b id="2" xmlns="urn:example:catalog"\/>/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('§12.1 default xml namespace', () => {
   it('calls XML.setDefaultNamespace', () => {
     const src = "import { xml } from '@e5x/runtime'\ndefault xml namespace = 'urn:order'\n";

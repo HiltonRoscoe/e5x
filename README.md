@@ -62,7 +62,7 @@ npm ci
 
 | Host | Use it for |
 |---|---|
-| `*.e5x.js` and `node --import @e5x/syntax/register` | E4X punctuators: `@`, `..`, `::`, filters, `for each`, and `default xml namespace` |
+| `*.e5x.js` and `node --import @e5x/syntax/register` | E4X punctuators: `@`, `..`, `::`, `+=` of a literal, filters, `for each`, and `default xml namespace` |
 | `` xml`...` `` and `` xmlList`...` `` from `@e5x/runtime` | The same literals in ordinary JavaScript, without those punctuators |
 | `@e5x/babel-plugin` | JSX-shaped literals in ordinary `.js`. `+=` of a literal becomes `addXml` |
 | Browser | A page that already has `document` and `DOMParser` |

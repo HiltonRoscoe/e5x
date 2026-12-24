@@ -303,6 +303,7 @@ export const SYNTAX_REFERENCE = [
     category: 'Iteration & Mutation',
     items: [
       { form: 'for each (const x in list) { … }', desc: 'Iterate items of an XML or XMLList value' },
+      { form: 'catalog.product += <product a="b"/>', desc: 'Append XML/XMLList literal via addXml (§11.6.3)' },
       { form: 'node.appendChild(child) / delete node.item', desc: 'In-place XML tree mutations' }
     ]
   }
