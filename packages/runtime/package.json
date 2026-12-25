@@ -1,6 +1,6 @@
 {
   "name": "@e5x/runtime",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "description": "E5X runtime — DOM-backed XML and XMLList, QName, and Namespace",
   "license": "MIT",
   "type": "commonjs",
