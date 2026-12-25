@@ -1,12 +1,10 @@
 import { createRequire } from 'node:module';
-import { setDOMParser, setOwnerDocument } from './index.mjs';
 
+// Delegate DOM initialization to CJS node.js so loading both CJS and ESM
+// `@e5x/runtime/node` shares the exact same linkedom document and DOMParser
+// without overwriting host singletons twice.
 const require = createRequire(import.meta.url);
-const { DOMParser, parseHTML } = require('linkedom');
-
-const { document } = parseHTML('<!DOCTYPE html><html></html>');
-setOwnerDocument(document);
-setDOMParser(DOMParser);
+require('./node.js');
 
 export * from './index.mjs';
 export { default } from './index.mjs';

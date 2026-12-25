@@ -17,25 +17,8 @@
 
 const { XML } = require('./XML');
 const { XMLList } = require('./XMLList');
-const { setNameUri, copyNameUri } = require('./nameuri');
-const { getBindings, addBinding } = require('./nsbind');
-
-function copyTreeMeta(src, dst) {
-  copyNameUri(src, dst);
-  if (src.nodeType === 1 && dst.nodeType === 1) {
-    for (const b of getBindings(src)) addBinding(dst, b.prefix, b.uri);
-    const srcAttrs = src.attributes ? Array.from(src.attributes) : [];
-    const dstAttrs = dst.attributes ? Array.from(dst.attributes) : [];
-    for (let i = 0; i < srcAttrs.length && i < dstAttrs.length; i++) {
-      copyNameUri(srcAttrs[i], dstAttrs[i]);
-    }
-    const srcKids = src.childNodes ? Array.from(src.childNodes) : [];
-    const dstKids = dst.childNodes ? Array.from(dst.childNodes) : [];
-    for (let i = 0; i < srcKids.length && i < dstKids.length; i++) {
-      copyTreeMeta(srcKids[i], dstKids[i]);
-    }
-  }
-}
+const { setNameUri } = require('./nameuri');
+const { copyTreeMeta } = require('./domops');
 
 /** @type {Document|null} */
 let ownerDocument = null;

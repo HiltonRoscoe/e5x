@@ -1,5 +1,8 @@
 'use strict';
 
+const { IS_NAMESPACE, isQName } = require('./symbols');
+const { isNCName } = require('./xmlname');
+
 /**
  * Namespace — prefix and URI  (ECMA-357 §13.2)
  *
@@ -9,8 +12,7 @@
  *   `null` prefix is `None`. A string prefix, including `""`, is `Some`.
  * @proof-status proven
  *   The datatype is the layout. The constructor below is the proved
- *   §13.2.2 dispatch. `toString` is NamespacePrototypeToString and is not
- *   a separate method here; callers read `uri`.
+ *   §13.2.2 dispatch and `toString` is NamespacePrototypeToString (§13.2.4.2).
  */
 class Namespace {
   /** @type {string} */
@@ -56,8 +58,7 @@ class Namespace {
         this.#prefix = a === '' ? '' : null;
         return;
       }
-      const { QName } = require('./QName');
-      if (a instanceof QName) {
+      if (isQName(a)) {
         if (a.uri === null) {
           this.#uri = 'null';
           this.#prefix = null;
@@ -83,7 +84,6 @@ class Namespace {
         this.#prefix = '';
         return;
       }
-      const { isNCName } = require('./xmlname');
       if (isNCName(a)) {
         this.#uri = b;
         this.#prefix = a;
@@ -114,12 +114,23 @@ class Namespace {
   get prefix() { return this.#prefix; }
 
   /**
+   * @ecma357 §13.2.4.2 Namespace.prototype.toString()
+   * @proof dafny/Names.dfy#NamespacePrototypeToString
+   * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
+   * @returns {string}
+   */
+  toString() { return this.#uri; }
+
+  /**
    * @proof dafny/Types.dfy#Namespace
    * @proof-status out-of-scope
    *   ECMAScript inspection hook, not an ECMA-357 operation.
    */
   get [Symbol.toStringTag]() { return 'Namespace'; }
 }
+
+Object.defineProperty(Namespace.prototype, IS_NAMESPACE, { value: true });
 
 const BUILD = Symbol('namespace-build');
 

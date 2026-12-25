@@ -15,6 +15,8 @@
 // The fragment must pass AssembleXmlList before the host parser sees it.
 // A lenient DOMParser would otherwise repair a mismatched tag.
 
+const { isXmlWhitespace } = require('./symbols');
+const { cloneAndRenameElement } = require('./domops');
 const { assembleXmlList } = require('./assemble');
 const { getDefaultNamespace, settings } = require('./settings');
 const { setNameUri } = require('./nameuri');
@@ -22,6 +24,8 @@ const { addBinding } = require('./nsbind');
 
 /** @type {Function|null} */
 let DOMParserImpl = null;
+/** @type {{ Ctor: Function, instance: object }|null} */
+let cachedParser = null;
 
 /**
  * Host parser used when the environment has no global DOMParser.
@@ -38,14 +42,20 @@ function setDOMParser(Parser) {
     throw new TypeError('E5X: setDOMParser requires a DOMParser constructor.');
   }
   DOMParserImpl = Parser;
+  cachedParser = null;
 }
 
-function resolveDOMParser() {
-  if (DOMParserImpl) return DOMParserImpl;
-  if (typeof globalThis.DOMParser === 'function') return globalThis.DOMParser;
-  throw new TypeError(
-    'E5X: no DOMParser. In Node, call setDOMParser(DOMParser) from linkedom.'
-  );
+function resolveDOMParserInstance() {
+  const Ctor = DOMParserImpl || (typeof globalThis.DOMParser === 'function' ? globalThis.DOMParser : null);
+  if (!Ctor) {
+    throw new TypeError(
+      'E5X: no DOMParser. In Node, call setDOMParser(DOMParser) from linkedom.'
+    );
+  }
+  if (!cachedParser || cachedParser.Ctor !== Ctor) {
+    cachedParser = { Ctor, instance: new Ctor() };
+  }
+  return cachedParser.instance;
 }
 
 function parentString(s) {
@@ -71,19 +81,6 @@ function prefixedTag(node) {
   const colon = raw.indexOf(':');
   if (colon <= 0) return null;
   return { prefix: raw.slice(0, colon), local: raw.slice(colon + 1) };
-}
-
-function renameElement(node, local) {
-  const doc = node.ownerDocument;
-  const created = doc.createElement(local);
-  for (const attr of Array.from(node.attributes)) {
-    const copy = doc.createAttribute(attr.name || attr.localName);
-    copy.value = attr.value;
-    created.setAttributeNode(copy);
-  }
-  while (node.firstChild) created.appendChild(node.firstChild);
-  if (node.parentNode) node.parentNode.replaceChild(created, node);
-  return created;
 }
 
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
@@ -115,7 +112,7 @@ function stamp(node, inheritedUri, inheritedPrefixes) {
       throw new TypeError('E5X: unbound namespace prefix "' + tag.prefix + '".');
     }
     nameUri = prefixes.get(tag.prefix);
-    if (node.localName !== tag.local) target = renameElement(node, tag.local);
+    if (node.localName !== tag.local) target = cloneAndRenameElement(node, tag.local);
   }
 
   // §10.3.2.1 steps 5.b and 6.b: absent [namespace name] maps to "".
@@ -165,10 +162,6 @@ function stamp(node, inheritedUri, inheritedPrefixes) {
   }
 }
 
-function isXmlWhitespace(s) {
-  return /^[ \t\n\r]*$/.test(s);
-}
-
 function prune(node) {
   if (node.nodeType !== 1) return;
   const opts = settings();
@@ -198,10 +191,10 @@ function parseParent(s) {
   if (assembleXmlList('<>' + s + '</>', []) === null) {
     throw new TypeError('E5X: XML literal is not well-formed.');
   }
-  const Parser = resolveDOMParser();
+  const parser = resolveDOMParserInstance();
   let doc;
   try {
-    doc = new Parser().parseFromString(parentString(s), 'text/xml');
+    doc = parser.parseFromString(parentString(s), 'text/xml');
   } catch {
     throw new TypeError('E5X: XML literal is not well-formed.');
   }

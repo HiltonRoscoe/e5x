@@ -8,6 +8,8 @@
 // the declaration list from steps 10 and 11, before step 15.
 // Closing indent is level + 1 spaces when level >= 0 (§7.1.3).
 
+const { isXmlWhitespaceChar } = require('./symbols');
+const { getNamespace } = require('./domops');
 const { getBindings } = require('./nsbind');
 const { elementUri, attributeUri } = require('./nameuri');
 
@@ -43,15 +45,11 @@ function escapeAttributeValue(s) {
   });
 }
 
-function isXmlWhitespace(c) {
-  return c === ' ' || c === '\t' || c === '\n' || c === '\r';
-}
-
 function trimXmlWhitespace(s) {
   let i = 0;
   let j = s.length;
-  while (i < j && isXmlWhitespace(s[i])) i += 1;
-  while (j > i && isXmlWhitespace(s[j - 1])) j -= 1;
+  while (i < j && isXmlWhitespaceChar(s[i])) i += 1;
+  while (j > i && isXmlWhitespaceChar(s[j - 1])) j -= 1;
   return s.slice(i, j);
 }
 
@@ -99,18 +97,6 @@ function bindingPresent(ns, nss) {
     if (sameBinding(ns, item)) return true;
   }
   return false;
-}
-
-function namespaceFromUri(s) {
-  if (s === '') return { uri: '', prefix: '' };
-  return { uri: s, prefix: null };
-}
-
-function getNamespace(uri, inScope) {
-  for (const ns of inScope) {
-    if (ns.uri === uri) return ns;
-  }
-  return namespaceFromUri(uri);
 }
 
 function defaultBoundToNonEmpty(nss) {

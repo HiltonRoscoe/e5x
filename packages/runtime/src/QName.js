@@ -1,5 +1,9 @@
 'use strict';
 
+const { IS_QNAME } = require('./symbols');
+const { Namespace } = require('./Namespace');
+const { getDefaultNamespace } = require('./settings');
+
 const BUILD = Symbol('qname-build');
 
 /**
@@ -42,7 +46,7 @@ class QName {
     const argc = arguments.length;
     if (argc === 0) {
       // Step 2's omitted Name is "". Step 4.b.i walks GetDefaultNamespace.
-      const walked = require('./settings').getDefaultNamespace();
+      const walked = getDefaultNamespace();
       this.#uri = walked.uri;
       this.#localName = '';
       return;
@@ -59,7 +63,7 @@ class QName {
         return;
       }
       if (typeof a === 'string') {
-        const walked = require('./settings').getDefaultNamespace();
+        const walked = getDefaultNamespace();
         this.#uri = walked.uri;
         this.#localName = a;
         return;
@@ -76,7 +80,6 @@ class QName {
         this.#localName = local;
         return;
       }
-      const { Namespace } = require('./Namespace');
       if (a instanceof Namespace) {
         this.#uri = a.uri;
         this.#localName = local;
@@ -140,6 +143,8 @@ class QName {
    */
   get [Symbol.toStringTag]() { return 'QName'; }
 }
+
+Object.defineProperty(QName.prototype, IS_QNAME, { value: true });
 
 /**
  * Layout builder. `null` uri is None. A string uri, including `""`, is Some.
