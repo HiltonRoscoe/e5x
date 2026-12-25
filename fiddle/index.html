@@ -6,9 +6,6 @@
   <title>E5X Fiddle — Interactive ECMAScript for XML (ECMA-357) Playground</title>
   <meta name="description" content="Write, transform, and run E5X (ECMA-357 / E4X) XML literals, attribute accessors, descendant queries, namespaces, and filters directly in your browser.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23c44b1d'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-size='13' font-weight='700' fill='%23ffffff'%3E%26lt;/%26gt;%3C/text%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./src/styles.css">
 </head>
 <body>
@@ -37,6 +34,10 @@
             </svg>
             <span>Run</span>
             <kbd class="kbd" id="run-kbd">⌘↵</kbd>
+          </button>
+
+          <button id="stop-btn" class="btn btn-secondary hidden" type="button" title="Stop running script">
+            <span>Stop</span>
           </button>
 
           <label class="toggle-control" for="autorun-toggle" title="Automatically run after edits">
