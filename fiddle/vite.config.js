@@ -24,15 +24,19 @@ function e5xRuntimeVirtualPlugin() {
       return `export default ${JSON.stringify(buildRuntimeEsmSource())};`;
     },
     configureServer(server) {
-      server.watcher.add(runtimeSrcDir);
-      server.watcher.on('change', (file) => {
-        if (!file.startsWith(runtimeSrcDir)) return;
+      const normalizedDir = path.resolve(runtimeSrcDir) + path.sep;
+      const invalidate = (file) => {
+        if (!path.resolve(file).startsWith(normalizedDir)) return;
         const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
         if (mod) {
           server.moduleGraph.invalidateModule(mod);
           server.ws.send({ type: 'full-reload' });
         }
-      });
+      };
+      server.watcher.add(runtimeSrcDir);
+      server.watcher.on('change', invalidate);
+      server.watcher.on('add', invalidate);
+      server.watcher.on('unlink', invalidate);
     }
   };
 }
@@ -41,11 +45,6 @@ export default defineConfig({
   root,
   base: './',
   plugins: [e5xRuntimeVirtualPlugin()],
-  resolve: {
-    alias: {
-      '@e5x/syntax/transform': path.join(repoRoot, 'packages', 'syntax', 'src', 'transform.js')
-    }
-  },
   server: {
     fs: {
       allow: [repoRoot]

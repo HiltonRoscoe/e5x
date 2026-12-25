@@ -17,7 +17,7 @@ export type XmlHole = string | XML | XMLList;
 
 export type XmlFilter =
   | { localName: string }
-  | { kind: string }
+  | { kind: XmlNodeKind }
   | { true: true }
   | { false: true }
   | { child: string; equals: string };
@@ -35,16 +35,17 @@ export class Namespace {
 export const NoNamespace: Namespace;
 
 export class QName {
-  constructor(star: '*');
+  constructor();
+  constructor(localName: string);
   constructor(other: QName);
-  constructor(namespace: Namespace | null, localName: string | QName);
+  constructor(namespace: Namespace | string | null, localName: string | QName);
   readonly uri: string | null;
   readonly localName: string;
   toString(): string;
 }
 
 export class XMLList {
-  constructor(items?: Array<string | XML | XMLList>);
+  constructor(items?: XML[] | string | null);
   length(): number;
   item(index: number): XML | null;
   children(): XMLList;
@@ -57,8 +58,8 @@ export class XMLList {
   hasSimpleContent(): boolean;
   descendants(name?: string | QName): XMLList;
   attribute(attributeName: string): XMLList;
-  child(propertyName: string | number): XMLList;
-  parent(): XML | null;
+  child(propertyName: string): XMLList;
+  parent(): XML | null | undefined;
   contains(value: XML | XMLList | string): boolean;
   copy(): XMLList;
   hasOwnProperty(propertyName: string): boolean;
@@ -69,7 +70,8 @@ export class XMLList {
   toString(): string;
   toXMLString(): string;
   valueOf(): XMLList;
-  appendChild(child: XmlHole): XMLList;
+  appendChild(child: XmlHole): XML | XMLList;
+  [Symbol.iterator](): IterableIterator<XML>;
   [localName: string]: any;
 }
 
@@ -95,7 +97,7 @@ export class XML {
   hasSimpleContent(): boolean;
   descendants(name?: string | QName): XMLList;
   attribute(attributeName: string): XMLList;
-  child(propertyName: string | number): XMLList;
+  child(propertyName: string): XMLList;
   childIndex(): number;
   parent(): XML | null;
   contains(value: XML | XMLList | string): boolean;
@@ -112,13 +114,16 @@ export class XML {
   namespace(prefix?: string): Namespace | null | undefined;
   namespaceDeclarations(): Namespace[];
   removeNamespace(namespace: Namespace | string | QName): XML;
-  setLocalName(name: string): XML;
+  setLocalName(name: string | QName): XML;
   setName(name: string | QName): XML;
-  setNamespace(ns: Namespace): XML;
+  setNamespace(ns: Namespace | string | QName): XML;
+  removeChildAt(index: number): XML;
+  insertChildAt(index: number, child: XML): XML;
+  replaceChildAt(index: number, child: XML): XML;
   appendChild(child: XmlHole): XML;
   prependChild(value: XmlHole): XML;
-  insertChildBefore(child1: XML, child2: XmlHole): XML;
-  insertChildAfter(child1: XML, child2: XmlHole): XML;
+  insertChildBefore(child1: XML | null | undefined, child2: XmlHole): XML | undefined;
+  insertChildAfter(child1: XML | null | undefined, child2: XmlHole): XML | undefined;
   setChildren(value: XmlHole): XML;
   replace(propertyName: string | number | QName, value: XmlHole): XML;
   [localName: string]: any;
@@ -140,7 +145,7 @@ export function setDOMParser(
 ): void;
 export function setOwnerDocument(doc: Document): void;
 
-export function isXMLName(name: string): boolean;
+export function isXMLName(name: string | QName): boolean;
 
 /** §12.3 value sequence. An XML value is that node. An XMLList is its items. */
 export function forEachValues(base: unknown): XML[];
@@ -166,3 +171,36 @@ export function parsePropertyKey(key: string):
 export function escapeText(value: string): string;
 export function escapeAttr(value: string): string;
 export function serialiseNode(node: Node): string;
+
+declare const runtimeApi: {
+  XML: typeof XML;
+  QName: typeof QName;
+  XMLList: typeof XMLList;
+  Namespace: typeof Namespace;
+  NoNamespace: typeof NoNamespace;
+  domNodeKind: typeof domNodeKind;
+  parsePropertyKey: typeof parsePropertyKey;
+  escapeText: typeof escapeText;
+  escapeAttr: typeof escapeAttr;
+  serialiseNode: typeof serialiseNode;
+  DOM_NODE_KIND: typeof DOM_NODE_KIND;
+  VALID_NODE_KINDS: typeof VALID_NODE_KINDS;
+  createElement: typeof createElement;
+  createList: typeof createList;
+  setOwnerDocument: typeof setOwnerDocument;
+  xml: typeof xml;
+  xmlList: typeof xmlList;
+  setDOMParser: typeof setDOMParser;
+  isXMLName: typeof isXMLName;
+  addXml: typeof addXml;
+  forEachValues: typeof forEachValues;
+  settings: typeof settings;
+  setSettings: typeof setSettings;
+  defaultSettings: typeof defaultSettings;
+  setDefaultNamespace: typeof setDefaultNamespace;
+  getDefaultNamespace: typeof getDefaultNamespace;
+  enterFunctionContainingDefault: typeof enterFunctionContainingDefault;
+  popScopeFrame: typeof popScopeFrame;
+};
+
+export default runtimeApi;

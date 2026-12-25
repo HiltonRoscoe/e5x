@@ -16,12 +16,12 @@
     "example:browser:bundle": "node ./scripts/bundle-browser-example.mjs",
     "extract:ecma357": "node ./scripts/extract-ecma357-to-xml.mjs",
     "test": "npm run test --workspaces --if-present",
-    "oracle:conformance": "mocha oracle/test/**/*.test.js",
+    "oracle:conformance": "node --test oracle/test/*.test.js",
     "traceability:check": "node ./scripts/traceability-check.mjs",
-    "lint": "npm run lint --workspaces --if-present",
+    "lint": "eslint packages fiddle oracle/test scripts",
     "example:node": "node ./examples/node/tea.mjs && node --import @e5x/syntax/register ./examples/node/tea.e5x.js",
     "example:order": "node --import @e5x/syntax/register ./examples/node/order.e5x.js",
-    "example:vite": "node ./node_modules/vite/bin/vite.js build --config ./examples/browser/vite.config.js",
+    "example:vite": "vite build --config ./examples/browser/vite.config.js",
     "fiddle": "vite --config ./fiddle/vite.config.js",
     "fiddle:build": "vite build --config ./fiddle/vite.config.js",
     "fiddle:preview": "vite preview --config ./fiddle/vite.config.js",
@@ -37,8 +37,10 @@
   },
   "devDependencies": {
     "@babel/core": "^7.29.13",
+    "@eslint/js": "^10.0.1",
     "bignumber.js": "^11.1.5",
-    "chai": "^6.3.0",
-    "mocha": "^12.0.3"
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "linkedom": "^0.18.15"
   }
 }

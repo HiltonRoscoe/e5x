@@ -177,7 +177,6 @@ const CAC = 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateCompone
 const CBC = 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2';
 
 const cac = new Namespace('cac', CAC);
-const cbc = new Namespace('cbc', CBC);
 
 default xml namespace = ORDER;
 XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });

@@ -996,19 +996,17 @@ class XML {
    *   Replaces any binding with the same prefix. Does not change children,
    *   attributes, or any other node.
    *
-   * @proof dafny/E4xMutations.dfy#AddNamespaceBinding
-   *   `ensures ns in store'[elemId].nsBind` and every other binding has a
-   *   different prefix. `forall id != elemId :: store'[id] == store[id]`.
+   * @proof dafny/HeapMut.dfy#HeapAddInScope
+   *   Updates only `store[id].inScopeNamespaces` via `AddInScopeNamespace`.
+   *   Other slots, `childIds`, and `attributeIds` are unchanged.
    *
    *   Deviation: DOM has no per-element binding set separate from attributes.
    *   Bindings live in a WeakMap keyed by the element node (see nsbind.js).
    *   They are not written as xmlns attributes, because that would change
-   *   attrIds and toXMLString. ECMA-357 §9.1.1.13 (LocalNsBindings) takes
-   *   precedence over XDM dm:namespace-bindings (ComputedNsBindings), which
-   *   walks ancestors. This set is not inherited.
+   *   attributeIds and toXMLString.
    *
-   *   `Namespace.prefix === null` (Dafny `None`) is rejected. `NSBinding.prefix`
-   *   is a string; `""` is the default namespace.
+   *   `Namespace.prefix === null` (Dafny `None`) is rejected. `""` is the
+   *   default namespace.
    *
    * @proof-status proven
    * @oracle-test oracle/test/mutations.test.js
@@ -1020,7 +1018,7 @@ class XML {
     const { addBinding } = require('./nsbind');
     if (this[DOM_NODE].nodeType !== 1) {
       throw new TypeError(
-        'E5X: addNamespace requires an element (AddNamespaceBinding requires XdmElemNode).'
+        'E5X: addNamespace requires an element (HeapAddInScope requires Element).'
       );
     }
     if (!(ns instanceof Namespace)) {
@@ -1143,11 +1141,11 @@ class XML {
   /**
    * Remove the child at `index`. The detached node stays alive with no parent.
    *
-   * @ecma357 §9.1.1.3 [[DeleteByIndex]] — the index case of [[Delete]]
-   * @proof dafny/E4xMutations.dfy#DeleteChild
+   * @ecma357 §9.1.1.4 [[DeleteByIndex]] — the index case of [[Delete]]
+   * @proof dafny/HeapMut.dfy#XmlDeleteByIndex
    *   Length drops by 1. The prefix `[0, index)` is unchanged. The suffix
-   *   shifts down by one. The removed node's parent is None. Store keys are
-   *   unchanged, so the node object is not destroyed.
+   *   shifts down by one. The removed node's parent is None. Store slots are
+   *   preserved, so the node object is not destroyed.
    * @proof-status proven
    * @oracle-test oracle/test/mutations.test.js
    * @param {number} index
@@ -1156,7 +1154,7 @@ class XML {
   removeChildAt(index) {
     const node = this[DOM_NODE];
     if (node.nodeType !== 1) {
-      throw new TypeError('E5X: removeChildAt requires an element (DeleteChild requires XdmElemNode).');
+      throw new TypeError('E5X: removeChildAt requires an element (XmlDeleteByIndex requires Element).');
     }
     const kids = node.childNodes;
     if (!Number.isInteger(index) || index < 0 || index >= kids.length) {
@@ -1170,24 +1168,17 @@ class XML {
   }
 
   /**
-   * Insert `child` at `index`. `child` must be parentless and not an attribute.
+   * Insert `child` at `index`. `child` must be parentless, not an attribute,
+   * and not an ancestor of this element.
    *
-   * @ecma357 §9.1.1.11 [[Insert]] — index form proved as InsertChild
-   * @proof dafny/E4xMutations.dfy#InsertChild
-   *   Length grows by 1. `childIds[index] == newId`. The prefix is unchanged
+   * @ecma357 §9.1.1.11 [[Insert]] — single-node index insertion proved as Attach
+   * @proof dafny/HeapOps.dfy#Attach
+   *   Length grows by 1. `childIds[index] == child`. The prefix is unchanged
    *   and the suffix shifts up. The child's parent becomes this element.
-   *   Requires `NodeParent(newId) == None`, `newId != parentId`, and the node
-   *   is not an attribute. A node that already has a parent is not auto-detached.
+   *   Requires parentless non-attribute `child` and `!IsSelfOrAncestor(child, parent)`
+   *   (proved acyclic without axioms via `Heap.dfy` depth witness).
    *
-   *   DOM additionally throws HierarchyRequestError if `child` is an ancestor
-   *   of this element. The Dafny requires do not state that case; Acyclic(store')
-   *   is still `assume {:axiom}` for it. This method lets that DOM exception
-   *   propagate. It does not accept a cycle.
-   *
-   * @proof-status axiomatized
-   * @proof-gap assume {:axiom} Acyclic(store') in InsertChildWellFormed.
-   *   Blocked on a missing precondition: a root must not be inserted under its
-   *   own descendant. DOM rejects that insertion.
+   * @proof-status proven
    * @oracle-test oracle/test/mutations.test.js
    * @param {number} index
    * @param {XML} child
@@ -1196,22 +1187,31 @@ class XML {
   insertChildAt(index, child) {
     const node = this[DOM_NODE];
     if (node.nodeType !== 1) {
-      throw new TypeError('E5X: insertChildAt requires an element (InsertChild requires XdmElemNode).');
+      throw new TypeError('E5X: insertChildAt requires an element (Attach requires Element).');
     }
     if (!(child instanceof XML)) {
       throw new TypeError('E5X: insertChildAt requires an XML child.');
     }
     const childNode = child.domNode;
     if (childNode.nodeType === 2) {
-      throw new TypeError('E5X: insertChildAt rejects attribute nodes (!XdmAttrNode? is required).');
+      throw new TypeError('E5X: insertChildAt rejects attribute nodes.');
     }
     if (childNode.parentNode !== null) {
       throw new TypeError(
-        'E5X: insertChildAt requires a parentless node (NodeParent == None). removeChildAt it first.'
+        'E5X: insertChildAt requires a parentless node (parent == null). removeChildAt it first.'
       );
     }
     if (childNode === node) {
       throw new TypeError('E5X: insertChildAt rejects inserting a node as its own child.');
+    }
+    // Enforce acyclicity explicitly; linkedom's insertBefore does not reject ancestor cycles.
+    for (let cur = node.parentNode; cur !== null; cur = cur.parentNode) {
+      if (cur === childNode) {
+        throw new DOMException(
+          'E5X: inserting a node under itself or its descendant (Acyclic).',
+          'HierarchyRequestError'
+        );
+      }
     }
     const kids = node.childNodes;
     if (!Number.isInteger(index) || index < 0 || index > kids.length) {
@@ -1226,14 +1226,12 @@ class XML {
   /**
    * Replace the child at `index` with `child`. The old child is detached.
    *
-   * @ecma357 §9.1.1.12 [[Replace]] — index form proved as ReplaceChild
-   * @proof dafny/E4xMutations.dfy#ReplaceChild
+   * @ecma357 §9.1.1.12 [[Replace]] — index form proved as XmlReplace
+   * @proof dafny/HeapMut.dfy#XmlReplace
    *   Length is unchanged. Slot `index` is `newId`. Every other slot is
    *   unchanged. The new node's parent is this element. The old node's parent
-   *   is None.
-   * @proof-status axiomatized
-   * @proof-gap assume {:axiom} Acyclic(store') in ReplaceChildWellFormed.
-   *   Same ancestor gap as InsertChild. DOM HierarchyRequestError propagates.
+   *   is None. Rejects inserting an ancestor of this element (`!IsSelfOrAncestor`).
+   * @proof-status proven
    * @oracle-test oracle/test/mutations.test.js
    * @param {number} index
    * @param {XML} child
@@ -1242,7 +1240,7 @@ class XML {
   replaceChildAt(index, child) {
     const node = this[DOM_NODE];
     if (node.nodeType !== 1) {
-      throw new TypeError('E5X: replaceChildAt requires an element (ReplaceChild requires XdmElemNode).');
+      throw new TypeError('E5X: replaceChildAt requires an element (XmlReplace requires Element).');
     }
     if (!(child instanceof XML)) {
       throw new TypeError('E5X: replaceChildAt requires an XML child.');
@@ -1253,11 +1251,20 @@ class XML {
     }
     if (childNode.parentNode !== null) {
       throw new TypeError(
-        'E5X: replaceChildAt requires a parentless node (NodeParent == None). removeChildAt it first.'
+        'E5X: replaceChildAt requires a parentless node (parent == null). removeChildAt it first.'
       );
     }
     if (childNode === node) {
       throw new TypeError('E5X: replaceChildAt rejects replacing a child with the parent.');
+    }
+    // Enforce acyclicity explicitly; linkedom's replaceChild does not reject ancestor cycles.
+    for (let cur = node.parentNode; cur !== null; cur = cur.parentNode) {
+      if (cur === childNode) {
+        throw new DOMException(
+          'E5X: inserting a node under itself or its descendant (Acyclic).',
+          'HierarchyRequestError'
+        );
+      }
     }
     const kids = node.childNodes;
     if (!Number.isInteger(index) || index < 0 || index >= kids.length) {

@@ -151,8 +151,6 @@ dafny/
   HeapOps.dfy          — Attach, DetachAt, [[DeepCopy]]
   HeapMut.dfy          — [[Put]], [[Delete]], [[Insert]], [[Replace]], list [[Put]] and [[ResolveValue]]
   Lemmas.dfy           — single-node lemmas L1–L15
-  Xdm.dfy              — XDM node store, WellFormed, DepthBound, ghost accessors
-  E4xMutations.dfy     — LocalNsBindings, AddNamespaceBinding, Delete/Insert/ReplaceChild
   README.md            — this file
 ```
 
@@ -166,7 +164,7 @@ Commands, the resolver, and `npm run build:dafny` are in [DEVELOPMENT.md](../DEV
 
 ## How to compile to JavaScript
 
-`npm run dafny:build:js` is described in [DEVELOPMENT.md](../DEVELOPMENT.md). It writes gitignored `oracle/e4x-core.js` and `oracle/node-model.js`.
+`npm run dafny:build:js` is described in [DEVELOPMENT.md](../DEVELOPMENT.md). It writes gitignored `oracle/e4x-core.js`.
 
 The generated JavaScript is self-contained. Dafny lemmas are erased from the compiled output. They exist only for verification.
 
@@ -181,8 +179,8 @@ compiled JS output uses plain JavaScript objects.
 
 ### `[[Parent]]` on the id store
 `XMLNode` has no parent pointer. Parent identity, child index, and the
-mutation methods live in `Heap.dfy`, `HeapOps.dfy`, and `HeapMut.dfy`.
-`E4xMutations.dfy` is the separate XDM reference store.
+mutation methods live in `Heap.dfy`, `HeapOps.dfy`, and `HeapMut.dfy`, with
+acyclicity proved without axioms via a `depth: nat` witness on each slot.
 
 ### `WellFormed` as a `requires` precondition
 Rather than encoding well-formedness in the type system (which would require
@@ -203,9 +201,8 @@ making the Dafny proofs simpler and the generated JS more efficient.
 
 The runtime refines scoreboard rows marked covered. These items stay out until a proof exists.
 
-1. The five outside-residue units: §11.1, §11.2.2, §11.2.2.1, §12.1.1, and §13.4.4.35. The scoreboard quotes each one.
+1. The three outside-residue units: §11.1, §11.2.2, and §11.2.2.1. The scoreboard in `IMPLEMENTATION.md` quotes each one.
 2. The leftover steps in that same outside-residue table, including the scope chain, `with`, `CallMethod`, `[[Prefix]]`, `ToString` of Boolean, Number, and ordinary Object, and non-integer `prettyIndent`.
-3. `InsertChild` / `ReplaceChild` keep `assume {:axiom} Acyclic(store')` on `InsertChildWellFormed` and `ReplaceChildWellFormed`. The requires do not forbid grafting a root under its own descendant. A runtime refinement of those two methods is `axiomatized` and names that gap. `HeapOps.dfy` has no axiom.
-4. E5X query expressions and FontoXPath. Annex A is not an ECMA-357 unit. Phase 6 is deferred. This tree does not depend on FontoXPath.
+3. E5X query expressions and FontoXPath. Annex A is not an ECMA-357 unit. Phase 6 is deferred. This tree does not depend on FontoXPath.
 
-`[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]`, `[[DeepCopy]]`, `[[ResolveValue]]`, `[[Append]]`, `descendants`, string `ToXML` / `ToXMLList`, and §12.1–§12.3 have verifying methods. The file map above names them. `Statements.dfy` `ForEach` is the §12.3 enumeration. `@e5x/syntax` does not parse that statement.
+All Dafny proofs verify with **zero `assume {:axiom}`**. `[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]`, `[[DeepCopy]]`, `[[ResolveValue]]`, `[[Append]]`, `descendants`, string `ToXML` / `ToXMLList`, and §12.1–§12.3 have verifying methods. `@e5x/syntax` lowers `for each` onto `Statements.dfy` `ForEach` (`forEachValues`).

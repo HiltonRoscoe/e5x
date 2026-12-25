@@ -3,17 +3,16 @@
 /**
  * Per-element [[InScopeNamespaces]] store.
  *
- * ECMA-357 §9.1.1.13 and E4xMutations.dfy#LocalNsBindings store bindings on
- * the element. They do not inherit from ancestors. Xdm.dfy#ComputedNsBindings
- * (XDM dm:namespace-bindings) is a different function and is not used here.
+ * ECMA-357 §9.1.1.13 stores in-scope namespace bindings on the element slot
+ * (`Heap.dfy#Slot.inScopeNamespaces`). They do not inherit from ancestors.
  *
  * Deviation from the DOM: an xmlns attribute would add an attribute node and
- * would change attrIds. AddNamespaceBinding's postcondition keeps attrIds,
- * childIds, and every other node unchanged. The subset serialiser ignores
- * nsBind. ToXMLStringSpec reads these bindings when it emits xmlns. A WeakMap
- * keyed by element identity is that set.
+ * would change attributeIds. HeapAddInScope's postcondition keeps attributeIds,
+ * childIds, and every other slot unchanged. The subset serialiser ignores
+ * in-scope bindings. ToXMLStringSpec reads these bindings when it emits xmlns.
+ * A WeakMap keyed by element identity is that set.
  *
- * @proof dafny/E4xMutations.dfy#LocalNsBindings
+ * @proof dafny/Heap.dfy#Slot
  * @proof-status proven
  */
 
@@ -24,7 +23,7 @@ const bindings = new WeakMap();
  * @param {Node} node
  * @returns {{prefix: string, uri: string}[]}
  *
- * @proof dafny/E4xMutations.dfy#LocalNsBindings
+ * @proof dafny/Heap.dfy#Slot
  * @proof-status proven
  */
 function getBindings(node) {
@@ -35,13 +34,13 @@ function getBindings(node) {
 
 /**
  * Replace any binding with the same prefix, then add `prefix → uri`.
- * Matches AddNamespaceBinding: `newBind = {b in old | b.prefix != ns.prefix} + {ns}`.
+ * Matches `HeapMut.dfy#HeapAddInScope` (§9.1.1.13).
  *
  * @param {Node} node
  * @param {string} prefix
  * @param {string} uri
  *
- * @proof dafny/E4xMutations.dfy#AddNamespaceBinding
+ * @proof dafny/HeapMut.dfy#HeapAddInScope
  * @proof-status proven
  */
 function addBinding(node, prefix, uri) {

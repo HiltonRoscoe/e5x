@@ -22,7 +22,8 @@
  * @proof dafny/E4XListPrototype.dfy#valueOf
  */
 
-const { assert } = require('chai');
+const { describe, it, before, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
 const BigNumber = require('bignumber.js');
 const { parseHTML, DOMParser } = require('linkedom');
 const oracle = require('../../../oracle/e4x-core.js');

@@ -10,7 +10,10 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const srcDir = path.join(repoRoot, 'packages', 'runtime', 'src');
 const outFile = path.join(repoRoot, 'examples', 'browser', 'e5x.js');
 
-const files = readdirSync(srcDir).filter((name) => name.endsWith('.js')).sort();
+const NODE_ONLY_FILES = new Set(['node.js']);
+const files = readdirSync(srcDir)
+  .filter((name) => name.endsWith('.js') && !NODE_ONLY_FILES.has(name))
+  .sort();
 const bodies = files.map((name) => {
   const code = readFileSync(path.join(srcDir, name), 'utf8').replace(/\r\n/g, '\n');
   return `factories[${JSON.stringify(name)}] = function (require, module, exports) {\n${code}\n};`;

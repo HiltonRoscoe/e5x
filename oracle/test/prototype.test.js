@@ -22,13 +22,14 @@
  *   §13.4.4.16  hasSimpleContent()       L13
  */
 
-const { assert } = require('chai');
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
 const { parseHTML } = require('linkedom');
 const h = require('./helpers');
 
 // ── Oracle ───────────────────────────────────────────────────────────────────
 const oracle = require('../e4x-core.js');
-const { E4XTypes, E4XPrototype } = oracle;
+const { E4XPrototype } = oracle;
 const O = E4XPrototype.__default;   // shorthand for prototype functions
 
 // ── DOM runtime ──────────────────────────────────────────────────────────────
@@ -185,9 +186,9 @@ describe('name() — Prototype.dfy#name', () => {
 
   it('DOM runtime: no-namespace element.name() → QName(null, "person")', () => {
     const q = new XML(domNoNsPerson).name();
-    assert.isNotNull(q);
+    assert.notStrictEqual(q, null);
     assert.strictEqual(q.localName, 'person');
-    assert.isNull(q.uri);
+    assert.strictEqual(q.uri, null);
   });
 
   it('Refinement: element name oracle === runtime (no-namespace fixture)', () => {
@@ -206,11 +207,11 @@ describe('name() — Prototype.dfy#name', () => {
   });
 
   it('Oracle: name(text) → None', () => {
-    assert.isNull(h.dafnyQNameOption(O.name(h.makeText(oracle, 'hi'))));
+    assert.strictEqual(h.dafnyQNameOption(O.name(h.makeText(oracle, 'hi'))), null);
   });
 
   it('DOM runtime: text.name() → null', () => {
-    assert.isNull(new XML(document.createTextNode('hi')).name());
+    assert.strictEqual(new XML(document.createTextNode('hi')).name(), null);
   });
 
   it('Oracle: name(PI) → Some(QName(None, target))', () => {
@@ -220,9 +221,9 @@ describe('name() — Prototype.dfy#name', () => {
 
   it('DOM runtime: PI.name() → QName(null, target)', () => {
     const q = new XML(h.mockPI('xml-stylesheet', '')).name();
-    assert.isNotNull(q);
+    assert.notStrictEqual(q, null);
     assert.strictEqual(q.localName, 'xml-stylesheet');
-    assert.isNull(q.uri);
+    assert.strictEqual(q.uri, null);
   });
 
 });
@@ -333,14 +334,14 @@ describe('elements([name]) — Prototype.dfy#elements / L7, L10', () => {
 
   it('L10: |elements("*")| ≤ |children()|', () => {
     const xml = new XML(domPerson);
-    assert.isAtMost(xml.elements('*').length(), xml.children().length());
+    assert.ok(xml.elements('*').length() <= xml.children().length());
   });
 
   it('elements("*") ≠ children() when non-element children exist (person fixture)', () => {
     const xml = new XML(domPerson);
     assert.strictEqual(xml.elements('*').length(), 1);     // only <age>
     assert.strictEqual(xml.children().length(), 3);        // text + comment + <age>
-    assert.isBelow(xml.elements('*').length(), xml.children().length());
+    assert.ok(xml.elements('*').length() < xml.children().length());
   });
 
   it('Refinement "*": oracle count === DOM runtime count', () => {
@@ -385,7 +386,7 @@ describe('text() — Prototype.dfy#text / L8', () => {
 
   it('L8: |text()| ≤ |children()|', () => {
     const xml = new XML(domPerson);
-    assert.isAtMost(xml.text().length(), xml.children().length());
+    assert.ok(xml.text().length() <= xml.children().length());
   });
 
 });
@@ -416,7 +417,7 @@ describe('comments() — Prototype.dfy#comments / L9', () => {
 
   it('L9: |comments()| ≤ |children()|', () => {
     const xml = new XML(domPerson);
-    assert.isAtMost(xml.comments().length(), xml.children().length());
+    assert.ok(xml.comments().length() <= xml.children().length());
   });
 
 });

@@ -11,9 +11,10 @@ if (!file || file === '-h' || file === '--help') {
   process.exit(file ? 0 : 1);
 }
 
+const registerUrl = new URL('../src/register.js', import.meta.url).href;
 const child = spawnSync(
   process.execPath,
-  ['--import', '@e5x/syntax/register', file, ...process.argv.slice(3)],
+  ['--import', registerUrl, file, ...process.argv.slice(3)],
   { stdio: 'inherit' }
 );
 

@@ -5,6 +5,7 @@ node_modules/
 dist/
 coverage/
 .nyc_output/
+examples/browser/e5x.js
 
 # Dafny build artifacts (rebuilt by npm run build:dafny; not committed)
 oracle/*.js

@@ -10,11 +10,19 @@
     "README.md"
   ],
   "main": "./src/index.js",
+  "types": "./src/index.d.ts",
   "bin": {
     "e5x": "./bin/e5x.js"
   },
   "exports": {
-    ".": "./src/index.js",
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./transform": {
+      "types": "./src/index.d.ts",
+      "default": "./src/transform.js"
+    },
     "./vite": "./src/vite.js",
     "./register": "./src/register.js"
   },
@@ -40,7 +48,8 @@
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "lint": "eslint src bin test"
   },
   "devDependencies": {
     "vite": "^7.1.12"

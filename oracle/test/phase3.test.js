@@ -29,7 +29,8 @@
  * @proof dafny/HeapMut.dfy#DeleteListRef
  */
 
-const { assert } = require('chai');
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
 const BigNumber = require('bignumber.js');
 const { parseHTML } = require('linkedom');
 const oracle = require('../e4x-core.js');
@@ -184,8 +185,8 @@ describe('ECMA-357 §9 and §13 parent and mutation', () => {
     ]);
     store = child.store;
     store = link(store, parent.id, 0, child.id);
-    const visible = Hd.InScopeNamespacesOf(store, child.id).map(nsOf);
-    assert.deepEqual(visible, [
+    const visible = Array.from(Hd.InScopeNamespacesOf(store, child.id), nsOf);
+    assert.deepStrictEqual(visible, [
       { uri: 'http://child', prefix: 'p' },
       { uri: 'http://q', prefix: 'q' },
       { uri: 'http://r', prefix: 'r' }
@@ -206,8 +207,8 @@ describe('ECMA-357 §9 and §13 parent and mutation', () => {
     ]);
     store = child.store;
     store = link(store, parent.id, 0, child.id);
-    const decls = Hd.NamespaceDeclarationsOf(store, child.id).map(nsOf);
-    assert.deepEqual(decls, [
+    const decls = Array.from(Hd.NamespaceDeclarationsOf(store, child.id), nsOf);
+    assert.deepStrictEqual(decls, [
       { uri: 'http://q', prefix: 'q' },
       { uri: 'http://other', prefix: 'r' }
     ]);

@@ -17,7 +17,8 @@
  *   L15: Get("*") == children() (ChildQuery("*", None))
  */
 
-const { assert } = require('chai');
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
 const { parseHTML } = require('linkedom');
 const h = require('./helpers');
 

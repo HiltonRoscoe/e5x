@@ -30,7 +30,8 @@
  *   List has 2 items.
  */
 
-const { assert } = require('chai');
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
 const { parseHTML } = require('linkedom');
 const h = require('./helpers');
 

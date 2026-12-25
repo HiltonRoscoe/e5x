@@ -59,7 +59,7 @@ module.exports = declare(function e5xPlugin(api, options) {
           const scan = scanForJsx(path);
           if (!scan.hasJsx) return;
           state[RUNTIME_STATE_KEY] = injectRuntime(
-            path, t, runtimePkg, scan.hasFragment, scan.needsAddXml
+            path, t, runtimePkg, scan.hasElement, scan.hasFragment, scan.needsAddXml
           );
         }
       },
@@ -99,78 +99,58 @@ module.exports = declare(function e5xPlugin(api, options) {
  * Inject `import { createElement [, createList] } from runtimePkg` (ESM)
  * or `var { createElement: _e5xEl [, createList: _e5xList] } = require(runtimePkg)` (CJS).
  *
- * Returns { createElement: Identifier, createList: Identifier | null }.
+ * Returns { createElement: Identifier | null, createList: Identifier | null, addXml: Identifier | null }.
  */
-function injectRuntime(programPath, t, runtimePkg, needsCreateList, needsAddXml) {
+function injectRuntime(programPath, t, runtimePkg, needsCreateElement, needsCreateList, needsAddXml) {
   if (programPath.node.sourceType === 'module') {
-    return injectEsmImports(programPath, t, runtimePkg, needsCreateList, needsAddXml);
+    return injectEsmImports(programPath, t, runtimePkg, needsCreateElement, needsCreateList, needsAddXml);
   }
-  return injectCjsRequire(programPath, t, runtimePkg, needsCreateList, needsAddXml);
+  return injectCjsRequire(programPath, t, runtimePkg, needsCreateElement, needsCreateList, needsAddXml);
 }
 
-function injectEsmImports(programPath, t, runtimePkg, needsCreateList, needsAddXml) {
-  // Don't duplicate if the user already imported from the runtime
+function injectEsmImports(programPath, t, runtimePkg, needsCreateElement, needsCreateList, needsAddXml) {
+  let elId = null, listId = null, addId = null;
+
+  // Reuse any identifiers already imported from runtimePkg
   for (const node of programPath.node.body) {
     if (!t.isImportDeclaration(node) || node.source.value !== runtimePkg) continue;
-    let elId = null, listId = null, addId = null;
     for (const spec of node.specifiers) {
       if (!t.isImportSpecifier(spec)) continue;
       const name = t.isIdentifier(spec.imported)
         ? spec.imported.name
         : spec.imported.value; // StringLiteral imported name (Babel 7.12+)
-      if (name === 'createElement') elId = t.identifier(spec.local.name);
-      if (name === 'createList')    listId = t.identifier(spec.local.name);
-      if (name === 'addXml')        addId = t.identifier(spec.local.name);
-    }
-    if (elId) {
-      if (needsAddXml && !addId) {
-        addId = addNamed(programPath, 'addXml', runtimePkg, { nameHint: '_e5xAdd' });
-      }
-      return { createElement: elId, createList: listId, addXml: addId };
+      if (name === 'createElement' && !elId) elId = t.identifier(spec.local.name);
+      if (name === 'createList' && !listId)  listId = t.identifier(spec.local.name);
+      if (name === 'addXml' && !addId)       addId = t.identifier(spec.local.name);
     }
   }
 
-  // addNamed inserts `import { createElement as _e5xEl } from runtimePkg`
-  const elId   = addNamed(programPath, 'createElement', runtimePkg, { nameHint: '_e5xEl' });
-  const listId = needsCreateList
-    ? addNamed(programPath, 'createList', runtimePkg, { nameHint: '_e5xList' })
-    : null;
-  const addId = needsAddXml
-    ? addNamed(programPath, 'addXml', runtimePkg, { nameHint: '_e5xAdd' })
-    : null;
+  if (needsCreateElement && !elId) {
+    elId = addNamed(programPath, 'createElement', runtimePkg, { nameHint: '_e5xEl' });
+  }
+  if (needsCreateList && !listId) {
+    listId = addNamed(programPath, 'createList', runtimePkg, { nameHint: '_e5xList' });
+  }
+  if (needsAddXml && !addId) {
+    addId = addNamed(programPath, 'addXml', runtimePkg, { nameHint: '_e5xAdd' });
+  }
 
   return { createElement: elId, createList: listId, addXml: addId };
 }
 
-function injectCjsRequire(programPath, t, runtimePkg, needsCreateList, needsAddXml) {
+function injectCjsRequire(programPath, t, runtimePkg, needsCreateElement, needsCreateList, needsAddXml) {
   // var { createElement: _e5xEl [, createList: _e5xList] [, addXml: _e5xAdd] } = require('@e5x/runtime');
   const scope = programPath.scope;
-  const elId   = scope.generateUidIdentifier('e5xEl');
+  const elId   = needsCreateElement ? scope.generateUidIdentifier('e5xEl') : null;
   const listId = needsCreateList ? scope.generateUidIdentifier('e5xList') : null;
   const addId  = needsAddXml ? scope.generateUidIdentifier('e5xAdd') : null;
 
-  const props = [
-    t.objectProperty(
-      t.identifier('createElement'),
-      t.cloneNode(elId),
-      false,
-      true /* shorthand=false, computed=false — but id !== key so shorthand=false */
-    )
-  ];
-  if (listId) {
-    props.push(
-      t.objectProperty(t.identifier('createList'), t.cloneNode(listId), false, true)
-    );
-  }
-
   // ObjectPattern for destructuring: { createElement: _e5xEl, ... }
-  const pattern = t.objectPattern(
-    [
-      t.objectProperty(t.identifier('createElement'), t.cloneNode(elId), false, false),
-      ...(listId ? [t.objectProperty(t.identifier('createList'), t.cloneNode(listId), false, false)] : []),
-      ...(addId ? [t.objectProperty(t.identifier('addXml'), t.cloneNode(addId), false, false)] : [])
-    ]
-  );
+  const pattern = t.objectPattern([
+    ...(elId ? [t.objectProperty(t.identifier('createElement'), t.cloneNode(elId), false, false)] : []),
+    ...(listId ? [t.objectProperty(t.identifier('createList'), t.cloneNode(listId), false, false)] : []),
+    ...(addId ? [t.objectProperty(t.identifier('addXml'), t.cloneNode(addId), false, false)] : [])
+  ]);
 
   programPath.unshiftContainer('body', [
     t.variableDeclaration('var', [
@@ -206,16 +186,11 @@ function buildElementCall(node, t, rt) {
 
 /**
  * <>{...}</>
- * → createList(...children)   if createList is available
- * → [child1, child2, ...]     fallback (array literal)
+ * → createList(...children)
  */
 function buildFragmentCall(node, t, rt) {
   const children = buildChildren(node.children || [], t, rt);
-  if (rt.createList) {
-    return t.callExpression(t.cloneNode(rt.createList), children);
-  }
-  // Fallback: plain array — runtime should coerce it to XMLList
-  return t.arrayExpression(children);
+  return t.callExpression(t.cloneNode(rt.createList), children);
 }
 
 // =============================================================================
@@ -243,8 +218,8 @@ function buildAttrs(attributes, t) {
 }
 
 function buildAttrValue(valueNode, t) {
-  // No value → boolean true: <input required/>
-  if (!valueNode) return t.booleanLiteral(true);
+  // No value → string "true" so createElement's string attribute contract holds: <input required/>
+  if (!valueNode) return t.stringLiteral('true');
 
   // Plain string — but check for E4X-style {expr} interpolation inside the string
   // (e.g. <item type="{item.t}"/> used in the old E4X style attribute interpolation)
@@ -316,8 +291,8 @@ function buildChildren(children, t, rt) {
 // =============================================================================
 
 /**
- * Replace the JSX path with the transformed expression, preserving the
- * declaration kind and handling E4X append-child patterns.
+ * Replace the JSX path with the transformed expression and handle E4X
+ * `+=` append-child patterns.
  */
 function unwrapParens(path) {
   let cursor = path;
@@ -350,21 +325,8 @@ function replaceAtPath(path, expression, t, rt) {
     assign.replaceWith(t.assignmentExpression(
       '=',
       t.cloneNode(assign.node.left),
-      t.callExpression(rt.addXml, [t.cloneNode(assign.node.left), expression])
+      t.callExpression(t.cloneNode(rt.addXml), [t.cloneNode(assign.node.left), expression])
     ));
-    return;
-  }
-
-  // ── const/let/var html = <html/> ──────────────────────────────────────────
-  // The VariableDeclarator wraps the JSX. We replace the entire declaration
-  // to preserve the `const`/`let`/`var` kind (Babel loses it otherwise).
-  if (t.isVariableDeclarator(parent.node)) {
-    const declarationPath = parent.parentPath;
-    declarationPath.replaceWith(
-      t.variableDeclaration(declarationPath.node.kind || 'var', [
-        t.variableDeclarator(t.cloneNode(parent.node.id), expression)
-      ])
-    );
     return;
   }
 
@@ -423,21 +385,20 @@ function directPlusAssign(path) {
 }
 
 function scanForJsx(programPath) {
-  let hasJsx = false, hasFragment = false, needsAddXml = false;
+  let hasJsx = false, hasElement = false, hasFragment = false, needsAddXml = false;
   programPath.traverse({
     JSXElement(innerPath) {
       hasJsx = true;
+      hasElement = true;
       if (directPlusAssign(innerPath)) needsAddXml = true;
-      innerPath.skip();
     },
     JSXFragment(innerPath) {
       hasJsx = true;
       hasFragment = true;
       if (directPlusAssign(innerPath)) needsAddXml = true;
-      innerPath.skip();
     }
   });
-  return { hasJsx, hasFragment, needsAddXml };
+  return { hasJsx, hasElement, hasFragment, needsAddXml };
 }
 
 /**

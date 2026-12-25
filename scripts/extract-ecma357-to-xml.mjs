@@ -64,7 +64,7 @@ function lineFromItems(items) {
     }
     if (/^[,.;:!?)}\]]/.test(chunk)) {
       text += chunk;
-    } else if (/[({\[]$/.test(text)) {
+    } else if (/[({[]$/.test(text)) {
       text += chunk;
     } else {
       text += ` ${chunk}`;

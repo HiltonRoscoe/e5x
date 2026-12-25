@@ -36,11 +36,16 @@
   "engines": {
     "node": ">=22"
   },
-  "dependencies": {
+  "peerDependencies": {
     "linkedom": "^0.18.15"
   },
+  "peerDependenciesMeta": {
+    "linkedom": {
+      "optional": true
+    }
+  },
   "scripts": {
-    "test": "mocha test/**/*.test.js",
-    "lint": "echo 'No lint yet' && exit 0"
+    "test": "node --test test/*.test.js",
+    "lint": "eslint src test"
   }
 }

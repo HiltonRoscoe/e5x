@@ -92,15 +92,14 @@ Dafny function/method  (dafny/*.dfy)
        ↓  [proved correct by]
 Dafny verifier — 0 errors, 0 warnings
        ↓  [compiled to]
-oracle/e4x-core.js       — immutable modules
-oracle/node-model.js     — E4xMutations.dfy
+oracle/e4x-core.js       — compiled Dafny oracle (immutable + heap modules)
        ↓  [conforms to, via]
 Oracle conformance tests  (oracle/test/)
        ↓  [implemented by]
 packages/runtime/src/**/*.js  — handwritten DOM refinement
 ```
 
-Both oracle files are gitignored. `npm run dafny:build:js` rebuilds them.
+`oracle/e4x-core.js` is gitignored. `npm run dafny:build:js` rebuilds it.
 
 A link is **broken** if:
 - The Dafny function does not exist or does not verify.
@@ -198,14 +197,14 @@ function insertChildAt(index, child) { ... }
 function setDOMParser(Parser) { ... }
 ```
 
-`Statements.dfy` `ForEach` verifies ECMA-357 §12.3. `@e5x/syntax` does not parse that statement. The host rejection is a syntax limit, not an `out-of-scope` annotation on `ForEach`.
+`Statements.dfy` `ForEach` verifies ECMA-357 §12.3. `@e5x/syntax` lowers `for each` onto `forEachValues`.
 
 ---
 
 ## 6. CI Enforcement
 
 `.github/workflows/ci.yml` runs the Dafny gate, then `oracle:conformance` and
-`traceability:check` in the `dafny` job, then lint and `npm test` in the
+`traceability:check` in the `dafny` job, then lint, `npm test`, and `fiddle:test` in the
 `packages` job.
 
 ### 6.1 `dafny:verify` — Proof gate
@@ -241,7 +240,7 @@ A CI script (`scripts/traceability-check.mjs`) performs the following:
 
 5. **Paired-testing report**: For each `proven` declaration, print a line when
    `@oracle-test` is missing or does not name a file under `oracle/test/` that
-   loads `e4x-core.js` or `node-model.js` and `packages/runtime`. The list is
+   loads `e4x-core.js` and `packages/runtime`. The list is
    the backlog. It does not fail the process. `axiomatized` and `out-of-scope`
    are counted on their own lines and are not required to pair.
 
@@ -253,16 +252,13 @@ boolean, a number, or a sequence of `{ kind, localName, uri, text }`. A
 mutation also compares the parent link, recorded as `null` or set. `null` and
 `""` stay distinct. Object identity is not compared.
 
-The compiled oracle is `oracle/e4x-core.js` for the immutable modules and
-`oracle/node-model.js` for `E4xMutations.dfy`. Agreement on a fixture is
+The compiled oracle is `oracle/e4x-core.js` (covering both the immutable modules
+and the Phase 3 `Heap` / `HeapOps` / `HeapMut` store). Agreement on a fixture is
 evidence for that fixture. It is not a proof that the runtime refines Dafny
 for every input.
 
 An oracle-only file, and a file under `packages/runtime/test/`, do not satisfy
 the paired-testing report. `out-of-scope` functions are not paired.
-`InsertChild` and `ReplaceChild` stay `axiomatized`. A pair for them uses a
-parentless node that is not an ancestor. A cycle stays the runtime
-`HierarchyRequestError` test and is not asserted against the oracle.
 
 ---
 
@@ -272,8 +268,7 @@ parentless node that is not an ancestor. A cycle stays the runtime
 
 ```
 oracle/
-  e4x-core.js            — immutable modules, gitignored, rebuilt by dafny:build:js
-  node-model.js          — E4xMutations.dfy, gitignored, rebuilt by dafny:build:js
+  e4x-core.js            — compiled oracle, gitignored, rebuilt by dafny:build:js
   test/
     helpers.js
     construct.test.js
@@ -327,7 +322,7 @@ Proof gaps are tolerated only under the following conditions:
 1. **Documented**: The gap is the axiom line in the `IMPLEMENTATION.md` checkpoint and the known-gap paragraph in `DESIGN.md`.
 2. **Annotated**: Every JS function that depends on the axiomatized operation carries `@proof-status axiomatized` and `@proof-gap <description>`.
 
-**Current gap:** `E4xMutations.dfy` keeps `assume {:axiom} Acyclic(store')` on `InsertChildWellFormed` and `ReplaceChildWellFormed`. `insertChildAt` and `replaceChildAt` in `packages/runtime/src/XML.js` carry that `@proof-gap`. The DOM throws `HierarchyRequestError` when a root is inserted under its own descendant. `DepthBound` in `Xdm.dfy` is proved. It is not this gap.
+**Current gap:** **None (0 `assume {:axiom}`).** The earlier `Xdm.dfy` / `E4xMutations.dfy` store (with its two `Acyclic` axioms) was retired; `insertChildAt` (`HeapOps.dfy#Attach`) and `replaceChildAt` (`HeapMut.dfy#XmlReplace`) are `proven` and explicitly enforce acyclicity on DOM nodes.
 
 This repository does not require a tracker issue for the gap.
 

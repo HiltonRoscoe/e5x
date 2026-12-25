@@ -67,9 +67,13 @@ const IMPORT_ORDER = [
 const SKIP_KEYS = new Set(['loc', 'range']);
 
 function syntaxError(message, source, index) {
-  const line = source.slice(0, index).split('\n').length;
+  const before = source.slice(0, index);
+  const lines = before.split(/\r\n?|\n|\u2028|\u2029/);
+  const line = lines.length;
+  const column = lines[lines.length - 1].length;
   const err = new SyntaxError(`${message} (${line})`);
   err.line = line;
+  err.loc = { line, column };
   err.index = index;
   err.pos = index;
   throw err;
@@ -213,6 +217,7 @@ function createHelperResolver(ast) {
         return;
       case 'AssignmentPattern':
         recordPattern(pat.left);
+        scanNode(pat.right);
         return;
       case 'ArrayPattern':
         for (const el of pat.elements) recordPattern(el);
@@ -220,7 +225,10 @@ function createHelperResolver(ast) {
       case 'ObjectPattern':
         for (const prop of pat.properties) {
           if (prop.type === 'RestElement') recordPattern(prop.argument);
-          else recordPattern(prop.value);
+          else {
+            if (prop.computed) scanNode(prop.key);
+            recordPattern(prop.value);
+          }
         }
         return;
     }
@@ -336,17 +344,20 @@ function injectImports(ast, ms, source, needed) {
 
   for (const stmt of ast.body) {
     if (stmt.type !== 'ImportDeclaration' || stmt.source.value !== '@e5x/runtime') continue;
-    const header = source.slice(stmt.start, stmt.source.start);
-    const openRel = header.indexOf('{');
-    const closeRel = header.lastIndexOf('}');
-    if (openRel < 0 || closeRel < openRel) continue;
-
-    const openAbs = stmt.start + openRel;
-    const closeAbs = stmt.start + closeRel + 1;
-    const inner = source.slice(openAbs + 1, closeAbs - 1).trim().replace(/,\s*$/, '');
-    const joined = inner ? `${inner}, ${specs.join(', ')}` : specs.join(', ');
-    ms.overwrite(openAbs, closeAbs, `{ ${joined} }`);
-    return;
+    const namedSpecs = stmt.specifiers.filter((s) => s.type === 'ImportSpecifier');
+    if (namedSpecs.length > 0) {
+      const lastSpec = namedSpecs[namedSpecs.length - 1];
+      ms.appendLeft(lastSpec.end, `, ${specs.join(', ')}`);
+      return;
+    }
+    const openPos = findTokenOutsideComments(source, '{', stmt.start, stmt.source.start);
+    if (openPos >= 0) {
+      const closePos = findTokenOutsideComments(source, '}', openPos + 1, stmt.source.start);
+      if (closePos > openPos) {
+        ms.overwrite(openPos, closePos + 1, `{ ${specs.join(', ')} }`);
+        return;
+      }
+    }
   }
 
   const line = `import { ${specs.join(', ')} } from '@e5x/runtime';\n`;
@@ -381,20 +392,32 @@ function runTransform(source) {
   function visit(node) {
     if (!node || typeof node.type !== 'string') return;
 
-    if (isFunctionNode(node)) {
+    if (isFunctionNode(node) || node.type === 'StaticBlock') {
       const frame = { hasDirectDefault: false };
       fnStack.push(frame);
       if (node.params) {
         for (const p of node.params) visit(p);
       }
-      if (node.body) visit(node.body);
+      if (node.type === 'StaticBlock') {
+        for (const stmt of node.body) visit(stmt);
+      } else if (node.body) {
+        visit(node.body);
+      }
       fnStack.pop();
 
-      if (frame.hasDirectDefault && node.body && node.body.type === 'BlockStatement') {
+      if (frame.hasDirectDefault) {
         const enterFn = helpers.use('enterFunctionContainingDefault');
         const popFn = helpers.use('popScopeFrame');
-        ms.appendRight(node.body.start + 1, ` ${enterFn}(); try {`);
-        ms.prependLeft(node.body.end - 1, `} finally { ${popFn}(); } `);
+        if (node.type === 'StaticBlock') {
+          const openBrace = findTokenOutsideComments(source, '{', node.start, node.end);
+          if (openBrace >= 0) {
+            ms.appendRight(openBrace + 1, ` ${enterFn}(); try {`);
+            ms.prependLeft(node.end - 1, `} finally { ${popFn}(); } `);
+          }
+        } else if (node.body && node.body.type === 'BlockStatement') {
+          ms.appendRight(node.body.start + 1, ` ${enterFn}(); try {`);
+          ms.prependLeft(node.body.end - 1, `} finally { ${popFn}(); } `);
+        }
       }
       return;
     }
@@ -467,8 +490,11 @@ function runTransform(source) {
           fnStack[fnStack.length - 1].hasDirectDefault = true;
         }
         const xmlCls = helpers.use('XML');
-        ms.overwrite(node.start, node.expression.start, `${xmlCls}.setDefaultNamespace(`, { contentOnly: true });
-        ms.prependLeft(node.expression.end, ')');
+        let argStart = typeof node.eqEnd === 'number' ? node.eqEnd : node.expression.start;
+        while (argStart < node.expression.start && /[ \t]/.test(source[argStart])) argStart++;
+        const argEnd = typeof node.exprEnd === 'number' ? node.exprEnd : node.expression.end;
+        ms.overwrite(node.start, argStart, `${xmlCls}.setDefaultNamespace(`, { contentOnly: true });
+        ms.prependLeft(argEnd, ')');
         visit(node.expression);
         return;
       }
@@ -479,8 +505,9 @@ function runTransform(source) {
         if (node.separator !== 'of') {
           ms.overwrite(node.separatorStart, node.separatorEnd, 'of', { contentOnly: true });
         }
-        ms.appendRight(node.right.start, `${fe}(`);
-        ms.prependLeft(node.right.end, ')');
+        const wrapSeq = node.right.type === 'SequenceExpression';
+        ms.appendRight(node.right.start, wrapSeq ? `${fe}((` : `${fe}(`);
+        ms.prependLeft(node.right.end, wrapSeq ? '))' : ')');
         visit(node.left);
         visit(node.right);
         visit(node.body);

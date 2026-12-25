@@ -267,6 +267,10 @@ function emitNsList(snapshot, live, ancestors) {
  */
 function toXMLStringSpec(node, ancestors, indent, opts) {
   checkSerializable(node);
+  return renderXMLNode(node, ancestors, indent, opts);
+}
+
+function renderXMLNode(node, ancestors, indent, opts) {
   const lead = opts.prettyPrinting ? spaces(openingCount(indent)) : '';
   switch (node.nodeType) {
     case 3:
@@ -310,7 +314,7 @@ function emitKids(kids, ancestors, indent, opts, breakLines) {
   let text = '';
   for (const kid of kids) {
     if (breakLines) text += '\n';
-    text += toXMLStringSpec(kid, ancestors, indent, opts);
+    text += renderXMLNode(kid, ancestors, indent, opts);
   }
   return text;
 }

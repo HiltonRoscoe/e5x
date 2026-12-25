@@ -10,7 +10,8 @@
  * @proof dafny/ToXml.dfy#ToXMLListFromString
  */
 
-const { assert } = require('chai');
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const { DOMParser } = require('linkedom');
@@ -172,9 +173,39 @@ describe('XML literals', () => {
     } finally {
       globalThis.DOMParser = previousParser;
       globalThis.document = previousDocument;
+      delete globalThis.E5X;
       XML.setDefaultNamespace('');
       XML.setSettings();
     }
+  });
+
+  it('preserves namespaces on interpolated XML holes', () => {
+    XML.setDefaultNamespace('urn:child');
+    const inner = xml`<item>Tea</item>`;
+    XML.setDefaultNamespace('');
+    const outer = xml`<order>${inner}</order>`;
+    assert.strictEqual(outer.children().item(0).name().uri, 'urn:child');
+  });
+
+  it('stamps empty namespace uri in createElement so toXMLString works without XHTML leak', () => {
+    const { createElement, setOwnerDocument } = require('../src/index');
+    const { parseHTML } = require('linkedom');
+    const { document } = parseHTML('<!DOCTYPE html><html></html>');
+    setOwnerDocument(document);
+    const el = createElement('foo', { id: '1' }, 'hi');
+    assert.strictEqual(el.toXMLString(), '<foo id="1">hi</foo>');
+  });
+
+  it('rejects ill-formed quotes in default xml namespace and guards root popScopeFrame', () => {
+    const { popScopeFrame } = require('../src/index');
+    XML.setDefaultNamespace("urn:a'b");
+    try {
+      assert.throws(() => xml`<a/>`, TypeError);
+    } finally {
+      XML.setDefaultNamespace('');
+    }
+    assert.throws(() => popScopeFrame(), TypeError);
+    assert.strictEqual(XML.getDefaultNamespace().uri, '');
   });
 });
 

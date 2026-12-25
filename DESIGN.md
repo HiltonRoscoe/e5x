@@ -155,29 +155,21 @@ The E4X XML type is a **thin mutable wrapper** over a DOM node. The E4X XMLList 
 
 DOM nodes do not carry typed values natively. Schema type information, when needed, will be maintained in a side table keyed on DOM node identity, populated after XSD validation and consulted by the E4X layer when exposing typed values. This is deferred to the schema integration phase.
 
-**Namespace bindings conflict.** XDM `dm:namespace-bindings()` (`ComputedNsBindings` in `dafny/Xdm.dfy`) walks ancestors. ECMA-357 §9.1.1.13 does not require `[[InScopeNamespaces]]` to contain the parent's bindings. The verified operation is `LocalNsBindings` / `AddNamespaceBinding` in `dafny/E4xMutations.dfy`: a set stored on that element. For `[[InScopeNamespaces]]`, ECMA-357 §9.1.1.13 takes precedence. `ComputedNsBindings` stays a ghost accessor. The DOM refinement is a `WeakMap` from element identity to `prefix → uri`. It is not an `xmlns` attribute, because `AddNamespaceBinding` does not change `attrIds`.
+**Namespace bindings conflict.** XDM `dm:namespace-bindings()` walks ancestors. ECMA-357 §9.1.1.13 does not require `[[InScopeNamespaces]]` to contain the parent's bindings. The verified operation is `HeapAddInScope` in `dafny/HeapMut.dfy`: a per-element sequence (`Slot.inScopeNamespaces`). For `[[InScopeNamespaces]]`, ECMA-357 §9.1.1.13 takes precedence. The DOM refinement is a `WeakMap` from element identity to `prefix → uri`. It is not an `xmlns` attribute, because `HeapAddInScope` does not change `attributeIds`.
 
 ---
 
 ## Dafny Reference Specification
 
 ### Files
-- `dafny/Xdm.dfy` — XDM reference model: types, `WellFormed`, `AncestorCount`/`Acyclic`, and the four XDM read accessor ghost functions (`StringValue`, `NodeName`, `ComputedNsBindings`, `TypedValue`).
-- `dafny/E4xMutations.dfy` — E4X-specific layer: `LocalNsBindings`, `SetParent`, and the four mutation methods.
-- `oracle/node-model.js` — compiled from `E4xMutations.dfy` (includes `Xdm.dfy`). **Sidecar test oracle only — not the production runtime.** The production runtime uses DOM nodes. Conformance tests for the DOM adapter are run against this file.
-- `oracle/e4x-core.js` — compiled from the immutable E4X modules, including `Construct.dfy`.
+- `dafny/Types.dfy`, `Core.dfy`, `Prototype.dfy`, `E4XListPrototype.dfy`, `Serialise.dfy`, `Names.dfy`, `Internal.dfy`, `Convert.dfy`, `ToXml.dfy`, `Lexical.dfy`, `Initialiser.dfy`, `Identifiers.dfy`, `Accessors.dfy`, `Statements.dfy`, `Scope.dfy` — immutable value-type E4X specification.
+- `dafny/Heap.dfy`, `dafny/HeapOps.dfy`, `dafny/HeapMut.dfy` — parent-aware id store with `depth: nat` acyclicity witness and all E4X mutations (`HeapAddInScope`, `XmlDeleteByIndex`, `Attach`, `XmlInsert`, `XmlReplace`, `XmlPut`, `XmlDelete`, `ListPut`, `ListDelete`, `ListResolve`, `HeapSetName`).
+- `oracle/e4x-core.js` — single compiled JavaScript oracle for all verified modules (gitignored; rebuilt by `npm run dafny:build:js`). **Sidecar test oracle only — not the production runtime.**
 
 Verify counts are the Dafny checkpoint in `IMPLEMENTATION.md`.
 
 ### Proof status
-| Element | Status |
-|---|---|
-| Types, `WellFormed`, accessor ghost functions, `DepthBound` | Proved (`Xdm.dfy`). `DepthBound` has a proof body. |
-| `AddNamespaceBinding`, `DeleteChild` | Proved (`E4xMutations.dfy`), including `WellFormed` preservation |
-| `InsertChild`, `ReplaceChild` | `WellFormed_NoDepth` proved. `Acyclic(store')` is still `assume {:axiom}` |
-
-### Known gap
-`InsertChild` and `ReplaceChild` require the new node to have no parent and to not be the parent itself. That does not forbid inserting a root under its own descendant, which creates a cycle. `Acyclic(store')` is therefore not a consequence of the current `requires`. The DOM refinement throws `HierarchyRequestError` on that insertion. Closing the gap means adding an ancestor precondition and proving `Acyclic`, not deleting the `assume` against the current contract.
+All verified Dafny modules pass with **zero `assume {:axiom}`**. The earlier Phase 1 `Xdm.dfy` / `E4xMutations.dfy` store (and its two `Acyclic` axioms) was retired after `Heap.dfy` / `HeapOps.dfy` / `HeapMut.dfy` proved every mutation axiom-free.
 
 ---
 ## Summary

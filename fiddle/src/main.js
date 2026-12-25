@@ -80,7 +80,7 @@ function applyTheme(theme) {
 }
 
 function initTheme() {
-  let saved = null;
+  let saved;
   try {
     saved = localStorage.getItem(THEME_STORAGE_KEY);
   } catch {
@@ -172,7 +172,7 @@ function replaceEditorRange(start, end, text, selStart, selEnd) {
   const el = els.editorInput;
   el.focus();
   el.setSelectionRange(start, end);
-  let ok = false;
+  let ok;
   try {
     ok = document.execCommand('insertText', false, text);
   } catch {

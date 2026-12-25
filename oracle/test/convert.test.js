@@ -12,7 +12,8 @@
  * @proof dafny/Convert.dfy#ToXMLNameString
  */
 
-const { assert } = require('chai');
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
 const oracle = require('../e4x-core.js');
 const h = require('./helpers');
 

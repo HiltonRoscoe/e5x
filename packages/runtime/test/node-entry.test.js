@@ -1,6 +1,7 @@
 'use strict';
 
-const { assert } = require('chai');
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('path');
 

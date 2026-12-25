@@ -8,7 +8,17 @@
 
 const FAIL = { ok: false };
 const { toXMLString: serialiseNode } = require('./Serialise');
-const { escapeElementValue, escapeAttributeValue } = require('./specstring');
+const { escapeElementValue, escapeAttributeValue, toXMLStringSpec } = require('./specstring');
+
+const COMPACT_OPTS = Object.freeze({ prettyPrinting: false, prettyIndent: 0 });
+
+function serialiseHoleNode(node) {
+  try {
+    return toXMLStringSpec(node, [], 0, COMPACT_OPTS);
+  } catch {
+    return serialiseNode(node);
+  }
+}
 
 function isChar(cp) {
   const n = cp.codePointAt(0);
@@ -37,11 +47,6 @@ function isNameChar(cp) {
 
 function isS(cp) {
   return cp === ' ' || cp === '\t' || cp === '\n' || cp === '\r';
-}
-
-function isTagChar(cp) {
-  return isChar(cp) && cp !== '=' && cp !== '>' && cp !== '{' &&
-    cp !== "'" && cp !== '"' && cp !== '/' && !isS(cp);
 }
 
 function startsWith(cps, i, lit) {
@@ -176,9 +181,9 @@ function holeToString(hole) {
 function holeToXMLString(hole) {
   if (typeof hole === 'string') return escapeElementValue(hole);
   if (hole && typeof hole.toArray === 'function') {
-    return hole.toArray().map((item) => serialiseNode(item.domNode)).join('');
+    return hole.toArray().map((item) => serialiseHoleNode(item.domNode)).join('');
   }
-  if (hole && hole.domNode) return serialiseNode(hole.domNode);
+  if (hole && hole.domNode) return serialiseHoleNode(hole.domNode);
   return null;
 }
 

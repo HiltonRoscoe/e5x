@@ -25,7 +25,8 @@
  * Oracle:          oracle/e4x-core.js (require()-able after dafny:build:js)
  */
 
-const { assert } = require('chai');
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
 const { parseHTML } = require('linkedom');
 
 // ── Oracle (Dafny-compiled) ──────────────────────────────────────────────────
@@ -155,7 +156,7 @@ describe('nodeKind() — oracle conformance', () => {
     it('Oracle: all 5 NodeKindString results are in the valid set', () => {
       for (const c of CASES) {
         const result = oracleNodeKindString(c.dafnyVariant());
-        assert.isTrue(VALID_NODE_KINDS.has(result),
+        assert.strictEqual(VALID_NODE_KINDS.has(result), true,
           `Oracle result "${result}" for ${c.label} is not in VALID_NODE_KINDS`);
       }
     });
@@ -163,7 +164,7 @@ describe('nodeKind() — oracle conformance', () => {
     it('DOM runtime: all 5 nodeKind() results are in the valid set', () => {
       for (const c of CASES) {
         const result = new XML(c.makeNode(document)).nodeKind();
-        assert.isTrue(VALID_NODE_KINDS.has(result),
+        assert.strictEqual(VALID_NODE_KINDS.has(result), true,
           `DOM runtime result "${result}" for ${c.label} is not in VALID_NODE_KINDS`);
       }
     });

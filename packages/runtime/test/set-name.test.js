@@ -8,7 +8,8 @@
  * @proof dafny/Names.dfy#SetName
  */
 
-const { assert } = require('chai');
+const { describe, it, before, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
 const { parseHTML, DOMParser } = require('linkedom');
 const {
   xml, XML, XMLList, QName, Namespace, setDOMParser, setOwnerDocument

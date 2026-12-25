@@ -16,7 +16,8 @@
  * @proof dafny/Statements.dfy#ForEach
  */
 
-const { assert } = require('chai');
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
 const { parseHTML, DOMParser } = require('linkedom');
 const oracle = require('../../../oracle/e4x-core.js');
 const h = require('../../../oracle/test/helpers');

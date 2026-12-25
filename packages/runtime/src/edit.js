@@ -8,8 +8,7 @@
 // under "*" or passed to replace becomes a text node; "<a/>" is not parsed.
 // appendChild, prependChild, and the insert methods move a node.
 // [[Put]] and replace copy an element. An ancestor insert throws
-// HierarchyRequestError before the tree changes. Acyclic(store') stays the
-// gap on insertChildAt and replaceChildAt, which do not auto-detach.
+// HierarchyRequestError before the tree changes.
 
 const { XML, parsePropertyKey } = require('./XML');
 const { XMLList, LIST_ITEMS, LIST_TARGET, LIST_PROP } = require('./XMLList');
@@ -17,7 +16,7 @@ const { isNCName } = require('./xmlname');
 const { elementUri, attributeUri, setNameUri } = require('./nameuri');
 const { getDefaultNamespace } = require('./settings');
 
-const FUEL = 4;
+const FUEL = 128;
 
 function accept(value) {
   if (typeof value === 'string' || value instanceof XML || value instanceof XMLList) return value;
@@ -364,18 +363,9 @@ function listResolve(list, fuel) {
   }
   const base = listResolve(target.list, fuel - 1);
   if (!base) return null;
-  if (base.kind === 'xml') {
-    let got = nodesFor(base.xml, prop);
-    if (got.length === 0) {
-      putXml(base.xml, prop, '');
-      got = nodesFor(base.xml, prop);
-    }
-    return { kind: 'list', items: got, target: { kind: 'xml', xml: base.xml }, prop };
-  }
   const got = nodesForItems(base.items, prop);
   if (got.length === 0 && base.items.length > 1) return null;
   if (got.length > 0) return { kind: 'list', items: got, target: base.target, prop };
-  if (fuel === 0) return null;
   const synthetic = new XMLList(base.items.slice(), base.target, base.prop);
   putList(synthetic, prop, '');
   return {
@@ -455,13 +445,9 @@ function writeAt(list, items, index, value) {
     next[index] = wrapNode(docOf(node).createTextNode(asString));
     return next;
   }
-  if (stored instanceof XML) {
-    const next = items.slice();
-    next[index] = stored;
-    return next;
-  }
-  putXml(item, { kind: 'child', localName: '*', uri: null }, stored);
-  return null;
+  const next = items.slice();
+  next[index] = stored;
+  return next;
 }
 
 function childPos(parent, items) {
@@ -523,12 +509,6 @@ function putOnItems(list, key, value, fuel) {
   }
   const resolved = listResolve(list, fuel);
   if (!resolved) return null;
-  if (resolved.kind === 'xml') {
-    const node = resolved.xml.domNode;
-    if (node.nodeType !== 1 || node.childNodes.length !== 1) return null;
-    putXml(resolved.xml, key, value);
-    return { items: [resolved.xml], target: list[LIST_TARGET], prop: list[LIST_PROP] };
-  }
   if (resolved.items.length !== 1) return null;
   putXml(resolved.items[0], key, value);
   return { items: resolved.items, target: resolved.target, prop: resolved.prop };
