@@ -14,8 +14,8 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { transform } from '../src/transform.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { transform, transformWithMap } from '../src/transform.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..', '..');
@@ -577,5 +577,232 @@ describe('error positions in nested scans', () => {
   it('reports editor-absolute lines inside XML holes and default namespace', () => {
     assert.throws(() => transform('a;\nb;\nc;\nconst x = <a>{\n  y.(\n}</a>;'), (e) => e.line === 5);
     assert.throws(() => transform('\n\n\ndefault xml namespace = y.('), (e) => e.line === 4);
+  });
+
+  it('produces a valid V3 source map via transformWithMap', () => {
+    const { code: out, map } = transformWithMap(
+      'const order = <order id="1"/>;\nconsole.log(order.@id);\n',
+      'sample.e5x.js'
+    );
+    assert.match(out, /order\.attribute\("id"\)/);
+    assert.strictEqual(map.version, 3);
+    assert.deepStrictEqual(map.sources, ['sample.e5x.js']);
+    assert.ok(typeof map.mappings === 'string' && map.mappings.length > 0);
+  });
+});
+
+describe('ES2025 integration, import hygiene, and edge cases', () => {
+  it('escapes backslashes, backticks, and ${ in static XML text and handles nested holes', () => {
+    const escaped = code('const el = <p a="${x}">a\\b `c` ${d}</p>;');
+    assert.match(escaped, /xml`<p a="\\\$\{x\}">a\\\\b \\`c\\` \$\$\{d\}<\/p>`/);
+
+    const nested = code('const el = <a>{ /* } */ <b>{`v=${({ k: 1 }).k}`}</b>}</a>;');
+    assert.match(nested, /xml`<a>\$\{ \/\* \} \*\/ xml`<b>\$\{`v=\$\{\(\{ k: 1 \}\)\.k\}`\}<\/b>`\}<\/a>`/);
+
+    const markup = code('const x = <a><!-- {notHole} `bt` --><![CDATA[${raw}\\]]><?pi a="1"?></a>;');
+    assert.match(markup, /xml`<a><!-- \{notHole\} \\`bt\\` --><!\[CDATA\[\\\$\{raw\}\\\\\]\]><\?pi a="1"\?><\/a>`/);
+  });
+
+  it('keeps spread (...), 1..toString(), and tight < comparisons intact', () => {
+    const out = code('const a = [...xs];\nconst s = 1..toString();\nconst b = a<b && arr[0]<c && f()<g() && x++<y;\n');
+    assert.match(out, /\[\.\.\.xs\]/);
+    assert.match(out, /1\.\.toString\(\)/);
+    assert.doesNotMatch(out, /xml`/);
+  });
+
+  it('wraps functions with default xml namespace despite XML apostrophes, regex /{/, and modern method forms', () => {
+    const xmlApos = code([
+      'function greet() {',
+      "  const msg = <p>don't panic</p>;",
+      '  default xml namespace = "urn:test";',
+      '  return msg;',
+      '}'
+    ].join('\n'));
+    assert.match(xmlApos, /function greet\(\) \{ enterFunctionContainingDefault\(\); try \{/);
+    assert.match(xmlApos, /finally \{ popScopeFrame\(\); \}/);
+
+    const regexBrace = code([
+      'function hasBrace(s) {',
+      '  if (/{/.test(s)) return null;',
+      '  default xml namespace = "urn:test";',
+      '  return <ok/>;',
+      '}'
+    ].join('\n'));
+    assert.match(regexBrace, /function hasBrace\(s\) \{ enterFunctionContainingDefault\(\); try \{/);
+
+    const methods = code([
+      'const sym = Symbol("m");',
+      'class C {',
+      '  get item() { default xml namespace = "urn:g"; return <a/>; }',
+      '  *gen() { default xml namespace = "urn:gen"; yield <b/>; }',
+      '  [sym]() { default xml namespace = "urn:sym"; return <c/>; }',
+      '  nextLine()',
+      '  { default xml namespace = "urn:nl"; return <d/>; }',
+      '}'
+    ].join('\n'));
+    assert.strictEqual((methods.match(/enterFunctionContainingDefault\(\)/g) || []).length, 4);
+
+    const tmplRhs = code('default xml namespace = `urn:${(() => { const a = 1; return a; })()}`;');
+    assert.match(tmplRhs, /XML\.setDefaultNamespace\(`urn:\$\{\(\(\) => \{ const a = 1; return a; \}\)\(\)\}`\);/);
+
+    const propsAndFields = code([
+      'const obj = { el: <item/>, attr: x.@id };',
+      'class Box { root = <box/>; }'
+    ].join('\n'));
+    assert.match(propsAndFields, /el: xml`<item\/>`, attr: x\.attribute\("id"\)/);
+    assert.match(propsAndFields, /root = xml`<box\/>`;/);
+  });
+
+  it('handles default xml namespace inside switch case and default clauses', async () => {
+    const runtimeNode = await import('@e5x/runtime/node');
+    const runtimeUrl = pathToFileURL(path.join(repo, 'packages', 'runtime', 'src', 'index.mjs')).href;
+
+    const src = [
+      'export function pick(kind) {',
+      '  switch (kind) {',
+      "    case 'a':",
+      "      default xml namespace = 'urn:a';",
+      '      return <x/>.namespace().uri;',
+      '    default:',
+      "      default xml namespace = 'urn:default';",
+      '      return <x/>.namespace().uri;',
+      '  }',
+      '}'
+    ].join('\n');
+
+    const out = code(src);
+    assert.match(out, /function pick\(kind\) \{ enterFunctionContainingDefault\(\); try \{/);
+    assert.match(out, /XML\.setDefaultNamespace\('urn:a'\);/);
+    assert.match(out, /XML\.setDefaultNamespace\('urn:default'\);/);
+
+    const runnable = out.replaceAll("'@e5x/runtime'", JSON.stringify(runtimeUrl));
+    const mod = await import(`data:text/javascript;base64,${Buffer.from(runnable).toString('base64')}`);
+    runtimeNode.XML.setDefaultNamespace('urn:outer');
+    assert.strictEqual(mod.pick('a'), 'urn:a');
+    assert.strictEqual(mod.pick('other'), 'urn:default');
+    assert.strictEqual(new runtimeNode.QName('x').uri, 'urn:outer');
+    runtimeNode.XML.setDefaultNamespace('');
+  });
+
+  it('handles export default with XML literals and scoped functions', () => {
+    assert.match(code('export default <order/>;'), /export default xml`<order\/>`;/);
+    const fn = code("export default function () { default xml namespace = 'urn:e'; return <a/>; }");
+    assert.match(fn, /export default function \(\) \{ enterFunctionContainingDefault\(\); try \{/);
+    assert.match(fn, /XML\.setDefaultNamespace\('urn:e'\);/);
+  });
+
+  it('avoids identifier collisions when user code declares or shadows runtime helpers', async () => {
+    const runtimeNode = await import('@e5x/runtime/node');
+    const runtimeUrl = pathToFileURL(path.join(repo, 'packages', 'runtime', 'src', 'index.mjs')).href;
+
+    const src = [
+      "const xml = 'raw-text';",
+      'const _e5x_xml = 42;',
+      'function build(QName) {',
+      '  const q = "urn:t"::item;',
+      '  return { el: <item>{xml}</item>, q, param: QName, extra: _e5x_xml };',
+      '}',
+      'export const result = build("shadowed");'
+    ].join('\n');
+
+    const out = code(src);
+    assert.match(out, /import \{ xml as _e5x_xml1, QName as _e5x_QName, Namespace \} from '@e5x\/runtime';/);
+    assert.match(out, /_e5x_xml1`<item>\$\{xml\}<\/item>`/);
+    assert.match(out, /new _e5x_QName\(new Namespace\("urn:t"\), "item"\)/);
+
+    const runnable = out.replaceAll("'@e5x/runtime'", JSON.stringify(runtimeUrl));
+    const mod = await import(`data:text/javascript;base64,${Buffer.from(runnable).toString('base64')}`);
+    assert.strictEqual(mod.result.el.toString(), 'raw-text');
+    assert.strictEqual(mod.result.q.uri, 'urn:t');
+    assert.strictEqual(mod.result.q.localName, 'item');
+    assert.strictEqual(mod.result.param, 'shadowed');
+    assert.strictEqual(mod.result.extra, 42);
+    void runtimeNode;
+  });
+
+  it('reuses aliased @e5x/runtime imports, ignores fake imports, and preserves BOM/shebang', () => {
+    const aliased = code("import { xml as makeXml } from '@e5x/runtime';\nconst el = <item/>;\n");
+    assert.match(aliased, /makeXml`<item\/>`/);
+    assert.doesNotMatch(aliased, /import \{ xml \}/);
+
+    const innerShadow = code([
+      "import { xml } from '@e5x/runtime';",
+      'function f() {',
+      '  const xml = "local";',
+      '  return <item>{xml}</item>;',
+      '}'
+    ].join('\n'));
+    assert.match(innerShadow, /import \{ xml, xml as _e5x_xml \} from '@e5x\/runtime';/);
+    assert.match(innerShadow, /return _e5x_xml`<item>\$\{xml\}<\/item>`;/);
+
+    const defaultPlusNamed = code("import e5x, { XML } from '@e5x/runtime';\nconst el = <item/>;\n");
+    assert.match(defaultPlusNamed, /import e5x, \{ XML, xml \} from '@e5x\/runtime';/);
+
+    const fakeImport = code([
+      "// import { xml } from '@e5x/runtime'",
+      'const doc = "import { xml } from \'@e5x/runtime\'";',
+      'const el = <item/>;'
+    ].join('\n'));
+    assert.ok(fakeImport.startsWith("import { xml } from '@e5x/runtime';\n"));
+
+    assert.ok(code('#!/usr/bin/env node\nconst el = <item/>;\n')
+      .startsWith("#!/usr/bin/env node\nimport { xml } from '@e5x/runtime';\n"));
+    assert.ok(code('\uFEFFconst el = <item/>;\n')
+      .startsWith("\uFEFFimport { xml } from '@e5x/runtime';\n"));
+    assert.ok(code('\uFEFF#!/usr/bin/env node\r\nconst el = <item/>;\r\n')
+      .startsWith("\uFEFF#!/usr/bin/env node\r\nimport { xml } from '@e5x/runtime';\n"));
+  });
+
+  it('handles comments before +=, E5X LHS +=, escaped filter quotes, chained accessors, and for-each forms', () => {
+    assert.match(code('x /* += */ += <item/>;'), /x \/\* \+= \*\/ = addXml\(x, xml`<item\/>`\);/);
+    assert.match(
+      code('order..section[0] += <item/>;'),
+      /order\.descendants\("section"\)\[0\] = addXml\(order\.descendants\("section"\)\[0\], xml`<item\/>`\);/
+    );
+    assert.match(
+      code('const x = order.(item == "Tea \\"Oolong\\"");'),
+      /order\.filter\(\{ child: "item", equals: "Tea \\"Oolong\\"" \}\)/
+    );
+    assert.match(
+      code('const x = <root id="1"><a/></root>..a.(localName == "a")[0].@id;'),
+      /xml`<root id="1"><a\/><\/root>`\.descendants\("a"\)\.filter\(\{ localName: "a" \}\)\[0\]\.attribute\("id"\)/
+    );
+    assert.match(
+      code('const q = ok ? *::* : (ns)::item;'),
+      /ok \? new QName\(null, "\*"\) : new QName\(\(ns\), "item"\)/
+    );
+    assert.match(
+      code('for each (const x in list) <item>{x}</item>;'),
+      /for \(const x of forEachValues\(list\)\) xml`<item>\$\{x\}<\/item>`;/
+    );
+    assert.match(
+      code('outer: for each (const { localName } in order..item) { continue outer; }'),
+      /outer: for \(const \{ localName \} of forEachValues\(order\.descendants\("item"\)\)\)/
+    );
+    assert.doesNotMatch(code('async function run(s) { for await (const x of s) {} }'), /forEachValues/);
+    assert.doesNotMatch(code('const each = 3; for (let i = 0; i < each; i++) {}'), /forEachValues/);
+
+    assert.throws(() => code('const x = <a>{'), /unclosed hole/);
+    assert.throws(() => code('for each (let x = 1 in list) {}'), /for each expects/);
+    assert.throws(() => code('for each (const a, b in list) {}'), /for each expects/);
+    assert.throws(() => code('for each () {}'), /for each expects/);
+    assert.throws(() => code('for each (const x in) {}'), /for each expects/);
+    assert.throws(() => code('order.()'), /filter/);
+    assert.throws(() => code('order.(@* == "1")'), /filter/);
+    assert.throws(() => code('order.(item === "Tea")'), /filter/);
+    assert.throws(() => code('const q = (null)::x;'), /not rewritten/);
+    assert.throws(() => code('const q = new QName(null)::y;'), /not rewritten/);
+  });
+});
+
+describe('UBL order-invoice example', () => {
+  it('runs ubl-order-invoice.e5x.js under the Node loader', () => {
+    const run = spawnSync(process.execPath, [
+      '--import',
+      './packages/syntax/src/register.js',
+      './examples/node/ubl-order-invoice.e5x.js'
+    ], { encoding: 'utf8', cwd: repo });
+    assert.strictEqual(run.status, 0, run.stderr || run.stdout);
+    assert.match(run.stdout, /Invoice/);
   });
 });
