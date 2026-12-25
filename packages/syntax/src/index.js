@@ -5,5 +5,5 @@
  * and `for each` in a `*.e5x.js` file onto the proved runtime calls.
  * Ordinary `.js` files stay on the Babel plugin.
  */
-export { transform } from './transform.js';
+export { transform, transformWithMap } from './transform.js';
 export { e5x } from './vite.js';

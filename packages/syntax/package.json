@@ -27,7 +27,9 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@e5x/runtime": "^0.2.0"
+    "@e5x/runtime": "^0.2.0",
+    "acorn": "^8.19.2",
+    "magic-string": "^1.5.3"
   },
   "peerDependencies": {
     "vite": ">=5"
