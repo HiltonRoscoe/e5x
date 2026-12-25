@@ -7,6 +7,7 @@
 // by joining the raw parts with "{}".
 
 const FAIL = { ok: false };
+const { isNameStart, isNameChar, isXmlWhitespaceChar: isS } = require('./symbols');
 const { toXMLString: serialiseNode } = require('./Serialise');
 const { escapeElementValue, escapeAttributeValue, toXMLStringSpec } = require('./specstring');
 
@@ -26,27 +27,6 @@ function isChar(cp) {
     (n >= 0x20 && n <= 0xD7FF) ||
     (n >= 0xE000 && n <= 0xFFFD) ||
     (n >= 0x10000 && n <= 0x10FFFF);
-}
-
-function isNameStart(cp) {
-  const n = cp.codePointAt(0);
-  return cp === ':' || (cp >= 'A' && cp <= 'Z') || cp === '_' || (cp >= 'a' && cp <= 'z') ||
-    (n >= 0xC0 && n <= 0xD6) || (n >= 0xD8 && n <= 0xF6) || (n >= 0xF8 && n <= 0x2FF) ||
-    (n >= 0x370 && n <= 0x37D) || (n >= 0x37F && n <= 0x1FFF) ||
-    (n >= 0x200C && n <= 0x200D) || (n >= 0x2070 && n <= 0x218F) ||
-    (n >= 0x2C00 && n <= 0x2FEF) || (n >= 0x3001 && n <= 0xD7FF) ||
-    (n >= 0xF900 && n <= 0xFDCF) || (n >= 0xFDF0 && n <= 0xFFFD) ||
-    (n >= 0x10000 && n <= 0xEFFFF);
-}
-
-function isNameChar(cp) {
-  const n = cp.codePointAt(0);
-  return isNameStart(cp) || cp === '-' || cp === '.' || (cp >= '0' && cp <= '9') ||
-    n === 0xB7 || (n >= 0x0300 && n <= 0x036F) || (n >= 0x203F && n <= 0x2040);
-}
-
-function isS(cp) {
-  return cp === ' ' || cp === '\t' || cp === '\n' || cp === '\r';
 }
 
 function startsWith(cps, i, lit) {
@@ -209,35 +189,43 @@ function useHole(cps, i, holes, h, mode) {
   return ok(text, next, h + 1);
 }
 
-function concatAsm(prefix, rest) {
-  if (!rest.ok) return FAIL;
-  return ok(prefix + rest.text, rest.next, rest.used);
-}
-
 function assembleAttributes(cps, i, holes, h) {
-  const j = scanWsEnd(cps, i);
-  if (j === i || j === cps.length) return ok('', i, h);
-  if (cps[j] === '{') return useHole(cps, j, holes, h, 'spread');
-  if (!isNameStart(cps[j])) return ok('', i, h);
-  const name = parseXmlName(cps, j);
-  if (!name) return FAIL;
-  const eqAt = scanWsEnd(cps, name.next);
-  if (eqAt === cps.length || cps[eqAt] !== '=') return FAIL;
-  const valAt = scanWsEnd(cps, eqAt + 1);
-  if (valAt === cps.length) return FAIL;
-  if (cps[valAt] === '{') {
-    const hole = useHole(cps, valAt, holes, h, 'attr');
-    if (!hole.ok) return FAIL;
-    const rest = assembleAttributes(cps, hole.next, holes, hole.used);
-    return concatAsm(' ' + name.name + '=', concatAsm(hole.text, rest));
+  const parts = [];
+  let pos = i;
+  let used = h;
+  while (true) {
+    const j = scanWsEnd(cps, pos);
+    if (j === pos || j === cps.length) return ok(parts.join(''), pos, used);
+    if (cps[j] === '{') {
+      const spread = useHole(cps, j, holes, used, 'spread');
+      if (!spread.ok) return FAIL;
+      parts.push(spread.text);
+      return ok(parts.join(''), spread.next, spread.used);
+    }
+    if (!isNameStart(cps[j])) return ok(parts.join(''), pos, used);
+    const name = parseXmlName(cps, j);
+    if (!name) return FAIL;
+    const eqAt = scanWsEnd(cps, name.next);
+    if (eqAt === cps.length || cps[eqAt] !== '=') return FAIL;
+    const valAt = scanWsEnd(cps, eqAt + 1);
+    if (valAt === cps.length) return FAIL;
+    if (cps[valAt] === '{') {
+      const hole = useHole(cps, valAt, holes, used, 'attr');
+      if (!hole.ok) return FAIL;
+      parts.push(' ' + name.name + '=' + hole.text);
+      pos = hole.next;
+      used = hole.used;
+      continue;
+    }
+    if (cps[valAt] === '"' || cps[valAt] === "'") {
+      const next = scanQuoted(cps, valAt + 1, cps[valAt]);
+      if (next === null) return FAIL;
+      parts.push(' ' + name.name + '=' + slice(cps, valAt, next));
+      pos = next;
+      continue;
+    }
+    return FAIL;
   }
-  if (cps[valAt] === '"' || cps[valAt] === "'") {
-    const next = scanQuoted(cps, valAt + 1, cps[valAt]);
-    if (next === null) return FAIL;
-    const rest = assembleAttributes(cps, next, holes, h);
-    return concatAsm(' ' + name.name + '=', concatAsm(slice(cps, valAt, next), rest));
-  }
-  return FAIL;
 }
 
 function assembleTagName(cps, i, holes, h) {
@@ -251,32 +239,47 @@ function assembleTagContent(cps, i, holes, h) {
   const name = assembleTagName(cps, i, holes, h);
   if (!name.ok) return FAIL;
   const attrs = assembleAttributes(cps, name.next, holes, name.used);
-  return concatAsm(name.text, attrs);
+  if (!attrs.ok) return FAIL;
+  return { ok: true, openName: name.text, text: name.text + attrs.text, next: attrs.next, used: attrs.used };
 }
 
 function assembleContent(cps, i, holes, h) {
-  if (i === cps.length) return ok('', i, h);
-  if (cps[i] === '{') {
-    const hole = useHole(cps, i, holes, h, 'content');
-    if (!hole.ok) return FAIL;
-    return concatAsm(hole.text, assembleContent(cps, hole.next, holes, hole.used));
+  const parts = [];
+  let pos = i;
+  let used = h;
+  while (pos < cps.length) {
+    if (cps[pos] === '{') {
+      const hole = useHole(cps, pos, holes, used, 'content');
+      if (!hole.ok) return FAIL;
+      parts.push(hole.text);
+      pos = hole.next;
+      used = hole.used;
+      continue;
+    }
+    if (cps[pos] !== '<') {
+      if (!isChar(cps[pos])) return FAIL;
+      const j = scanTextEnd(cps, pos);
+      if (j === pos) return FAIL;
+      parts.push(slice(cps, pos, j));
+      pos = j;
+      continue;
+    }
+    if (startsWith(cps, pos, '</')) return ok(parts.join(''), pos, used);
+    if (markupPrefix(cps, pos)) {
+      const raw = markupRaw(cps, pos);
+      if (!raw) return FAIL;
+      parts.push(raw.text);
+      pos = raw.next;
+      continue;
+    }
+    if (pos + 1 < cps.length && (cps[pos + 1] === '?' || cps[pos + 1] === '!')) return FAIL;
+    const elem = assembleElementAt(cps, pos, holes, used);
+    if (!elem.ok) return FAIL;
+    parts.push(elem.text);
+    pos = elem.next;
+    used = elem.used;
   }
-  if (cps[i] !== '<') {
-    if (!isChar(cps[i]) || cps[i] === '{') return FAIL;
-    const j = scanTextEnd(cps, i);
-    if (j === i) return FAIL;
-    return concatAsm(slice(cps, i, j), assembleContent(cps, j, holes, h));
-  }
-  if (startsWith(cps, i, '</')) return ok('', i, h);
-  if (markupPrefix(cps, i)) {
-    const raw = markupRaw(cps, i);
-    if (!raw) return FAIL;
-    return concatAsm(raw.text, assembleContent(cps, raw.next, holes, h));
-  }
-  if (i + 1 < cps.length && (cps[i + 1] === '?' || cps[i + 1] === '!')) return FAIL;
-  const elem = assembleElementAt(cps, i, holes, h);
-  if (!elem.ok) return FAIL;
-  return concatAsm(elem.text, assembleContent(cps, elem.next, holes, elem.used));
+  return ok(parts.join(''), pos, used);
 }
 
 function assembleElementAt(cps, i, holes, h) {
@@ -292,6 +295,7 @@ function assembleElementAt(cps, i, holes, h) {
     if (!content.ok || !startsWith(cps, content.next, '</')) return FAIL;
     const endName = assembleTagName(cps, content.next + 2, holes, content.used);
     if (!endName.ok) return FAIL;
+    if (endName.text !== tag.openName) return FAIL;
     const f = scanWsEnd(cps, endName.next);
     if (f < cps.length && cps[f] === '>') {
       return ok(

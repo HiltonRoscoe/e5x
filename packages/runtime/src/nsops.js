@@ -6,18 +6,18 @@
 // after the name change. SetName step 7.b calls [[AddInScopeNamespace]] on
 // an attribute's parent. A null uri throws, which is [[GetNamespace]] step 1.
 
-const { makeNamespace } = require('./Namespace');
+const { localNameOf } = require('./symbols');
+const {
+  parentElement,
+  cloneAndRenameElement,
+  namespaceFromUri,
+  getNamespace
+} = require('./domops');
+const { Namespace, makeNamespace } = require('./Namespace');
 const { QName } = require('./QName');
 const { getDefaultNamespace } = require('./settings');
 const { getBindings, addBinding, removeBinding, dropFirstBinding } = require('./nsbind');
-const { elementUri, attributeUri, setNameUri, hasNameUri, getNameUri } = require('./nameuri');
-
-function parentElement(node) {
-  if (node.nodeType === 2) return node.ownerElement || null;
-  const parent = node.parentNode;
-  if (!parent || parent.nodeType !== 1) return null;
-  return parent;
-}
+const { elementUri, attributeUri, setNameUri } = require('./nameuri');
 
 function asRecords(node) {
   if (node.nodeType !== 1) return [];
@@ -80,18 +80,6 @@ function namespaceDeclarations(node) {
   return kept.map(toNamespace);
 }
 
-function namespaceFromUri(s) {
-  if (s === '') return { uri: '', prefix: '' };
-  return { uri: s, prefix: null };
-}
-
-function getNamespace(uri, records) {
-  for (const ns of records) {
-    if (ns.uri === uri) return ns;
-  }
-  return namespaceFromUri(uri);
-}
-
 function nodeUri(node) {
   if (node.nodeType === 1) return elementUri(node);
   if (node.nodeType === 2) return attributeUri(node);
@@ -130,7 +118,6 @@ function namespaceOf(node, prefix) {
 }
 
 function asNamespace(value) {
-  const { Namespace } = require('./Namespace');
   if (value instanceof Namespace) return { uri: value.uri, prefix: value.prefix };
   if (typeof value === 'string') return namespaceFromUri(value);
   if (value instanceof QName) {
@@ -186,26 +173,10 @@ function removeNamespace(node, value) {
   removeAt(node, ns);
 }
 
-function localNameOf(node) {
-  if (node.nodeType === 7) return node.target;
-  return node.localName;
-}
-
 function replaceNode(node, localName, uri) {
   const doc = node.ownerDocument;
   if (node.nodeType === 1) {
-    const created = doc.createElement(localName);
-    for (const attr of Array.from(node.attributes || [])) {
-      const createdAttr = doc.createAttribute(attr.localName || attr.name);
-      createdAttr.value = attr.value;
-      created.setAttributeNode(createdAttr);
-      if (hasNameUri(attr)) setNameUri(createdAttr, getNameUri(attr));
-    }
-    while (node.firstChild) created.appendChild(node.firstChild);
-    for (const binding of getBindings(node)) addBinding(created, binding.prefix, binding.uri);
-    setNameUri(created, uri);
-    if (node.parentNode) node.parentNode.replaceChild(created, node);
-    return created;
+    return cloneAndRenameElement(node, localName, uri);
   }
   if (node.nodeType === 2) {
     const created = doc.createAttribute(localName);

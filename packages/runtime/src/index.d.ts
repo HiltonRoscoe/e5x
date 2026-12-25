@@ -30,6 +30,7 @@ export class Namespace {
   constructor(prefix: string, uri: string);
   readonly uri: string;
   readonly prefix: string | null;
+  toString(): string;
 }
 
 export const NoNamespace: Namespace;
