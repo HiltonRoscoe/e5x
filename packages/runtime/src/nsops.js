@@ -156,7 +156,6 @@ function assertResolved(node) {
 
 function removeAt(node, ns) {
   if (node.nodeType !== 1) return;
-  assertResolved(node);
   const nameUri = elementUri(node);
   if (getNamespace(nameUri, asRecords(node)).uri === ns.uri) return;
   for (const attr of Array.from(node.attributes || [])) {
@@ -177,7 +176,10 @@ function removeAt(node, ns) {
  * @param {import('./Namespace').Namespace|string|QName} value
  */
 function removeNamespace(node, value) {
-  removeAt(node, asNamespace(value));
+  const ns = asNamespace(value);
+  if (node.nodeType !== 1) return;
+  assertResolved(node);
+  removeAt(node, ns);
 }
 
 function localNameOf(node) {

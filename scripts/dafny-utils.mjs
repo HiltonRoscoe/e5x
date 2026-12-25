@@ -17,7 +17,6 @@ export const repoRoot = path.resolve(__dirname, '..');
 // Group 3 — Serialisation (ToXMLString)
 // Group 4 — Lemmas (single-node + XMLList proofs)
 // Group 5 — Phase 3 id store (Heap, HeapOps, HeapMut)
-// Group 6 — XDM reference model + E4X mutation layer
 export const dafnyFilesForVerify = [
   path.join(repoRoot, 'dafny', 'Types.dfy'),
   path.join(repoRoot, 'dafny', 'Settings.dfy'),
@@ -43,14 +42,10 @@ export const dafnyFilesForVerify = [
   path.join(repoRoot, 'dafny', 'HeapOps.dfy'),
   path.join(repoRoot, 'dafny', 'HeapMut.dfy'),
   path.join(repoRoot, 'dafny', 'Lemmas.dfy'),
-  path.join(repoRoot, 'dafny', 'ListLemmas.dfy'),
-  path.join(repoRoot, 'dafny', 'Xdm.dfy'),
-  path.join(repoRoot, 'dafny', 'E4xMutations.dfy')
+  path.join(repoRoot, 'dafny', 'ListLemmas.dfy')
 ];
 
-// Build targets for the two oracle files:
-//   prototype  — Types + Core + Prototype + E4XListPrototype + Serialise
-//   mutations  — E4xMutations + Xdm (mutable model)
+// Build target for the compiled oracle (oracle/e4x-core.js)
 export const dafnyFilesForBuild = {
   prototype: [
     path.join(repoRoot, 'dafny', 'Types.dfy'),
@@ -76,15 +71,11 @@ export const dafnyFilesForBuild = {
     path.join(repoRoot, 'dafny', 'Heap.dfy'),
     path.join(repoRoot, 'dafny', 'HeapOps.dfy'),
     path.join(repoRoot, 'dafny', 'HeapMut.dfy')
-  ],
-  mutations: [
-    path.join(repoRoot, 'dafny', 'E4xMutations.dfy')
   ]
 };
 
-// Oracle output paths
+// Oracle output path
 export const oracleDir = path.join(repoRoot, 'oracle');
-export const compiledOutputFile = path.join(oracleDir, 'node-model.js');
 export const prototypeOracleFile = path.join(oracleDir, 'e4x-core.js');
 
 // ---------------------------------------------------------------------------
@@ -95,6 +86,7 @@ function run(executable, args) {
   return spawnSync(executable, args, {
     cwd: repoRoot,
     encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe']
   });
 }
@@ -102,6 +94,7 @@ function run(executable, args) {
 export function printResult(result) {
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
+  if (result.error) process.stderr.write(`${result.error.message}\n`);
 }
 
 export function fail(message, code = 1) {
@@ -110,7 +103,26 @@ export function fail(message, code = 1) {
 }
 
 export function splitCommand(commandString) {
-  return commandString.trim().split(/\s+/);
+  const tokens = [];
+  let current = '';
+  let quote = null;
+  for (const ch of commandString.trim()) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      else current += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (current) {
+        tokens.push(current);
+        current = '';
+      }
+    } else {
+      current += ch;
+    }
+  }
+  if (current) tokens.push(current);
+  return tokens;
 }
 
 export function resolveSolverPath() {
@@ -147,9 +159,8 @@ export function resolveDafnyInvocation() {
 
   // Windows: check the standard user-local install location (%USERPROFILE%\dafny\Dafny.exe).
   // This is where the Dafny zip release unpacks by convention and where co-located Z3 lives.
-  if (process.platform === 'win32') {
-    const userProfile = process.env.USERPROFILE || '';
-    const windowsFallback = path.join(userProfile, 'dafny', 'Dafny.exe');
+  if (process.platform === 'win32' && process.env.USERPROFILE) {
+    const windowsFallback = path.join(process.env.USERPROFILE, 'dafny', 'Dafny.exe');
     if (existsSync(windowsFallback)) {
       return { executable: windowsFallback, prefixArgs: [] };
     }

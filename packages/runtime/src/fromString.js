@@ -49,7 +49,11 @@ function resolveDOMParser() {
 }
 
 function parentString(s) {
-  return "<parent xmlns='" + getDefaultNamespace().uri + "'>" + s + '</parent>';
+  const uri = getDefaultNamespace().uri;
+  if (uri.includes("'") || uri.includes('<') || uri.includes('&')) {
+    throw new TypeError('E5X: default xml namespace URI makes wrapper ill-formed.');
+  }
+  return "<parent xmlns='" + uri + "'>" + s + '</parent>';
 }
 
 function xmlnsPrefixOf(attr) {

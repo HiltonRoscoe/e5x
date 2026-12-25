@@ -321,13 +321,17 @@ try {
     if (depth > 4) return Array.isArray(val) ? '[...]' : '{...}';
     if (seen.has(val)) return '[Circular]';
     seen.add(val);
-    if (Array.isArray(val)) {
-      return '[' + val.map((item) => formatPlain(item, depth + 1, seen)).join(', ') + ']';
+    try {
+      if (Array.isArray(val)) {
+        return '[' + val.map((item) => formatPlain(item, depth + 1, seen)).join(', ') + ']';
+      }
+      const entries = Object.keys(val).map(
+        (key) => JSON.stringify(key) + ': ' + formatPlain(val[key], depth + 1, seen)
+      );
+      return '{ ' + entries.join(', ') + ' }';
+    } finally {
+      seen.delete(val);
     }
-    const entries = Object.keys(val).map(
-      (key) => JSON.stringify(key) + ': ' + formatPlain(val[key], depth + 1, seen)
-    );
-    return '{ ' + entries.join(', ') + ' }';
   }
 
   function serializeValue(val, depth = 0, seen = new WeakSet()) {
@@ -381,14 +385,17 @@ try {
         stack: val.stack || ''
       };
     }
-    if (val instanceof Date) return { kind: 'object', text: val.toISOString() };
+    if (val instanceof Date) {
+      const text = Number.isNaN(val.getTime()) ? 'Invalid Date' : val.toISOString();
+      return { kind: 'object', text };
+    }
     if (val instanceof RegExp) return { kind: 'object', text: val.toString() };
     if (depth > 4) return { kind: 'object', text: Array.isArray(val) ? '[Array]' : '[Object]' };
     if (seen.has(val)) return { kind: 'object', text: '[Circular]' };
     try {
       return { kind: 'object', text: formatPlain(val, depth, seen) };
     } catch {
-      return { kind: 'object', text: String(val) };
+      return { kind: 'object', text: safeCall(() => String(val), '[Object]') };
     }
   }
 
@@ -407,7 +414,7 @@ try {
 
   const userSrc = base64ToUtf8(${JSON.stringify(userB64)}).replaceAll(
     ${JSON.stringify(runtimeSentinel)},
-    runtimeUrl
+    () => runtimeUrl
   );
   userUrl = URL.createObjectURL(new Blob([userSrc], { type: 'text/javascript' }));
   await import(userUrl);

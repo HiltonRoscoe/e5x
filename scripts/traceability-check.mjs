@@ -12,7 +12,7 @@
  * and packages/runtime. Axiomatized and out-of-scope rows are counted.
  */
 
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -54,7 +54,8 @@ function tag(doc, name) {
   if (!doc) return null;
   const re = new RegExp(`@${name}\\s+([^\\n@]+)`);
   const match = doc.match(re);
-  return match ? match[1].trim() : null;
+  if (!match) return null;
+  return match[1].replace(/\*\/\s*$/, '').trim();
 }
 
 const pairCache = new Map();
@@ -72,7 +73,7 @@ function fileCallsBoth(rel) {
   if (normalized.startsWith('oracle/test/')) {
     try {
       const body = readFileSync(path.join(repoRoot, ...normalized.split('/')), 'utf8');
-      const hasOracle = body.includes('e4x-core.js') || body.includes('node-model.js');
+      const hasOracle = body.includes('e4x-core.js');
       const hasRuntime = body.includes('packages/runtime');
       paired = hasOracle && hasRuntime;
     } catch {
@@ -169,8 +170,9 @@ for (const [file, text] of sources) {
   }
 }
 
-// Touch the dafny directory so a missing tree fails loudly in the message above.
-void dafnyDir;
+if (!existsSync(dafnyDir)) {
+  errors.push(`dafny directory does not exist: ${dafnyDir}`);
+}
 
 matrix.sort((a, b) => a.file.localeCompare(b.file) || a.name.localeCompare(b.name));
 writeFileSync(

@@ -181,8 +181,8 @@ function enterFunctionContainingDefault() {
  * @oracle-test oracle/test/phase2.test.js
  */
 function popScopeFrame() {
-  if (chain.length === 0) {
-    throw new TypeError('E5X: PopScopeFrame requires a frame on the scope chain.');
+  if (chain.length <= 1) {
+    throw new TypeError('E5X: PopScopeFrame cannot pop the root scope frame.');
   }
   chain.shift();
 }

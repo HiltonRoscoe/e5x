@@ -7,8 +7,7 @@
  * @proof-status is `proven` or `axiomatized`.
  *
  * Read path: Prototype.dfy, Core.dfy, E4XListPrototype.dfy, Serialise.dfy.
- * Mutations: E4xMutations.dfy (InsertChild and ReplaceChild are axiomatized).
- * Editors: HeapMut.dfy ([[Put]], [[Delete]], appendChild, replace) and Internal.dfy (addXml).
+ * Mutations & editors: HeapMut.dfy ([[AddInScopeNamespace]], [[DeleteByIndex]], [[Insert]], [[Replace]], [[Put]], [[Delete]], appendChild, replace) and Internal.dfy (addXml).
  * Constructors: Construct.dfy (createElement, createList).
  * Literals: Initialiser.dfy (xml, xmlList) and ToXml.dfy (string constructors).
  * Statements: Statements.dfy ForEach (forEachValues), and the §12.1.1 scope chain.

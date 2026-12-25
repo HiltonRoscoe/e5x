@@ -22,8 +22,8 @@ npm run build:dafny
 This runs:
 1. `toolchain:check` — resolves the Dafny command and validates the major version.
 2. `dafny:verify` — verifies every file in `dafnyFilesForVerify` (`scripts/dafny-utils.mjs`) and fails on warnings or errors.
-3. `dafny:build:js` — compiles the prototype modules to `oracle/e4x-core.js` and `E4xMutations.dfy` to `oracle/node-model.js`. Both are gitignored.
-4. `dafny:smoke` — smoke-loads those artifacts in Node.
+3. `dafny:build:js` — compiles the Dafny modules to `oracle/e4x-core.js` (gitignored).
+4. `dafny:smoke` — smoke-loads that oracle in Node and checks its module exports.
 
 The recorded verify result is the Dafny checkpoint in `IMPLEMENTATION.md`. This page does not copy those counts. Phases that do not change `dafny/` leave that checkpoint in place.
 
@@ -33,9 +33,10 @@ npm test
 npm run oracle:conformance
 npm run traceability:check
 npm run lint
+npm run fiddle:test
 ```
 
-`npm test` runs each workspace test script: the runtime (Mocha), the Babel plugin (Mocha), and `@e5x/syntax` (`node --test`). There is no `ci:phase1`, `test:babel7`, or `test:babel8` script.
+All test suites (`@e5x/runtime`, `@e5x/babel-plugin`, `@e5x/syntax`, `oracle:conformance`, and `fiddle:test`) run on `node --test`. `npm run lint` runs ESLint (`eslint.config.mjs`) across packages, Fiddle, oracle tests, and scripts.
 
 ## `*.e5x.js`
 The loader and the Vite plugin share `packages/syntax/src/transform.js`. From the repository root:
@@ -52,7 +53,7 @@ npm run example:vite
 npm run example:browser
 ```
 
-This serves the browser examples locally; `examples/browser/order.html` is the Vite page, and `examples/browser/index.html` is the separate IIFE page. To build the Vite page into `examples/browser/dist/` (`dist/` is gitignored), run `npm run example:browser:build`. Regenerate the IIFE bundle with `npm run example:browser:bundle`; do not hand-edit `examples/browser/e5x.js`.
+This serves the browser examples locally; `examples/browser/order.html` is the Vite page, and `examples/browser/index.html` is the separate IIFE page. To build the Vite page into `examples/browser/dist/` (`dist/` is gitignored), run `npm run example:browser:build`. The IIFE bundle `examples/browser/e5x.js` is gitignored and built on demand with `npm run example:browser:bundle`.
 
 ## E5X Fiddle
 `fiddle/` is a client-side static Vite playground that lowers `*.e5x.js` in the browser with `@e5x/syntax` and runs it inside an isolated `sandbox="allow-scripts"` iframe against `@e5x/runtime`:
@@ -82,32 +83,12 @@ Optional override:
 - `DAFNY_SOLVER_PATH` (path to `z3` executable when Dafny cannot locate Z3 automatically, e.g. `dotnet tool` installs)
 
 ## Generated artifacts
-- `npm run dafny:build:js` writes `oracle/e4x-core.js` and `oracle/node-model.js`.
-- Those files are gitignored. Do not edit them.
+- `npm run dafny:build:js` writes `oracle/e4x-core.js` (gitignored).
+- `npm run example:browser:bundle` writes `examples/browser/e5x.js` (gitignored).
+- Do not hand-edit generated files.
 
 ## Publish
-The root package is `"private": true`. Do not publish it. Publish from a clean `master` (or the release commit) after `npm test`. The scope `@e5x` has to exist on npmjs.com before the first publish; creating it is a step in the npm website UI, then `npm login` on this machine.
-
-From the repository root, dry-run each tarball and read the file list. `files` should keep out `test/`, `dafny/`, and `oracle/`:
-
-```sh
-npm publish --dry-run --access public -w @e5x/runtime
-npm publish --dry-run --access public -w @e5x/syntax
-npm publish --dry-run --access public -w @e5x/babel-plugin
-```
-
-Publish in this order. `syntax` depends on `runtime`, and the Babel plugin peers it. Wait until each version is visible on the registry before the next publish:
-
-```sh
-npm publish --access public -w @e5x/runtime
-npm publish --access public -w @e5x/syntax
-npm publish --access public -w @e5x/babel-plugin
-```
-
-Confirm with `npm view @e5x/runtime version` (and the same for `@e5x/syntax` and `@e5x/babel-plugin`). Consumers then run `npm install @e5x/runtime`. Bump the `version` in the package you are shipping, and the `@e5x/runtime` range in the other two when the runtime version moves, before the next publish.
-
-## Publish
-The root package is `"private": true`. Do not publish it. Publish from a clean `master` (or the release commit) after `npm test`. The scope `@e5x` has to exist on npmjs.com before the first publish; creating it is a step in the npm website UI, then `npm login` on this machine.
+The root package is `"private": true`. Do not publish it. Publish from a clean `main` (or the release commit) after `npm test`. The scope `@e5x` has to exist on npmjs.com before the first publish; creating it is a step in the npm website UI, then `npm login` on this machine.
 
 From the repository root, dry-run each tarball and read the file list. `files` should keep out `test/`, `dafny/`, and `oracle/`:
 
@@ -141,6 +122,4 @@ A successful runtime or syntax publish does not authorize the Babel plugin. If i
 The workflow skips exact package versions already present on npm, so a partially completed release can resume without republishing immutable versions. Registry errors other than `E404` stop the job rather than being treated as an unpublished version. To use a workflow fix after a failed release, create a new tag on a release commit on `main` containing the fix; rerunning the old Actions run still uses the old workflow.
 
 ## CI
-`.github/workflows/ci.yml` runs on push to `master`, `main`, and `phase*/**`, and on every pull request. The `dafny` job uses Node 24. It runs `npm ci`, `dafny:verify`, `dafny:build:js`, `dafny:smoke`, `oracle:conformance`, and `traceability:check`, then uploads `oracle/`. The `packages` job downloads that oracle and runs `npm run lint` and `npm test` on Node 22 and Node 24.
-
-This checkout's branch is `master`. A push to `master` does not start that workflow. A pull request does.
+`.github/workflows/ci.yml` runs on push to `main`, `master`, and `phase*/**`, and on every pull request. The `dafny` job uses Node 24. It runs `npm ci`, `dafny:verify`, `dafny:build:js`, `dafny:smoke`, `oracle:conformance`, and `traceability:check`, then uploads `oracle/`. The `packages` job downloads that oracle and runs `npm run lint`, `npm test`, and `npm run fiddle:test` on Node 22 and Node 24.

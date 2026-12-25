@@ -17,6 +17,25 @@
 
 const { XML } = require('./XML');
 const { XMLList } = require('./XMLList');
+const { setNameUri, copyNameUri } = require('./nameuri');
+const { getBindings, addBinding } = require('./nsbind');
+
+function copyTreeMeta(src, dst) {
+  copyNameUri(src, dst);
+  if (src.nodeType === 1 && dst.nodeType === 1) {
+    for (const b of getBindings(src)) addBinding(dst, b.prefix, b.uri);
+    const srcAttrs = src.attributes ? Array.from(src.attributes) : [];
+    const dstAttrs = dst.attributes ? Array.from(dst.attributes) : [];
+    for (let i = 0; i < srcAttrs.length && i < dstAttrs.length; i++) {
+      copyNameUri(srcAttrs[i], dstAttrs[i]);
+    }
+    const srcKids = src.childNodes ? Array.from(src.childNodes) : [];
+    const dstKids = dst.childNodes ? Array.from(dst.childNodes) : [];
+    for (let i = 0; i < srcKids.length && i < dstKids.length; i++) {
+      copyTreeMeta(srcKids[i], dstKids[i]);
+    }
+  }
+}
 
 /** @type {Document|null} */
 let ownerDocument = null;
@@ -68,7 +87,19 @@ function appendConstructed(parent, child, doc) {
     }
     if (node.parentNode !== null) {
       const copied = child.copy().domNode;
-      parent.appendChild(copied.ownerDocument === doc ? copied : doc.importNode(copied, true));
+      if (copied.ownerDocument === doc) {
+        parent.appendChild(copied);
+      } else {
+        const imported = doc.importNode(copied, true);
+        copyTreeMeta(copied, imported);
+        parent.appendChild(imported);
+      }
+      return;
+    }
+    if (node.ownerDocument !== doc && typeof doc.importNode === 'function') {
+      const imported = doc.importNode(node, true);
+      copyTreeMeta(node, imported);
+      parent.appendChild(imported);
       return;
     }
     parent.appendChild(node);
@@ -101,6 +132,7 @@ function createElement(localName, attrs, ...children) {
   }
   const doc = resolveDocument();
   const el = doc.createElement(localName);
+  setNameUri(el, '');
   if (attrs != null) {
     if (typeof attrs !== 'object' || Array.isArray(attrs)) {
       throw new TypeError('E5X: createElement attrs must be a plain object or null.');
@@ -115,6 +147,8 @@ function createElement(localName, attrs, ...children) {
         );
       }
       el.setAttribute(name, value);
+      const attrNode = typeof el.getAttributeNode === 'function' ? el.getAttributeNode(name) : null;
+      if (attrNode) setNameUri(attrNode, '');
     }
   }
   for (const child of children) appendConstructed(el, child, doc);

@@ -17,7 +17,8 @@
  * @proof dafny/Internal.dfy#XmlAddition
  */
 
-const { assert } = require('chai');
+const { describe, it, before, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
 const { parseHTML, DOMParser } = require('linkedom');
 const {
   xml, XML, XMLList, QName, createList, addXml,
@@ -72,7 +73,7 @@ describe('assignment, deletion, and editors', () => {
       employees.employee[0].appendChild(employees);
       assert.fail('cycle');
     } catch (err) {
-      assert.instanceOf(err, DOMException);
+      assert.ok(err instanceof DOMException);
       assert.strictEqual(err.name, 'HierarchyRequestError');
     }
     assert.strictEqual(serialiseNode(employees.domNode), before);
@@ -184,7 +185,7 @@ describe('assignment, deletion, and editors', () => {
   it('writes a name through the one-item list from a numeric [[Get]]', () => {
     const employees = xml`<employees><employee><name>Ada</name></employee></employees>`;
     const one = employees.employee[0];
-    assert.instanceOf(one, XMLList);
+    assert.ok(one instanceof XMLList);
     assert.strictEqual(one.length(), 1);
     employees.employee[0].name = 'John';
     assert.strictEqual(employees.employee.name.toString(), 'John');
@@ -354,7 +355,7 @@ describe('assignment, deletion, and editors', () => {
     const a = xml`<a/>`;
     const b = xml`<b/>`;
     const sum = addXml(a, b);
-    assert.instanceOf(sum, XMLList);
+    assert.ok(sum instanceof XMLList);
     assert.strictEqual(sum.length(), 2);
     assert.strictEqual(sum.item(0), a);
     assert.strictEqual(sum.item(1), b);
@@ -388,5 +389,11 @@ describe('assignment, deletion, and editors', () => {
       assert.strictEqual(err.name, 'HierarchyRequestError');
     }
     assert.strictEqual(employees.toXMLString(), before);
+  });
+
+  it('auto-vivifies chains deeper than 4 levels', () => {
+    const root = xml`<root/>`;
+    root.a.b.c.d.e.f = 'deep';
+    assert.strictEqual(root.a.b.c.d.e.f.toString(), 'deep');
   });
 });

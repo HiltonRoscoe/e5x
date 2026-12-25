@@ -50,13 +50,11 @@ E5X is published as npm packages you can install and use directly in your projec
 
 ## Repository setup
 
-Node.js `>=22.18.0`. From the repository root:
+Node.js `>=22`. From the repository root:
 
 ```sh
 npm ci
 ```
-
-`.npmrc` sets `legacy-peer-deps=true` because `@babel/helper-plugin-utils` 8 peers `@babel/core` 8 while this repository uses `@babel/core` 7.
 
 ## Pick a host
 
@@ -67,7 +65,7 @@ npm ci
 | `@e5x/babel-plugin` | JSX-shaped literals in ordinary `.js`. `+=` of a literal becomes `addXml` |
 | Browser | A page that already has `document` and `DOMParser` |
 
-`@e5x/babel-plugin` peers `@babel/core` `^7.23.0 || ^8.0.0`:
+`@e5x/babel-plugin` peers `@babel/core` `^7.23.0`:
 
 ```js
 plugins: ['@e5x/babel-plugin']
@@ -77,7 +75,7 @@ The Vite plugin is `e5x()` from `@e5x/syntax/vite`.
 
 ## Node needs a DOM
 
-`@e5x/runtime` stores XML on DOM nodes and parses strings with `DOMParser`. In a browser, the global `document` and `DOMParser` are enough. In Node, call both hooks before the first literal. `linkedom` is a dev dependency of this repository. It is not a dependency of `@e5x/runtime`.
+`@e5x/runtime` stores XML on DOM nodes and parses strings with `DOMParser`. In a browser, the global `document` and `DOMParser` are enough. In Node, install the optional peer dependency `linkedom` and import `@e5x/runtime/node` (or call `setOwnerDocument` and `setDOMParser` manually before the first literal).
 
 Missing hooks throw:
 

@@ -11,7 +11,8 @@
  * @proof dafny/E4XListPrototype.dfy#Get
  */
 
-const { assert } = require('chai');
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
 const { parseHTML } = require('linkedom');
 const { XML, XMLList } = require('../../packages/runtime/src/index');
 

@@ -7,7 +7,8 @@
  * @proof dafny/Construct.dfy#CreateList
  */
 
-const { assert } = require('chai');
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
 const { parseHTML } = require('linkedom');
 const { transformSync } = require('@babel/core');
 const plugin = require('../../packages/babel-plugin/src/index');
@@ -52,8 +53,6 @@ describe('createElement — Construct.dfy#CreateElement', () => {
   });
 
   it('Babel <item id="a">hi</item> evaluates to the same serialisation', function () {
-    // Cold @babel/core compile in the full oracle process can exceed Mocha's 2s default.
-    this.timeout(10000);
     const { code } = transformSync('const x = <item id="a">hi</item>;', {
       ast: false,
       babelrc: false,

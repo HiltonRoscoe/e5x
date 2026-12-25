@@ -14,16 +14,16 @@
  * Also tests valueOf() / toString() from dafny/Prototype.dfy.
  */
 
-const { assert } = require('chai');
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
 const { parseHTML } = require('linkedom');
 const h = require('./helpers');
 
 // ── Oracle ───────────────────────────────────────────────────────────────────
 const oracle = require('../e4x-core.js');
-const { E4XTypes, E4XSerialise, E4XPrototype } = oracle;
+const { E4XSerialise } = oracle;
 const S  = E4XSerialise.__default;
 const ds = oracle._dafny.Seq.UnicodeFromString;
-const Seq = oracle._dafny.Seq;
 
 // ── DOM runtime ──────────────────────────────────────────────────────────────
 const { XML, escapeText, escapeAttr, serialiseNode } = require('../../packages/runtime/src/index');
@@ -69,7 +69,7 @@ describe('EscapeText — Serialise.dfy#EscapeText', () => {
     });
 
     it(`EscapeTextLenGE: |EscapeText(${JSON.stringify(c.input)})| >= |input|`, () => {
-      assert.isAtLeast(escapeText(c.input).length, c.input.length);
+      assert.ok(escapeText(c.input).length >= c.input.length);
     });
   }
 
@@ -104,7 +104,7 @@ describe('EscapeAttr — Serialise.dfy#EscapeAttr', () => {
     });
 
     it(`EscapeAttrLenGE: |EscapeAttr(${JSON.stringify(c.input)})| >= |input|`, () => {
-      assert.isAtLeast(escapeAttr(c.input).length, c.input.length);
+      assert.ok(escapeAttr(c.input).length >= c.input.length);
     });
   }
 
@@ -186,7 +186,7 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
     });
 
     it('SerialiseNonEmpty: |ToXMLString(comment)| >= 7 (<!-- + content + -->)', () => {
-      assert.isAtLeast(serialiseNode(domComment).length, 7);
+      assert.ok(serialiseNode(domComment).length >= 7);
     });
   });
 
@@ -199,8 +199,8 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
 
     it('Oracle: PI serialises starting with <? and ending with ?>', () => {
       const result = oStr(S.ToXMLString(dafnyPI));
-      assert.isTrue(result.startsWith('<?'), `Expected start with <?, got: ${result}`);
-      assert.isTrue(result.endsWith('?>'),   `Expected end with ?>, got: ${result}`);
+      assert.strictEqual(result.startsWith('<?'), true, `Expected start with <?, got: ${result}`);
+      assert.strictEqual(result.endsWith('?>'), true,   `Expected end with ?>, got: ${result}`);
     });
 
     it('Oracle: PI serialises as <?xml-stylesheet type="text/xsl"?>', () => {
@@ -210,8 +210,8 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
 
     it('DOM runtime: toXMLString() starts with <? ends with ?>', () => {
       const result = serialiseNode(domPI);
-      assert.isTrue(result.startsWith('<?'));
-      assert.isTrue(result.endsWith('?>'));
+      assert.strictEqual(result.startsWith('<?'), true);
+      assert.strictEqual(result.endsWith('?>'), true);
     });
 
     it('Refinement: oracle === DOM runtime', () => {
@@ -220,7 +220,7 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
     });
 
     it('SerialiseNonEmpty: |ToXMLString(PI)| >= 4', () => {
-      assert.isAtLeast(serialiseNode(domPI).length, 4);
+      assert.ok(serialiseNode(domPI).length >= 4);
     });
   });
 
@@ -263,7 +263,7 @@ describe('ToXMLString — Serialise.dfy#ToXMLString', () => {
     });
 
     it('SerialiseNonEmpty: |ToXMLString(element)| >= 5', () => {
-      assert.isAtLeast(serialiseNode(domElemNoNs).length, 5);
+      assert.ok(serialiseNode(domElemNoNs).length >= 5);
     });
 
     it('Empty element: <empty></empty>', () => {
@@ -341,7 +341,7 @@ describe('toString() — ECMA-357 §13.4.4.33', () => {
       'parent'
     );
     const xml = new XML(el);
-    assert.isTrue(xml.hasComplexContent());
+    assert.strictEqual(xml.hasComplexContent(), true);
     assert.strictEqual(xml.toString(), serialiseNode(el));
     assert.strictEqual(xml.toString(), '<parent><child></child></parent>');
   });
@@ -349,8 +349,8 @@ describe('toString() — ECMA-357 §13.4.4.33', () => {
   it('Comment toString() is the subset serialiser', () => {
     const c = document.createComment('note');
     const xml = new XML(c);
-    assert.isFalse(xml.hasSimpleContent());
-    assert.isFalse(xml.hasComplexContent());
+    assert.strictEqual(xml.hasSimpleContent(), false);
+    assert.strictEqual(xml.hasComplexContent(), false);
     assert.strictEqual(xml.toString(), '<!--note-->');
   });
 

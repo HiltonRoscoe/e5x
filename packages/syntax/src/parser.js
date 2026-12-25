@@ -93,12 +93,16 @@ export function e5xPlugin(BaseParser) {
     }
 
     /**
-     * Raise a SyntaxError with Acorn's location tracking plus `.line` and `.index`.
+     * Raise a SyntaxError with Acorn's location tracking plus `.line`, `.loc`, and `.index`.
      */
     e5xRaise(pos, message) {
-      const line = this.input.slice(0, pos).split('\n').length;
+      const before = this.input.slice(0, pos);
+      const lines = before.split(/\r\n?|\n|\u2028|\u2029/);
+      const line = lines.length;
+      const column = lines[lines.length - 1].length;
       const err = new SyntaxError(`${message} (${line})`);
       err.line = line;
+      err.loc = { line, column };
       err.index = pos;
       err.pos = pos;
       throw err;
@@ -177,7 +181,9 @@ export function e5xPlugin(BaseParser) {
       if (!this.eatContextual('xml')) this.unexpected();
       if (!this.eatContextual('namespace')) this.unexpected();
       this.expect(tt.eq);
+      node.eqEnd = this.lastTokEnd;
       node.expression = this.parseExpression();
+      node.exprEnd = this.lastTokEnd;
       this.semicolon();
       return this.finishNode(node, 'DefaultXMLNamespaceStatement');
     }
@@ -388,6 +394,12 @@ export function e5xPlugin(BaseParser) {
         } else {
           node.property = this.parseXmlIdentOrStar('E5X: descendant accessor expects a name or "*".', opPos);
         }
+        if (this.type === e5xTokTypes.doubleColon) {
+          this.e5xRaise(
+            this.start,
+            'E5X: qualified descendant access (..ns::name) is not supported; pass new QName(...) to descendants().'
+          );
+        }
         return this.finishNode(node, 'XMLDescendantExpression');
       }
 
@@ -409,6 +421,12 @@ export function e5xPlugin(BaseParser) {
             node.operatorStart = dotPos;
             this.next(); // consume '@'
             node.property = this.parseXmlIdentOrStar('E5X: attribute identifier expects a name or "*".', dotPos);
+            if (this.type === e5xTokTypes.doubleColon) {
+              this.e5xRaise(
+                this.start,
+                'E5X: qualified attribute access (.@ns::name) is not supported; pass new QName(...) to attribute().'
+              );
+            }
             return this.finishNode(node, 'XMLAttributeExpression');
           }
           if (this.type === tt.parenL) {
@@ -434,14 +452,24 @@ export function e5xPlugin(BaseParser) {
       let i = from;
       while (i < s.length) {
         const c = s.charCodeAt(i);
-        if (c === 32 || c === 9 || c === 10 || c === 13 || c === 12) {
+        if (
+          c === 32 || c === 9 || c === 10 || c === 13 || c === 11 || c === 12 ||
+          c === 0xa0 || c === 0xfeff || c === 0x2028 || c === 0x2029 ||
+          (c >= 0x1680 && /\s/.test(s[i]))
+        ) {
           i++;
           continue;
         }
         if (c === 47 && s.charCodeAt(i + 1) === 47) {
-          const nl = s.indexOf('\n', i + 2);
-          if (nl < 0) return s.length;
-          i = nl + 1;
+          i += 2;
+          while (i < s.length) {
+            const ch = s.charCodeAt(i);
+            if (ch === 10 || ch === 13 || ch === 0x2028 || ch === 0x2029) {
+              i++;
+              break;
+            }
+            i++;
+          }
           continue;
         }
         if (c === 47 && s.charCodeAt(i + 1) === 42) {

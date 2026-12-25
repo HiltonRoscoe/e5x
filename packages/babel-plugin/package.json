@@ -8,8 +8,12 @@
     "README.md"
   ],
   "main": "./src/index.js",
+  "types": "./src/index.d.ts",
   "exports": {
-    ".": "./src/index.js"
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    }
   },
   "repository": {
     "type": "git",
@@ -30,7 +34,7 @@
     "@e5x/runtime": "^0.2.0"
   },
   "scripts": {
-    "test": "mocha test/**/*.test.js",
-    "lint": "echo 'No lint configured yet'"
+    "test": "node --test test/*.test.js",
+    "lint": "eslint src test"
   }
 }

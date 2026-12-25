@@ -792,6 +792,37 @@ describe('ES2025 integration, import hygiene, and edge cases', () => {
     assert.throws(() => code('order.(item === "Tea")'), /filter/);
     assert.throws(() => code('const q = (null)::x;'), /not rewritten/);
     assert.throws(() => code('const q = new QName(null)::y;'), /not rewritten/);
+    assert.throws(() => code('obj..ns::item;'), /qualified descendant/);
+    assert.throws(() => code('obj.@ns::attr;'), /qualified attribute/);
+  });
+
+  it('handles parenthesized default xml namespace, commented runtime imports, StaticBlock, default-param shadowing, and for-each sequences', () => {
+    const parenNs = code('default xml namespace = ("urn:a");\n');
+    assert.match(parenNs, /XML\.setDefaultNamespace\(\("urn:a"\)\);/);
+
+    const lineCommentImport = code("import {\n  XML // keep\n} from '@e5x/runtime';\nconst x = <a/>;\n");
+    assert.match(lineCommentImport, /XML, xml \/\/ keep/);
+
+    const blockCommentImport = code("import /* { */ { XML } /* } */ from '@e5x/runtime';\nconst x = <a/>;\n");
+    assert.match(blockCommentImport, /\{ XML, xml \}/);
+
+    const staticBlock = code('class C { static { default xml namespace = "urn:s"; } }\n');
+    assert.match(staticBlock, /enterFunctionContainingDefault\(\); try \{/);
+    assert.match(staticBlock, /finally \{ popScopeFrame\(\); \}/);
+
+    const shadowedDefault = code('function f(a = (() => { const xml = 1; return <x/>; })()) { return a; }\n');
+    assert.match(shadowedDefault, /xml as _e5x_xml/);
+
+    const seqForEach = code('for each (const x in a, b) { console.log(x); }\n');
+    assert.match(seqForEach, /forEachValues\(\(a, b\)\)/);
+
+    const nbspAttr = code('foo.\u00a0@id;\n');
+    assert.match(nbspAttr, /foo\.attribute\("id"\)/);
+
+    assert.throws(() => code('order.(x > 1);'), (err) => {
+      assert.ok(err.loc && typeof err.loc.line === 'number' && typeof err.loc.column === 'number');
+      return true;
+    });
   });
 });
 
