@@ -384,3 +384,228 @@ describe('§13.5.4.16 XMLList.normalize', () => {
     assert.strictEqual(kept[1].kind['$tag'], 4);
   });
 });
+
+describe('Refinement: Internal.dfy, navigate.js, Accessors, Statements, and addXml against @e5x/runtime', () => {
+  const { XMLList, xml, xmlList, addXml } = require('../../packages/runtime/src/node');
+  const nav = require('../../packages/runtime/src/navigate');
+  const { E4XAccessors, E4XStatements } = oracle;
+  const Acc = E4XAccessors.__default;
+  const Stmt = E4XStatements.__default;
+  const some = v => E4XTypes.Option.create_Some(v);
+  const emptyUriAttr = (name, val) => E4XTypes.XMLNode.create_XMLNode(
+    E4XTypes.NodeKind.create_Attribute(),
+    some(E4XTypes.QName.create_QName(some(ds('')), ds(name))),
+    ds(val),
+    _dafny.Seq.of(),
+    _dafny.Seq.of(),
+    _dafny.Seq.of()
+  );
+
+  function buildFixture() {
+    const dTitle1 = h.makeElement(oracle, 'title', [h.makeText(oracle, 'E')], []);
+    const dTitle2 = h.makeElement(oracle, 'title', [h.makeText(oracle, 'F')], []);
+    const dChapter = h.makeElement(oracle, 'chapter', [dTitle2], [emptyUriAttr('num', '1')]);
+    const dBook = h.makeElement(oracle, 'book', [dTitle1, dChapter], [emptyUriAttr('id', 'a')]);
+
+    const rBook = xml`<book id="a"><title>E</title><chapter num="1"><title>F</title></chapter></book>`;
+    return { dBook, rBook, dTitle1, dChapter };
+  }
+
+  function dafnyNames(seq) {
+    return Array.from(seq).map(n => localNameOf(n));
+  }
+
+  function runtimeNames(list) {
+    return list.toArray().map(n => n.localName());
+  }
+
+  it('Refinement: attribute() on XML and XMLList matches Prototype.dfy#attribute and Internal.dfy#ListAttribute', () => {
+    const { dBook, dChapter, rBook } = buildFixture();
+    const dAttr = P.attribute(dBook, ds('id'));
+    const rAttr = rBook.attribute('id');
+    assert.deepStrictEqual(runtimeNames(rAttr), dafnyNames(dAttr));
+    assert.deepStrictEqual(runtimeNames(nav.attributeByName(rBook, 'id')), dafnyNames(dAttr));
+
+    const dList = _dafny.Seq.of(dBook, dChapter);
+    const rList = new XMLList([rBook, rBook.children().item(1)]);
+    const dListAttr = I.ListAttribute(dList, ds('num'));
+    const rListAttr = rList.attribute('num');
+    assert.deepStrictEqual(runtimeNames(rListAttr), dafnyNames(dListAttr));
+    assert.deepStrictEqual(runtimeNames(nav.attributeList(rList, 'num')), dafnyNames(dListAttr));
+  });
+
+  it('Refinement: child() on XML and XMLList matches Internal.dfy#ChildIndex and ChildIndexList', () => {
+    const { dBook, dChapter, rBook } = buildFixture();
+    assert.deepStrictEqual(
+      runtimeNames(rBook.child('0')),
+      dafnyNames(I.ChildIndex(dBook, ds('0')))
+    );
+    assert.deepStrictEqual(
+      runtimeNames(nav.childByIndex(rBook, '1')),
+      dafnyNames(I.ChildIndex(dBook, ds('1')))
+    );
+
+    const dList = _dafny.Seq.of(dBook, dChapter);
+    const rList = new XMLList([rBook, rBook.children().item(1)]);
+    assert.deepStrictEqual(
+      runtimeNames(rList.child('0')),
+      dafnyNames(I.ChildIndexList(dList, ds('0')))
+    );
+    assert.deepStrictEqual(
+      runtimeNames(nav.childList(rList, '0')),
+      dafnyNames(I.ChildIndexList(dList, ds('0')))
+    );
+  });
+
+  it('Refinement: descendants() on XMLList matches Internal.dfy#ListDescendants', () => {
+    const { dBook, rBook } = buildFixture();
+    const dList = _dafny.Seq.of(dBook);
+    const rList = new XMLList([rBook]);
+    assert.deepStrictEqual(
+      runtimeNames(rList.descendants('title')),
+      dafnyNames(I.ListDescendants(dList, T.ParsePropertyKey(ds('title'))))
+    );
+    assert.deepStrictEqual(
+      runtimeNames(nav.descendantsList(rList, 'title')),
+      dafnyNames(I.ListDescendants(dList, T.ParsePropertyKey(ds('title'))))
+    );
+  });
+
+  it('Refinement: contains() on XML and XMLList matches Internal.dfy#Contains and ListContains', () => {
+    const { dBook, dTitle1, rBook } = buildFixture();
+    const rSame = xml`<book id="a"><title>E</title><chapter num="1"><title>F</title></chapter></book>`;
+    const rOther = xml`<book id="b"/>`;
+    const cXml = n => E4XInternal.ContainsArg.create_ArgXml(n);
+    assert.strictEqual(rBook.contains(rSame), I.Contains(dBook, cXml(dBook)));
+    assert.strictEqual(nav.containsValue(rBook, rOther), I.Contains(dBook, cXml(dTitle1)));
+
+    const dList = _dafny.Seq.of(dBook, dTitle1);
+    const rList = new XMLList([rBook, rBook.children().item(0)]);
+    const rTitleCopy = xml`<title>E</title>`;
+    assert.strictEqual(rList.contains(rTitleCopy), I.ListContains(dList, cXml(dTitle1)));
+    assert.strictEqual(nav.containsList(rList, rOther), I.ListContains(dList, cXml(h.makeElement(oracle, 'other'))));
+  });
+
+  it('Refinement: copy() on XML and XMLList matches Internal.dfy#Copy and CopyList', () => {
+    const { dBook, rBook } = buildFixture();
+    const rCopy = rBook.copy();
+    assert.notStrictEqual(rCopy.domNode, rBook.domNode);
+    assert.strictEqual(rCopy.toXMLString(), rBook.toXMLString());
+    assert.strictEqual(h.dafnyStr(S.ToXMLString(I.Copy(dBook))), h.dafnyStr(S.ToXMLString(dBook)));
+    assert.strictEqual(nav.copyXml(rBook).localName(), localNameOf(I.Copy(dBook)));
+
+    const dList = _dafny.Seq.of(dBook);
+    const rList = new XMLList([rBook]);
+    const rListCopy = rList.copy();
+    assert.strictEqual(rListCopy.length(), I.CopyList(dList).length);
+    assert.strictEqual(nav.copyXmlList(rList).length(), I.CopyList(dList).length);
+  });
+
+  it('Refinement: hasOwnProperty and propertyIsEnumerable match Internal.dfy on XML and XMLList', () => {
+    const { dBook, rBook } = buildFixture();
+    for (const key of ['0', '1', 'title', '@id', 'missing']) {
+      const pk = T.ParsePropertyKey(ds(key));
+      assert.strictEqual(
+        rBook.hasOwnProperty(key),
+        I.HasOwnPropertyInstance(dBook, pk),
+        `XML.hasOwnProperty(${key})`
+      );
+      assert.strictEqual(
+        nav.hasOwnXml(rBook, key),
+        I.HasOwnPropertyInstance(dBook, pk)
+      );
+      assert.strictEqual(
+        rBook.propertyIsEnumerable(key),
+        I.PropertyIsEnumerable(pk),
+        `XML.propertyIsEnumerable(${key})`
+      );
+      assert.strictEqual(
+        nav.enumerableXml(key),
+        I.PropertyIsEnumerable(pk)
+      );
+    }
+
+    const dList = _dafny.Seq.of(dBook, h.makeElement(oracle, 'x'));
+    const rList = new XMLList([rBook, xml`<x/>`]);
+    for (const key of ['0', '1', '2', 'title', '@id', 'missing']) {
+      const pk = T.ParsePropertyKey(ds(key));
+      assert.strictEqual(
+        rList.hasOwnProperty(key),
+        I.HasOwnPropertyList(dList, pk),
+        `XMLList.hasOwnProperty(${key})`
+      );
+      assert.strictEqual(
+        nav.hasOwnList(rList, key),
+        I.HasOwnPropertyList(dList, pk)
+      );
+      assert.strictEqual(
+        rList.propertyIsEnumerable(key),
+        I.PropertyIsEnumerableList(dList, pk),
+        `XMLList.propertyIsEnumerable(${key})`
+      );
+      assert.strictEqual(
+        nav.enumerableList(rList, key),
+        I.PropertyIsEnumerableList(dList, pk)
+      );
+    }
+  });
+
+  it('Refinement: filter() and propertyNames() match Accessors.dfy#FilterAccessor and Statements.dfy#ForIn', () => {
+    const { dBook, dTitle1, dChapter, rBook } = buildFixture();
+    const dItems = _dafny.Seq.of(dTitle1, dChapter);
+    const dFiltered = Acc.FilterAccessor(
+      _dafny.Seq.of(),
+      E4XAccessors.FilterBase.create_FilterList(dItems),
+      E4XAccessors.FilterTest.create_FilterLocalName(ds('title'))
+    );
+    assert.strictEqual(dFiltered.is_FilterNodes, true);
+    const rList = rBook.children();
+    const rFiltered = rList.filter({ localName: 'title' });
+    assert.deepStrictEqual(runtimeNames(rFiltered), dafnyNames(dFiltered.items));
+    assert.deepStrictEqual(runtimeNames(nav.filterList(rList, { localName: 'title' })), dafnyNames(dFiltered.items));
+
+    const dSingleTrue = Acc.FilterAccessor(
+      _dafny.Seq.of(),
+      E4XAccessors.FilterBase.create_FilterXml(dBook),
+      E4XAccessors.FilterTest.create_FilterTrue()
+    );
+    const dSingleFalse = Acc.FilterAccessor(
+      _dafny.Seq.of(),
+      E4XAccessors.FilterBase.create_FilterXml(dBook),
+      E4XAccessors.FilterTest.create_FilterFalse()
+    );
+    assert.deepStrictEqual(runtimeNames(rBook.filter({ true: true })), dafnyNames(dSingleTrue.items));
+    assert.deepStrictEqual(runtimeNames(nav.filterXml(rBook, { false: true })), dafnyNames(dSingleFalse.items));
+
+    const dForInSingle = Array.from(
+      Stmt.ForIn(E4XStatements.EnumBase.create_EnumXml(dBook)).names
+    ).map(h.dafnyStr);
+    const dForInTwo = Array.from(
+      Stmt.ForIn(E4XStatements.EnumBase.create_EnumList(dItems)).names
+    ).map(h.dafnyStr);
+    assert.deepStrictEqual(rBook.propertyNames(), dForInSingle);
+    assert.deepStrictEqual(nav.propertyNamesXml(rBook), dForInSingle);
+    assert.deepStrictEqual(rList.propertyNames(), dForInTwo);
+    assert.deepStrictEqual(nav.propertyNamesList(rList), dForInTwo);
+  });
+
+  it('Refinement: addXml agrees with Internal.dfy#XmlAddition', () => {
+    const dA = h.makeElement(oracle, 'a');
+    const dB = h.makeElement(oracle, 'b');
+    const dSum = I.XmlAddition(
+      E4XInternal.XmlAddend.create_AddXml(dA),
+      E4XInternal.XmlAddend.create_AddXml(dB)
+    );
+    const rSum = addXml(xml`<a/>`, xml`<b/>`);
+    assert.strictEqual(rSum instanceof XMLList, true);
+    assert.deepStrictEqual(runtimeNames(rSum), dafnyNames(dSum));
+
+    const dListSum = I.XmlAddition(
+      E4XInternal.XmlAddend.create_AddList(_dafny.Seq.of(dA)),
+      E4XInternal.XmlAddend.create_AddList(_dafny.Seq.of(dB))
+    );
+    const rListSum = addXml(xmlList`<><a/></>`, xmlList`<><b/></>`);
+    assert.deepStrictEqual(runtimeNames(rListSum), dafnyNames(dListSum));
+  });
+});
+

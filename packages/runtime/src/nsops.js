@@ -46,6 +46,7 @@ function toNamespace(record) {
  * @ecma357 §13.4.4.17 XML.prototype.inScopeNamespaces()
  * @proof dafny/Heap.dfy#InScopeNamespacesOf
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @returns {import('./Namespace').Namespace[]}
  */
@@ -63,6 +64,7 @@ function ancestorNamespaces(node) {
  * @ecma357 §13.4.4.24 XML.prototype.namespaceDeclarations()
  * @proof dafny/Heap.dfy#NamespaceDeclarationsOf
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @returns {import('./Namespace').Namespace[]}
  */
@@ -100,6 +102,7 @@ function nodeUri(node) {
  * @ecma357 §13.4.4.23 XML.prototype.namespace ([prefix])
  * @proof dafny/Heap.dfy#NamespaceOfOmitted
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @param {string} [prefix]
  * @returns {import('./Namespace').Namespace|null|undefined}
@@ -172,6 +175,7 @@ function removeAt(node, ns) {
  * @ecma357 §13.4.4.31 XML.prototype.removeNamespace (namespace)
  * @proof dafny/Names.dfy#RemoveNamespace
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @param {import('./Namespace').Namespace|string|QName} value
  */
@@ -226,6 +230,7 @@ function replaceNode(node, localName, uri) {
  * @ecma357 §13.4.4.34 XML.prototype.setLocalName (name)
  * @proof dafny/Names.dfy#SetLocalName
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @param {string|QName} name
  * @returns {Node}
@@ -258,6 +263,7 @@ function addInScope(node, ns) {
  * @ecma357 §13.4.4.36 XML.prototype.setNamespace (ns)
  * @proof dafny/Names.dfy#SetNamespace
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @param {import('./Namespace').Namespace|string|QName} value
  * @returns {Node}
@@ -305,9 +311,10 @@ function setNameNamespace(q) {
  * @ecma357 §13.4.4.35 XML.prototype.setName (name)
  * @proof dafny/Names.dfy#SetName
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  *   Text and comment return at step 1. A processing-instruction takes the
  *   constructed local name. An element runs step 8, and the list does not
- *   grow. An attribute with a parent is HeapMut.dfy HeapSetName step 7.b.
+ *   grow. An attribute with a parent is HeapSetName.dfy HeapSetName step 7.b.
  * @param {Node} node
  * @param {string|QName} name
  * @returns {Node}

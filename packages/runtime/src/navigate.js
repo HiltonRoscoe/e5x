@@ -179,7 +179,7 @@ function descendantsOf(xml, name) {
  * @ecma357 §13.5.4.10 XMLList.prototype.descendants ([name])
  * @proof dafny/Internal.dfy#ListDescendants
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
  * @param {string|QName|undefined} name
  * @returns {import('./XMLList').XMLList}
@@ -211,7 +211,7 @@ function attributesNamed(xml, attributeName) {
  * @ecma357 §13.4.4.4 XML.prototype.attribute (attributeName)
  * @proof dafny/Prototype.dfy#attribute
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XML').XML} xml
  * @param {string} attributeName
  * @returns {import('./XMLList').XMLList}
@@ -227,7 +227,7 @@ function attributeByName(xml, attributeName) {
  * @ecma357 §13.5.4.2 XMLList.prototype.attribute (attributeName)
  * @proof dafny/Internal.dfy#ListAttribute
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
  * @param {string} attributeName
  * @returns {import('./XMLList').XMLList}
@@ -246,7 +246,7 @@ function attributeList(list, attributeName) {
  * @ecma357 §13.4.4.6 XML.prototype.child (propertyName)
  * @proof dafny/Internal.dfy#ChildIndex
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XML').XML} xml
  * @param {string} propertyName
  * @returns {import('./XMLList').XMLList}
@@ -267,7 +267,7 @@ function childByIndex(xml, propertyName) {
  * @ecma357 §13.5.4.4 XMLList.prototype.child (propertyName)
  * @proof dafny/Internal.dfy#ChildIndexList
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
  * @param {string} propertyName
  * @returns {import('./XMLList').XMLList}
@@ -291,7 +291,7 @@ function childList(list, propertyName) {
  * @ecma357 §13.4.4.7 XML.prototype.childIndex()
  * @proof dafny/Heap.dfy#ChildIndex
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {import('./XML').XML} xml
  * @returns {number}
  */
@@ -307,7 +307,7 @@ function childIndexOf(xml) {
  * @ecma357 §13.4.4.27 XML.prototype.parent()
  * @proof dafny/Heap.dfy#ParentOf
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {import('./XML').XML} xml
  * @returns {import('./XML').XML|null}
  */
@@ -326,7 +326,7 @@ function parentOfXml(xml) {
  * @ecma357 §13.5.4.17 XMLList.prototype.parent()
  * @proof dafny/Heap.dfy#ListParent
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {import('./XMLList').XMLList} list
  * @returns {import('./XML').XML|null|undefined}
  */
@@ -407,7 +407,7 @@ function assertContainsArg(value) {
  * @ecma357 §13.4.4.10 XML.prototype.contains (value)
  * @proof dafny/Internal.dfy#Contains
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XML').XML} xml
  * @param {string|import('./XML').XML|import('./XMLList').XMLList} value
  * @returns {boolean}
@@ -426,7 +426,7 @@ function containsValue(xml, value) {
  * @ecma357 §13.5.4.8 XMLList.prototype.contains (value)
  * @proof dafny/Internal.dfy#ListContains
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
  * @param {string|import('./XML').XML|import('./XMLList').XMLList} value
  * @returns {boolean}
@@ -459,7 +459,7 @@ function copyBindings(src, dst) {
  * @ecma357 §13.4.4.11 XML.prototype.copy()
  * @proof dafny/Internal.dfy#Copy
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XML').XML} xml
  * @returns {import('./XML').XML}
  */
@@ -474,7 +474,7 @@ function copyXml(xml) {
  * @ecma357 §13.5.4.9 XMLList.prototype.copy()
  * @proof dafny/Internal.dfy#CopyList
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
  * @returns {import('./XMLList').XMLList}
  */
@@ -487,7 +487,7 @@ function copyXmlList(list) {
  * @ecma357 §13.4.4.14 XML.prototype.hasOwnProperty (P)
  * @proof dafny/Internal.dfy#HasOwnPropertyInstance
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XML').XML} xml
  * @param {string} propertyName
  * @returns {boolean}
@@ -500,7 +500,7 @@ function hasOwnXml(xml, propertyName) {
  * @ecma357 §13.5.4.12 XMLList.prototype.hasOwnProperty (P)
  * @proof dafny/Internal.dfy#HasOwnPropertyList
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
  * @param {string} propertyName
  * @returns {boolean}
@@ -513,7 +513,7 @@ function hasOwnList(list, propertyName) {
  * @ecma357 §13.4.4.30 XML.prototype.propertyIsEnumerable (P)
  * @proof dafny/Internal.dfy#PropertyIsEnumerable
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {string} propertyName
  * @returns {boolean}
  */
@@ -525,7 +525,7 @@ function enumerableXml(propertyName) {
  * @ecma357 §13.5.4.19 XMLList.prototype.propertyIsEnumerable (P)
  * @proof dafny/Internal.dfy#PropertyIsEnumerableList
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
  * @param {string} propertyName
  * @returns {boolean}
@@ -586,7 +586,7 @@ function holds(test, xml) {
  * @ecma357 §11.2.4 XML filtering predicate operator
  * @proof dafny/Accessors.dfy#FilterAccessor
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XML').XML} xml
  * @param {object} test
  * @returns {import('./XMLList').XMLList}
@@ -601,7 +601,7 @@ function filterXml(xml, test) {
  * @ecma357 §11.2.4 XML filtering predicate operator
  * @proof dafny/Accessors.dfy#FilterAccessor
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
  * @param {object} test
  * @returns {import('./XMLList').XMLList}
@@ -616,7 +616,7 @@ function filterList(list, test) {
  * @ecma357 §12.2 The for-in Statement
  * @proof dafny/Statements.dfy#ForIn
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @returns {string[]}
  */
 function propertyNamesXml() {
@@ -627,7 +627,7 @@ function propertyNamesXml() {
  * @ecma357 §12.2 The for-in Statement
  * @proof dafny/Statements.dfy#ForIn
  * @proof-status proven
- * @oracle-test packages/runtime/test/navigate.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
  * @returns {string[]}
  */

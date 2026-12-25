@@ -314,7 +314,7 @@ function finishAsm(cps, holes, result) {
  * @ecma357 §11.1.4 XML initialiser
  * @proof dafny/Initialiser.dfy#AssembleXml
  * @proof-status proven
- * @oracle-test packages/runtime/test/literal.test.js
+ * @oracle-test oracle/test/toxml-spec.test.js
  * @param {string} source — initialiser text, holes written as balanced "{...}"
  * @param {Array<string|object>} holes — already-evaluated hole values, in order
  * @returns {string|null} assembled markup, or null when the grammar rejects it
@@ -335,7 +335,7 @@ function assembleXml(source, holes) {
  * @ecma357 §11.1.5 XMLList initialiser
  * @proof dafny/Initialiser.dfy#AssembleXmlList
  * @proof-status proven
- * @oracle-test packages/runtime/test/literal.test.js
+ * @oracle-test oracle/test/toxml-spec.test.js
  * @param {string} source
  * @param {Array<string|object>} holes
  * @returns {string|null}

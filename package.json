@@ -17,7 +17,7 @@
     "extract:ecma357": "node ./scripts/extract-ecma357-to-xml.mjs",
     "test": "npm run test --workspaces --if-present",
     "oracle:conformance": "node --test oracle/test/*.test.js",
-    "traceability:check": "node ./scripts/traceability-check.mjs",
+    "traceability:check": "node ./scripts/traceability-check.mjs && node --test ./scripts/traceability-check.test.mjs",
     "lint": "eslint packages fiddle oracle/test scripts",
     "example:node": "node ./examples/node/tea.mjs && node --import @e5x/syntax/register ./examples/node/tea.e5x.js",
     "example:order": "node --import @e5x/syntax/register ./examples/node/order.e5x.js",

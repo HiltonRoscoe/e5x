@@ -291,3 +291,106 @@ describe('§10.2.2 ToXMLString on an XMLList', () => {
     assert.strictEqual(listOf([text('  hi  '), text('ho')], { pretty: true }), 'hi\nho');
   });
 });
+
+describe('Refinement: ToXMLStringSpec, ToXMLStringList, escapes, and settings against @e5x/runtime', () => {
+  const { XML, XMLList, xml: xmlTag, xmlList: xmlListTag } = require('../../packages/runtime/src/node');
+  const {
+    escapeElementValue, escapeAttributeValue, toXMLStringSpec, toXMLStringList
+  } = require('../../packages/runtime/src/specstring');
+  const {
+    defaultSettings, settings: readSettings, setSettings
+  } = require('../../packages/runtime/src/settings');
+  const St = E4XSettings.__default;
+
+  it('Refinement: escapeElementValue and escapeAttributeValue match Dafny §10.2.1.1 / §10.2.1.2', () => {
+    for (const sample of ['', 'plain', 'a < b & c > d', '"quoted"\t\n\r']) {
+      assert.strictEqual(
+        escapeElementValue(sample),
+        h.dafnyStr(S.EscapeElementValue(ds(sample)))
+      );
+      assert.strictEqual(
+        escapeAttributeValue(sample),
+        h.dafnyStr(S.EscapeAttributeValue(ds(sample)))
+      );
+    }
+  });
+
+  it('Refinement: defaultSettings / settings / setSettings match Settings.dfy', () => {
+    const dDef = St.DefaultSettings();
+    const rDef = defaultSettings();
+    assert.deepStrictEqual(rDef, {
+      ignoreComments: dDef.ignoreComments,
+      ignoreProcessingInstructions: dDef.ignoreProcessingInstructions,
+      ignoreWhitespace: dDef.ignoreWhitespace,
+      prettyPrinting: dDef.prettyPrinting,
+      prettyIndent: h.dafnyNat(dDef.prettyIndent)
+    });
+
+    const saved = readSettings();
+    try {
+      setSettings({ prettyPrinting: false, prettyIndent: 4 });
+      const cur = readSettings();
+      const dCur = St.SetSettings(dDef, E4XSettings.SettingsArgument.create_SettingsObject(
+        none(), none(), none(), some(false), some(bn(4))
+      ));
+      assert.strictEqual(cur.prettyPrinting, dCur.prettyPrinting);
+      assert.strictEqual(cur.prettyIndent, h.dafnyNat(dCur.prettyIndent));
+    } finally {
+      setSettings(saved);
+    }
+  });
+
+  it('Refinement: XML.toXMLString and toXMLStringSpec match Dafny across compact and pretty settings', () => {
+    const { createElement } = require('../../packages/runtime/src/node');
+    const saved = XML.settings();
+    try {
+      const dTree = element('book', '', [
+        element('title', '', [text('A & B')]),
+        element('empty', '')
+      ], [attr('id', '', 'x"1')]);
+      const rTree = createElement(
+        'book',
+        { id: 'x"1' },
+        createElement('title', null, 'A & B'),
+        createElement('empty', null)
+      );
+
+      XML.setSettings({ prettyPrinting: false, prettyIndent: 2 });
+      assert.strictEqual(rTree.toXMLString(), xml(dTree, { pretty: false, prettyIndent: 2 }));
+      assert.strictEqual(toXMLStringSpec(rTree.domNode, [], 0, XML.settings()), xml(dTree, { pretty: false, prettyIndent: 2 }));
+
+      XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
+      assert.strictEqual(rTree.toXMLString(), xml(dTree, { pretty: true, prettyIndent: 2 }));
+
+      // Namespaced element with explicit prefix declaration
+      const dNs = element('item', 'http://example.com/ns', [text('ok')], [], [namespace('http://example.com/ns', 'ex')]);
+      const rNs = xmlTag`<ex:item xmlns:ex="http://example.com/ns">ok</ex:item>`;
+      XML.setSettings({ prettyPrinting: false });
+      assert.strictEqual(rNs.toXMLString(), xml(dNs, { pretty: false }));
+    } finally {
+      XML.setSettings(saved);
+    }
+  });
+
+  it('Refinement: XMLList.toXMLString and toXMLStringList match Dafny §10.2.2', () => {
+    const saved = XML.settings();
+    try {
+      const dItems = [element('a', ''), element('b', '', [text('2')])];
+      const rList = xmlListTag`<><a/><b>2</b></>`;
+
+      XML.setSettings({ prettyPrinting: false });
+      assert.strictEqual(rList.toXMLString(), listOf(dItems, { pretty: false }));
+      assert.strictEqual(
+        toXMLStringList(rList.toArray().map(x => x.domNode), [], XML.settings()),
+        listOf(dItems, { pretty: false })
+      );
+
+      XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
+      assert.strictEqual(rList.toXMLString(), listOf(dItems, { pretty: true }));
+      assert.strictEqual(new XMLList([]).toXMLString(), listOf([], { pretty: true }));
+    } finally {
+      XML.setSettings(saved);
+    }
+  });
+});
+

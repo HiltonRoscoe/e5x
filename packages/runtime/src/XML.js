@@ -131,6 +131,7 @@ function domNodeKind(node) {
  *       else                              ChildQuery(p, None) }
  *
  * @proof-status proven
+ * @oracle-test oracle/test/core.test.js
  *   ParsePropertyKey is part of the 71 verified checks in Types.dfy.
  *
  * @returns {{ kind: 'numeric', index: number }
@@ -234,7 +235,8 @@ class XML {
    *
    * @ecma357 §9.1 The XML Type
    * @proof dafny/Types.dfy#XMLNode
-   * @proof-status axiomatized
+   * @proof-status proven
+   * @oracle-test oracle/test/core.test.js
    *   The datatype is immutable and has no parent pointer. This wrapper is the
    *   DOM refinement of that datatype: node identity is the DOM node, and
    *   [[Parent]] is `node.parentNode`.
@@ -679,7 +681,7 @@ class XML {
    * @ecma357 §13.4.4.4 XML.prototype.attribute (attributeName)
    * @proof dafny/Prototype.dfy#attribute
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string} attributeName
    * @returns {import('./XMLList').XMLList}
    */
@@ -694,7 +696,7 @@ class XML {
    * @ecma357 §13.4.4.6 XML.prototype.child (propertyName)
    * @proof dafny/Internal.dfy#ChildIndex
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string} propertyName
    * @returns {import('./XMLList').XMLList}
    */
@@ -709,7 +711,7 @@ class XML {
    * @ecma357 §13.4.4.7 XML.prototype.childIndex()
    * @proof dafny/Heap.dfy#ChildIndex
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @returns {number}
    */
   childIndex() {
@@ -723,7 +725,7 @@ class XML {
    * @ecma357 §13.4.4.27 XML.prototype.parent()
    * @proof dafny/Heap.dfy#ParentOf
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @returns {XML|null}
    */
   parent() {
@@ -737,7 +739,7 @@ class XML {
    * @ecma357 §13.4.4.10 XML.prototype.contains (value)
    * @proof dafny/Internal.dfy#Contains
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string|XML|import('./XMLList').XMLList} value
    * @returns {boolean}
    */
@@ -752,7 +754,7 @@ class XML {
    * @ecma357 §13.4.4.11 XML.prototype.copy()
    * @proof dafny/Internal.dfy#Copy
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @returns {XML}
    */
   copy() {
@@ -765,7 +767,7 @@ class XML {
    * @ecma357 §13.4.4.14 XML.prototype.hasOwnProperty (P)
    * @proof dafny/Internal.dfy#HasOwnPropertyInstance
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string} propertyName
    * @returns {boolean}
    */
@@ -779,7 +781,7 @@ class XML {
    * @ecma357 §13.4.4.30 XML.prototype.propertyIsEnumerable (P)
    * @proof dafny/Internal.dfy#PropertyIsEnumerable
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string} propertyName
    * @returns {boolean}
    */
@@ -796,7 +798,7 @@ class XML {
    * @ecma357 §11.2.4 XML filtering predicate operator
    * @proof dafny/Accessors.dfy#FilterAccessor
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {{ true: true } | { false: true } | { kind: string } | { localName: string } | { child: string, equals: string }} test
    * @returns {import('./XMLList').XMLList}
    */
@@ -811,7 +813,7 @@ class XML {
    * @ecma357 §12.2 The for-in Statement
    * @proof dafny/Statements.dfy#ForIn
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @returns {string[]}
    */
   propertyNames() {
@@ -913,7 +915,7 @@ class XML {
    *   XMLList.prototype.valueOf is the proved "return the receiver" step.
    * @proof dafny/E4XListPrototype.dfy#valueOf
    * @proof-status proven
-   * @oracle-test packages/runtime/test/pretty.test.js
+   * @oracle-test oracle/test/convert.test.js
    * @returns {XML}
    */
   valueOf() {
@@ -928,7 +930,7 @@ class XML {
    * @ecma357 §13.4.4.39 XML.prototype.toXMLString(), §10.2.1
    * @proof dafny/Serialise.dfy#ToXMLStringSpec
    * @proof-status proven
-   * @oracle-test packages/runtime/test/pretty.test.js
+   * @oracle-test oracle/test/toxmlstring-spec.test.js
    * @returns {string}
    */
   toXMLString() {
@@ -1041,7 +1043,7 @@ class XML {
    * @ecma357 §13.4.4.17 XML.prototype.inScopeNamespaces()
    * @proof dafny/Heap.dfy#InScopeNamespacesOf
    * @proof-status proven
-   * @oracle-test packages/runtime/test/pretty.test.js
+   * @oracle-test oracle/test/nsops.test.js
    * @returns {import('./Namespace').Namespace[]}
    */
   inScopeNamespaces() {
@@ -1052,7 +1054,7 @@ class XML {
    * @ecma357 §13.4.4.23 XML.prototype.namespace ([prefix])
    * @proof dafny/Heap.dfy#NamespaceOfOmitted
    * @proof-status proven
-   * @oracle-test packages/runtime/test/pretty.test.js
+   * @oracle-test oracle/test/nsops.test.js
    * @param {string} [prefix]
    * @returns {import('./Namespace').Namespace|null|undefined}
    */
@@ -1064,7 +1066,7 @@ class XML {
    * @ecma357 §13.4.4.24 XML.prototype.namespaceDeclarations()
    * @proof dafny/Heap.dfy#NamespaceDeclarationsOf
    * @proof-status proven
-   * @oracle-test packages/runtime/test/pretty.test.js
+   * @oracle-test oracle/test/nsops.test.js
    * @returns {import('./Namespace').Namespace[]}
    */
   namespaceDeclarations() {
@@ -1075,7 +1077,7 @@ class XML {
    * @ecma357 §13.4.4.31 XML.prototype.removeNamespace (namespace)
    * @proof dafny/Names.dfy#RemoveNamespace
    * @proof-status proven
-   * @oracle-test packages/runtime/test/pretty.test.js
+   * @oracle-test oracle/test/nsops.test.js
    * @param {import('./Namespace').Namespace|string|QName} namespace
    * @returns {XML}
    */
@@ -1088,7 +1090,7 @@ class XML {
    * @ecma357 §13.4.4.34 XML.prototype.setLocalName (name)
    * @proof dafny/Names.dfy#SetLocalName
    * @proof-status proven
-   * @oracle-test packages/runtime/test/pretty.test.js
+   * @oracle-test oracle/test/nsops.test.js
    * @param {string|QName} name
    * @returns {XML}
    */
@@ -1105,7 +1107,7 @@ class XML {
    * @ecma357 §13.4.4.36 XML.prototype.setNamespace (ns)
    * @proof dafny/Names.dfy#SetNamespace
    * @proof-status proven
-   * @oracle-test packages/runtime/test/pretty.test.js
+   * @oracle-test oracle/test/nsops.test.js
    * @param {import('./Namespace').Namespace|string|QName} ns
    * @returns {XML}
    */
@@ -1124,7 +1126,7 @@ class XML {
    * @ecma357 §13.4.4.35 XML.prototype.setName (name)
    * @proof dafny/Names.dfy#SetName
    * @proof-status proven
-   * @oracle-test packages/runtime/test/set-name.test.js
+   * @oracle-test oracle/test/nsops.test.js
    * @param {string|QName} name
    * @returns {XML}
    */

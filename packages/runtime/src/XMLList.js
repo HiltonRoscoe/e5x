@@ -81,7 +81,8 @@ class XMLList {
    *
    * @ecma357 §9.2 The XMLList Type
    * @proof dafny/Types.dfy#XMLList
-   * @proof-status axiomatized
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
    *   `type XMLList = seq<XMLNode>` is the abstract sequence. This object is
    *   that sequence plus the Proxy that dispatches [[Get]]. Lists produced by
    *   [[Get]] store [[TargetObject]] and [[TargetProperty]]. createList and the
@@ -112,7 +113,7 @@ class XMLList {
    * @ecma357 §13.4.4.3 XML.prototype.appendChild (child)
    * @proof dafny/HeapMut.dfy#AppendChild
    * @proof-status proven
-   * @oracle-test packages/runtime/test/edit.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @param {string|import('./XML').XML|XMLList} child
    * @returns {import('./XML').XML|XMLList}
    */
@@ -145,9 +146,8 @@ class XMLList {
    *
    * @ecma357 §9.2.1.1 XMLList.[[Get]](P) numeric case
    * @proof dafny/E4XListPrototype.dfy#Get
-   * @proof-status axiomatized
-   * @proof-gap `item(i)` is the single node inside `Get(NumericKey(i))`, or
-   *   `null` when that list is empty. `Get` itself returns a list.
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
    * @param {number} i
    * @returns {import('./XML').XML|null}
    */
@@ -323,7 +323,7 @@ class XMLList {
    * @ecma357 §13.5.4.10 XMLList.prototype.descendants ([name])
    * @proof dafny/Internal.dfy#ListDescendants
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string|import('./QName').QName} [name]
    * @returns {XMLList}
    */
@@ -337,7 +337,7 @@ class XMLList {
    * @ecma357 §13.5.4.2 XMLList.prototype.attribute (attributeName)
    * @proof dafny/Internal.dfy#ListAttribute
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string} attributeName
    * @returns {XMLList}
    */
@@ -351,7 +351,7 @@ class XMLList {
    * @ecma357 §13.5.4.4 XMLList.prototype.child (propertyName)
    * @proof dafny/Internal.dfy#ChildIndexList
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string} propertyName
    * @returns {XMLList}
    */
@@ -366,7 +366,7 @@ class XMLList {
    * @ecma357 §13.5.4.17 XMLList.prototype.parent()
    * @proof dafny/Heap.dfy#ListParent
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/phase3.test.js
    * @returns {import('./XML').XML|null|undefined}
    */
   parent() {
@@ -379,7 +379,7 @@ class XMLList {
    * @ecma357 §13.5.4.8 XMLList.prototype.contains (value)
    * @proof dafny/Internal.dfy#ListContains
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string|import('./XML').XML|XMLList} value
    * @returns {boolean}
    */
@@ -393,7 +393,7 @@ class XMLList {
    * @ecma357 §13.5.4.9 XMLList.prototype.copy()
    * @proof dafny/Internal.dfy#CopyList
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @returns {XMLList}
    */
   copy() {
@@ -406,7 +406,7 @@ class XMLList {
    * @ecma357 §13.5.4.12 XMLList.prototype.hasOwnProperty (P)
    * @proof dafny/Internal.dfy#HasOwnPropertyList
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string} propertyName
    * @returns {boolean}
    */
@@ -420,7 +420,7 @@ class XMLList {
    * @ecma357 §13.5.4.19 XMLList.prototype.propertyIsEnumerable (P)
    * @proof dafny/Internal.dfy#PropertyIsEnumerableList
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {string} propertyName
    * @returns {boolean}
    */
@@ -435,7 +435,7 @@ class XMLList {
    * @ecma357 §11.2.4 XML filtering predicate operator
    * @proof dafny/Accessors.dfy#FilterAccessor
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @param {{ true: true } | { false: true } | { kind: string } | { localName: string } | { child: string, equals: string }} test
    * @returns {XMLList}
    */
@@ -449,7 +449,7 @@ class XMLList {
    * @ecma357 §12.2 The for-in Statement
    * @proof dafny/Statements.dfy#ForIn
    * @proof-status proven
-   * @oracle-test packages/runtime/test/navigate.test.js
+   * @oracle-test oracle/test/internal.test.js
    * @returns {string[]}
    */
   propertyNames() {
@@ -560,7 +560,7 @@ class XMLList {
    * @ecma357 §13.5.4.22 XMLList.prototype.toXMLString()
    * @proof dafny/Serialise.dfy#ToXMLStringList
    * @proof-status proven
-   * @oracle-test packages/runtime/test/pretty.test.js
+   * @oracle-test oracle/test/toxmlstring-spec.test.js
    * @returns {string}
    */
   toXMLString() {

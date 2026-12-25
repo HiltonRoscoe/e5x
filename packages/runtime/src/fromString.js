@@ -222,7 +222,7 @@ function parseParent(s) {
  * @ecma357 §10.3.1 ToXML applied to a string, §13.4.1 XML constructor
  * @proof dafny/ToXml.dfy#ToXMLFromString
  * @proof-status proven
- * @oracle-test packages/runtime/test/literal.test.js
+ * @oracle-test oracle/test/toxml-spec.test.js
  * @param {string} s
  * @returns {Node}
  */
@@ -239,7 +239,7 @@ function xmlNodeFromString(s) {
  * @ecma357 §10.4.1 ToXMLList applied to a string, §13.5.1 XMLList constructor
  * @proof dafny/ToXml.dfy#ToXMLListFromString
  * @proof-status proven
- * @oracle-test packages/runtime/test/literal.test.js
+ * @oracle-test oracle/test/toxml-spec.test.js
  * @param {string} s
  * @returns {Node[]}
  */

@@ -218,30 +218,31 @@ then runs `dafny:build:js`, `dafny:smoke`, `oracle:conformance`, and
 
 ### 6.2 `traceability:check` — Annotation gate
 
-A CI script (`scripts/traceability-check.mjs`) performs the following:
+A CI script (`scripts/traceability-check.mjs`, parsed with Acorn AST and tested by `scripts/traceability-check.test.mjs`) performs the following:
 
 1. **Annotation presence**: Every class method on `XML`, `XMLList`, `QName`,
-   and `Namespace`, and every top-level function whose name appears in any
+   and `Namespace` (including `static`, getter/setter, computed `Symbol`, and
+   multiline signatures), and every top-level function whose name appears in any
    runtime `module.exports`, must have `@proof` and `@proof-status`.
    Missing annotations fail the build. `@e5x/syntax` is outside this check.
 
-2. **Dafny reference resolution**: For every `@proof <file>#<function>` tag,
+2. **Dafny reference resolution & `@oracle-test` existence**: For every `@proof <file>#<function>` tag,
    verify that:
    - The file `<file>` exists in the repository.
-   - The file contains a `function`, `method`, `lemma`, or `predicate` named `<function>`.
-   This is a grep-based check: machine-checkable without running Dafny.
+   - The file contains a `function`, `method`, `lemma`, `predicate`, `datatype`, `type`, or `const` named `<function>`.
+   - Any declared `@oracle-test` path exists on disk.
 
 3. **Status gate**: If any exported function has `@proof-status unproven`,
-   exit with code 1. No implementation without proof.
+   exit with code 1. No implementation without proof. If any function has
+   `@proof-status axiomatized`, `@proof-gap` is required or the check fails.
 
 4. **Coverage matrix output**: Emit `traceability-matrix.json` listing every
-   annotated function with its `@ecma357`, `@proof`, `@proof-status`, and
-   `@oracle-test` values. The file is gitignored.
+   annotated function with its `@ecma357`, `@proof`, `@proof-status`,
+   `@proof-gap`, and `@oracle-test` values. The file is gitignored.
 
 5. **Paired-testing report**: For each `proven` declaration, print a line when
    `@oracle-test` is missing or does not name a file under `oracle/test/` that
-   loads `e4x-core.js` and `packages/runtime`. The list is
-   the backlog. It does not fail the process. `axiomatized` and `out-of-scope`
+   loads `e4x-core.js` and `packages/runtime`. `axiomatized` and `out-of-scope`
    are counted on their own lines and are not required to pair.
 
 ### 6.3 `oracle:conformance` — Behavioral gate
@@ -253,7 +254,7 @@ mutation also compares the parent link, recorded as `null` or set. `null` and
 `""` stay distinct. Object identity is not compared.
 
 The compiled oracle is `oracle/e4x-core.js` (covering both the immutable modules
-and the Phase 3 `Heap` / `HeapOps` / `HeapMut` store). Agreement on a fixture is
+and the Phase 3 `Heap` / `HeapOps` / `HeapMut` / `HeapSetName` store). Agreement on a fixture is
 evidence for that fixture. It is not a proof that the runtime refines Dafny
 for every input.
 
@@ -274,12 +275,12 @@ oracle/
     construct.test.js
     convert.test.js
     core.test.js
-    get-trap.test.js
     internal.test.js
     list-prototype.test.js
     mutations.test.js
     names.test.js
     nodeKind.test.js
+    nsops.test.js
     phase2.test.js       — current suite file
     phase3.test.js       — current suite file
     prototype.test.js
@@ -289,6 +290,7 @@ oracle/
 ```
 
 `phase2.test.js` and `phase3.test.js` are part of this suite. They are not a roadmap.
+The runtime-only proxy trap suite lives in `packages/runtime/test/get-trap.test.js`.
 
 ### 7.2 Test contract
 
@@ -330,7 +332,7 @@ This repository does not require a tracker issue for the gap.
 
 ## 9. Proof Inventory
 
-`scripts/traceability-check.mjs` checks each `@proof file#name` by searching that `.dfy` file for a `function`, `method`, `lemma`, or `predicate` of that name. Each run writes gitignored `traceability-matrix.json` from the JSDoc tags. That file is the machine-readable inventory.
+`scripts/traceability-check.mjs` checks each `@proof file#name` by searching that `.dfy` file for a `function`, `method`, `lemma`, `predicate`, `datatype`, `type`, or `const` of that name. Each run writes gitignored `traceability-matrix.json` from the JSDoc tags. That file is the machine-readable inventory.
 
 Module roles are in `dafny/README.md`. This policy does not keep a second list of declaration names.
 
@@ -361,7 +363,7 @@ When implementing a new ECMA-357 operation in `packages/runtime`:
 
 `scripts/traceability-check.mjs` and `oracle/test/*.test.js` exist. The CI `dafny` job runs both. There is no `scripts/gen-oracle-stubs.mjs` and no coverage badge.
 
-The open report is the paired-testing backlog. On 2026-11-14 that report listed 84 `proven` declarations whose `@oracle-test` does not name an `oracle/test/` file that loads the compiled oracle and `packages/runtime`. The check prints the list and exits 0. The backlog is not a merge blocker.
+All `proven` runtime declarations are paired in `oracle/test/` (`0` unpaired proven, `0` axiomatized). New `proven` declarations should ship with a paired `oracle/test/` fixture so the backlog remains at zero.
 
 ---
 

@@ -14,7 +14,7 @@
 const { describe, it, before } = require('node:test');
 const assert = require('node:assert/strict');
 const { parseHTML } = require('linkedom');
-const { XML, XMLList } = require('../../packages/runtime/src/index');
+const { XML, XMLList } = require('../src/index');
 
 describe('XML property trap — Core.dfy#Get', () => {
   let xml;

@@ -7,7 +7,7 @@
  * @proof dafny/Types.dfy#Namespace
  *   `datatype Namespace = Namespace(uri: string, prefix: Option<string>)`.
  *   `null` prefix is `None`. A string prefix, including `""`, is `Some`.
- * @proof-status axiomatized
+ * @proof-status proven
  *   The datatype is the layout. The constructor below is the proved
  *   §13.2.2 dispatch. `toString` is NamespacePrototypeToString and is not
  *   a separate method here; callers read `uri`.
@@ -98,14 +98,16 @@ class Namespace {
 
   /**
    * @proof dafny/Types.dfy#Namespace
-   * @proof-status axiomatized
+   * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
    * @returns {string}
    */
   get uri() { return this.#uri; }
 
   /**
    * @proof dafny/Types.dfy#Namespace
-   * @proof-status axiomatized
+   * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
    *   `null` means `None`. `""` means `Some("")`.
    * @returns {string|null}
    */
@@ -126,7 +128,8 @@ const BUILD = Symbol('namespace-build');
  * rewrite. `null` prefix is None. `""` is Some("").
  *
  * @proof dafny/Types.dfy#Namespace
- * @proof-status axiomatized
+ * @proof-status proven
+ * @oracle-test oracle/test/names.test.js
  * @param {string} uri
  * @param {string|null} prefix
  * @returns {Namespace}

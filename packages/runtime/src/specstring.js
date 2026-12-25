@@ -14,6 +14,7 @@ const { elementUri, attributeUri } = require('./nameuri');
 /**
  * @proof dafny/Serialise.dfy#EscapeElementValue
  * @proof-status proven
+ * @oracle-test oracle/test/toxmlstring-spec.test.js
  * @param {string} s
  * @returns {string}
  */
@@ -24,6 +25,7 @@ function escapeElementValue(s) {
 /**
  * @proof dafny/Serialise.dfy#EscapeAttributeValue
  * @proof-status proven
+ * @oracle-test oracle/test/toxmlstring-spec.test.js
  * @param {string} s
  * @returns {string}
  */
@@ -258,7 +260,7 @@ function emitNsList(snapshot, live, ancestors) {
  * @ecma357 §10.2.1 ToXMLString, §13.4.4.39 XML.prototype.toXMLString()
  * @proof dafny/Serialise.dfy#ToXMLStringSpec
  * @proof-status proven
- * @oracle-test packages/runtime/test/pretty.test.js
+ * @oracle-test oracle/test/toxmlstring-spec.test.js
  * @param {Node} node
  * @param {{uri: string, prefix: string|null}[]} ancestors
  * @param {number} indent
@@ -323,7 +325,7 @@ function emitKids(kids, ancestors, indent, opts, breakLines) {
  * @ecma357 §10.2.2 ToXMLString on XMLList, §13.5.4.22
  * @proof dafny/Serialise.dfy#ToXMLStringList
  * @proof-status proven
- * @oracle-test packages/runtime/test/pretty.test.js
+ * @oracle-test oracle/test/toxmlstring-spec.test.js
  * @param {Node[]} nodes
  * @param {{uri: string, prefix: string|null}[]} ancestors
  * @param {{prettyPrinting: boolean, prettyIndent: number}} opts
