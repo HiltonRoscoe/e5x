@@ -7,8 +7,15 @@
  * opaque-origin `sandbox="allow-scripts"` iframes) and captures console output
  * and runtime errors via `postMessage`.
  */
+import { parse } from 'acorn';
+import MagicString from 'magic-string';
 
 export const MESSAGE_SOURCE = 'e5x-fiddle';
+export const DEFAULT_TIMEOUT_MS = 5000;
+export const DEFAULT_MAX_CONSOLE_MESSAGES = 500;
+
+const VALID_MESSAGE_TYPES = new Set(['console', 'clear', 'runtime-error', 'done']);
+const VALID_CONSOLE_LEVELS = new Set(['log', 'info', 'warn', 'error']);
 
 const RUNTIME_SYMBOL_HINTS = new Set([
   'XML',
@@ -22,6 +29,12 @@ const RUNTIME_SYMBOL_HINTS = new Set([
   'isXMLName',
   'forEachValues'
 ]);
+
+const VLQ_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const VLQ_LOOKUP = new Int8Array(128).fill(-1);
+for (let i = 0; i < VLQ_CHARS.length; i++) {
+  VLQ_LOOKUP[VLQ_CHARS.charCodeAt(i)] = i;
+}
 
 /**
  * UTF-8 safe Base64 encoder that handles large payloads (like the runtime
@@ -41,9 +54,31 @@ export function utf8ToBase64(text) {
   return btoa(binary);
 }
 
+function walkAst(node, visit) {
+  if (!node || typeof node !== 'object') return;
+  visit(node);
+  for (const key of Object.keys(node)) {
+    if (key === 'loc' || key === 'range') continue;
+    const child = node[key];
+    if (!child || typeof child !== 'object') continue;
+    if (Array.isArray(child)) {
+      for (const item of child) {
+        if (item && typeof item.type === 'string') walkAst(item, visit);
+      }
+    } else if (typeof child.type === 'string') {
+      walkAst(child, visit);
+    }
+  }
+}
+
 /**
  * Rewrite `@e5x/runtime` module specifiers in compiled ES module code to a
- * concrete runtime module URL.
+ * concrete runtime module URL using Acorn AST traversal + MagicString.
+ *
+ * Handles static imports (`import ... from '@e5x/runtime'`, `import '@e5x/runtime'`),
+ * re-exports (`export ... from '@e5x/runtime'`, `export * from '@e5x/runtime'`),
+ * and dynamic `import('@e5x/runtime')`, while leaving strings, comments,
+ * regexes, and template literals untouched.
  *
  * @param {string} code
  * @param {string} runtimeUrl
@@ -52,140 +87,180 @@ export function utf8ToBase64(text) {
 export function rewriteRuntimeImports(code, runtimeUrl) {
   const target = '@e5x/runtime';
   const quoted = JSON.stringify(runtimeUrl);
-  const idStart = /[A-Za-z_$]/;
-  const idPart = /[\w$]/;
-  let out = '';
-  let i = 0;
-  let prev = '';
-  let prevPrev = '';
-  const len = code.length;
 
-  const push = (tok, text) => {
-    out += text;
-    prevPrev = prev;
-    prev = tok;
-  };
-
-  const skipTemplate = (start) => {
-    let j = start + 1;
-    while (j < len) {
-      const ch = code[j];
-      if (ch === '\\') {
-        j += 2;
-      } else if (ch === '`') {
-        return j + 1;
-      } else if (ch === '$' && code[j + 1] === '{') {
-        let depth = 1;
-        j += 2;
-        while (j < len && depth > 0) {
-          const c = code[j];
-          if (c === '{') depth++;
-          else if (c === '}') depth--;
-          else if (c === '`') {
-            j = skipTemplate(j);
-            continue;
-          } else if (c === '"' || c === "'") {
-            const q = c;
-            j++;
-            while (j < len && code[j] !== q) j += code[j] === '\\' ? 2 : 1;
-          }
-          j++;
-        }
-      } else {
-        j++;
-      }
-    }
-    return len;
-  };
-
-  while (i < len) {
-    const ch = code[i];
-    if (/\s/.test(ch)) {
-      out += ch;
-      i++;
-    } else if (ch === '/' && code[i + 1] === '/') {
-      let j = code.indexOf('\n', i);
-      if (j === -1) j = len;
-      out += code.slice(i, j);
-      i = j;
-    } else if (ch === '/' && code[i + 1] === '*') {
-      let j = code.indexOf('*/', i + 2);
-      j = j === -1 ? len : j + 2;
-      out += code.slice(i, j);
-      i = j;
-    } else if (ch === '"' || ch === "'") {
-      let j = i + 1;
-      while (j < len && code[j] !== ch && code[j] !== '\n') j += code[j] === '\\' ? 2 : 1;
-      j = Math.min(j + 1, len);
-      const literal = code.slice(i, j);
-      const isTarget = literal.slice(1, -1) === target;
-      const isImportSpecifier =
-        prev === 'from' || prev === 'import' || (prev === '(' && prevPrev === 'import');
-      out += isTarget && isImportSpecifier ? quoted : literal;
-      push('string', '');
-      i = j;
-    } else if (ch === '`') {
-      const j = skipTemplate(i);
-      out += code.slice(i, j);
-      push('template', '');
-      i = j;
-    } else if (idStart.test(ch)) {
-      let j = i + 1;
-      while (j < len && idPart.test(code[j])) j++;
-      const word = code.slice(i, j);
-      out += word;
-      const isProperty = prev === '.';
-      push(isProperty ? 'name' : word, '');
-      i = j;
-    } else if (/[0-9]/.test(ch)) {
-      let j = i + 1;
-      while (j < len && /[\w.]/.test(code[j])) j++;
-      out += code.slice(i, j);
-      push('number', '');
-      i = j;
-    } else if (
-      ch === '/' &&
-      !(prev === 'name' || prev === 'number' || prev === 'string' || prev === 'template' ||
-        prev === ')' || prev === ']' || prev === '}' ||
-        (/^[A-Za-z_$][\w$]*$/.test(prev) && !/^(return|typeof|case|in|of|delete|void|throw|new|else|do|yield|await)$/.test(prev)))
-    ) {
-      let j = i + 1;
-      let inClass = false;
-      while (j < len && code[j] !== '\n') {
-        const c = code[j];
-        if (c === '\\') j++;
-        else if (c === '[') inClass = true;
-        else if (c === ']') inClass = false;
-        else if (c === '/' && !inClass) break;
-        j++;
-      }
-      j++;
-      while (j < len && idPart.test(code[j])) j++;
-      out += code.slice(i, j);
-      push('regex', '');
-      i = j;
-    } else {
-      out += ch;
-      push(ch, '');
-      i++;
-    }
+  let ast;
+  try {
+    ast = parse(code, {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      allowHashBang: true
+    });
+  } catch {
+    return code;
   }
-  return out;
+
+  const ms = new MagicString(code);
+  let changed = false;
+
+  const rewriteLiteral = (sourceNode) => {
+    if (sourceNode && sourceNode.type === 'Literal' && sourceNode.value === target) {
+      ms.overwrite(sourceNode.start, sourceNode.end, quoted);
+      changed = true;
+    }
+  };
+
+  walkAst(ast, (node) => {
+    if (
+      node.type === 'ImportDeclaration' ||
+      node.type === 'ExportNamedDeclaration' ||
+      node.type === 'ExportAllDeclaration'
+    ) {
+      rewriteLiteral(node.source);
+    } else if (node.type === 'ImportExpression') {
+      rewriteLiteral(node.source);
+    }
+  });
+
+  return changed ? ms.toString() : code;
 }
 
 /**
- * Compute how many leading lines `transform()` added when injecting an
- * `import { ... } from '@e5x/runtime';` statement so runtime error line
- * numbers can be adjusted back toward the original E5X source.
+ * Map a 1-indexed generated `(line, column)` from a V3 source map (such as
+ * `transformWithMap().map`) back to the 1-indexed original editor line.
  *
- * @param {string} source
- * @param {string} compiled
- * @returns {number}
+ * @param {{ mappings?: string } | null | undefined} map
+ * @param {number | null | undefined} generatedLine
+ * @param {number | null} [generatedColumn]
+ * @returns {number | null}
  */
-export function computeInjectedLineOffset(source, compiled) {
-  const sourceLines = source.split('\n').length;
-  const compiledLines = compiled.split('\n').length;
-  return compiledLines > sourceLines ? compiledLines - sourceLines : 0;
+export function mapGeneratedLineToSource(map, generatedLine, generatedColumn = null) {
+  if (!map || typeof map.mappings !== 'string') return null;
+  if (typeof generatedLine !== 'number' || !Number.isInteger(generatedLine) || generatedLine < 1) {
+    return null;
+  }
+
+  const mappings = map.mappings;
+  const targetLineIdx = generatedLine - 1;
+  const targetColIdx =
+    typeof generatedColumn === 'number' && Number.isInteger(generatedColumn) && generatedColumn >= 1
+      ? generatedColumn - 1
+      : null;
+
+  let lineIdx = 0;
+  let pos = 0;
+  const len = mappings.length;
+
+  let origLine = 0;
+  let genCol = 0;
+  let bestOrigLine = null;
+  let firstOrigLine = null;
+
+  const readVlq = () => {
+    let result = 0;
+    let shift = 0;
+    while (pos < len) {
+      const code = mappings.charCodeAt(pos++);
+      const digit = code < 128 ? VLQ_LOOKUP[code] : -1;
+      if (digit < 0) return null;
+      result += (digit & 31) << shift;
+      shift += 5;
+      if ((digit & 32) === 0) {
+        return (result & 1) === 1 ? -(result >> 1) : (result >> 1);
+      }
+    }
+    return null;
+  };
+
+  while (pos < len && lineIdx <= targetLineIdx) {
+    const ch = mappings.charCodeAt(pos);
+    if (ch === 59) { // ';'
+      if (lineIdx === targetLineIdx) break;
+      lineIdx++;
+      genCol = 0;
+      pos++;
+      continue;
+    }
+    if (ch === 44) { // ','
+      pos++;
+      continue;
+    }
+
+    const genColDelta = readVlq();
+    if (genColDelta === null) break;
+    genCol += genColDelta;
+
+    if (pos < len && mappings.charCodeAt(pos) !== 44 && mappings.charCodeAt(pos) !== 59) {
+      const srcDelta = readVlq();
+      const origLineDelta = readVlq();
+      const origColDelta = readVlq();
+      if (srcDelta === null || origLineDelta === null || origColDelta === null) break;
+      origLine += origLineDelta;
+      // Optional 5th field (name index delta)
+      if (pos < len && mappings.charCodeAt(pos) !== 44 && mappings.charCodeAt(pos) !== 59) {
+        if (readVlq() === null) break;
+      }
+
+      if (lineIdx === targetLineIdx) {
+        if (firstOrigLine === null) firstOrigLine = origLine;
+        if (targetColIdx === null) {
+          return origLine + 1;
+        }
+        if (genCol <= targetColIdx) {
+          bestOrigLine = origLine;
+        }
+      }
+    }
+  }
+
+  const resolved = bestOrigLine !== null ? bestOrigLine : firstOrigLine;
+  return resolved !== null ? resolved + 1 : null;
+}
+
+/**
+ * Validate an incoming `postMessage` payload from the sandbox iframe.
+ * Returns the normalized payload if valid, or `null` if malformed/unmatched.
+ *
+ * @param {unknown} data
+ * @param {number} expectedRunId
+ * @returns {Record<string, any> | null}
+ */
+export function validateSandboxMessage(data, expectedRunId) {
+  if (!data || typeof data !== 'object') return null;
+  if (data.source !== MESSAGE_SOURCE) return null;
+  if (typeof data.runId !== 'number' || data.runId !== expectedRunId) return null;
+  if (typeof data.type !== 'string' || !VALID_MESSAGE_TYPES.has(data.type)) return null;
+
+  if (data.type === 'console') {
+    const level = VALID_CONSOLE_LEVELS.has(data.level) ? data.level : 'log';
+    if (!Array.isArray(data.args)) return null;
+    const args = data.args.filter((item) => item && typeof item === 'object' && typeof item.kind === 'string');
+    return { type: 'console', level, args };
+  }
+
+  if (data.type === 'clear') {
+    return { type: 'clear' };
+  }
+
+  if (data.type === 'runtime-error') {
+    return {
+      type: 'runtime-error',
+      name: typeof data.name === 'string' && data.name ? data.name : 'Runtime Error',
+      message: typeof data.message === 'string' && data.message ? data.message : 'Unknown error',
+      stack: typeof data.stack === 'string' ? data.stack : '',
+      line: typeof data.line === 'number' && Number.isInteger(data.line) && data.line > 0 ? data.line : null,
+      column: typeof data.column === 'number' && Number.isInteger(data.column) && data.column > 0 ? data.column : null
+    };
+  }
+
+  if (data.type === 'done') {
+    return {
+      type: 'done',
+      durationMs: typeof data.durationMs === 'number' && Number.isFinite(data.durationMs) ? data.durationMs : 0,
+      failed: Boolean(data.failed)
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -206,14 +281,24 @@ export function hintForRuntimeError(message) {
 /**
  * Build the isolated `srcdoc` HTML string for executing a compiled E5X module.
  *
+ * All sandbox harness state (`post`, `reportedError`, flood counters, Blob URLs)
+ * stays closure-private inside a single `<script type="module">` so user code
+ * cannot tamper with message delivery or error tracking.
+ *
  * @param {{
  *   compiledCode: string,
  *   runtimeEsmSource: string,
- *   runId: number
+ *   runId: number,
+ *   maxMessages?: number
  * }} options
  * @returns {string}
  */
-export function buildSandboxSrcdoc({ compiledCode, runtimeEsmSource, runId }) {
+export function buildSandboxSrcdoc({
+  compiledCode,
+  runtimeEsmSource,
+  runId,
+  maxMessages = DEFAULT_MAX_CONSOLE_MESSAGES
+}) {
   let runtimeSentinel = '__E5X_RUNTIME_MODULE_URL__';
   while (compiledCode.includes(runtimeSentinel)) {
     runtimeSentinel += '_';
@@ -223,6 +308,7 @@ export function buildSandboxSrcdoc({ compiledCode, runtimeEsmSource, runId }) {
   const userB64 = utf8ToBase64(preparedUserCode);
   const safeSource = JSON.stringify(MESSAGE_SOURCE);
   const safeRunId = Number(runId) || 0;
+  const safeMaxMessages = Math.max(1, Math.floor(Number(maxMessages) || DEFAULT_MAX_CONSOLE_MESSAGES));
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -230,35 +316,58 @@ export function buildSandboxSrcdoc({ compiledCode, runtimeEsmSource, runId }) {
   <meta charset="utf-8">
 </head>
 <body>
-<script>
-window.__e5xPost = function (type, payload) {
-  window.parent.postMessage(
-    Object.assign({ source: ${safeSource}, runId: ${safeRunId}, type: type }, payload || {}),
+<script type="module">
+const parentPostMessage = window.parent.postMessage.bind(window.parent);
+const revokeUrl = URL.revokeObjectURL.bind(URL);
+const MAX_MESSAGES = ${safeMaxMessages};
+let reportedError = false;
+let consoleCount = 0;
+let truncatedNotified = false;
+let runtimeUrl = '';
+let userUrl = '';
+
+function post(type, payload) {
+  parentPostMessage(
+    Object.assign({ source: ${safeSource}, runId: ${safeRunId}, type }, payload || {}),
     '*'
   );
-};
-window.addEventListener('error', function (event) {
-  var err = event.error;
-  window.__e5xReportedError = true;
-  window.__e5xPost('runtime-error', {
+}
+
+function cleanupUrls() {
+  if (userUrl) {
+    revokeUrl(userUrl);
+    userUrl = '';
+  }
+  if (runtimeUrl) {
+    revokeUrl(runtimeUrl);
+    runtimeUrl = '';
+  }
+}
+
+window.addEventListener('pagehide', cleanupUrls);
+window.addEventListener('unload', cleanupUrls);
+
+window.addEventListener('error', (event) => {
+  const err = event.error;
+  reportedError = true;
+  post('runtime-error', {
     name: (err && err.name) || 'Error',
     message: (err && err.message) || event.message || 'Uncaught error',
     stack: (err && err.stack) || '',
-    line: event.lineno || null
+    line: event.lineno || null,
+    column: event.colno || null
   });
 });
-window.addEventListener('unhandledrejection', function (event) {
-  var reason = event.reason;
-  window.__e5xReportedError = true;
-  window.__e5xPost('runtime-error', {
+
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason;
+  reportedError = true;
+  post('runtime-error', {
     name: (reason && reason.name) || 'Error',
     message: (reason && reason.message) || String(reason),
     stack: (reason && reason.stack) || ''
   });
 });
-</script>
-<script type="module">
-const post = window.__e5xPost;
 
 function base64ToUtf8(b64) {
   const binary = atob(b64);
@@ -276,8 +385,6 @@ function safeCall(fn, fallback = '') {
 }
 
 const startedAt = performance.now();
-let runtimeUrl = '';
-let userUrl = '';
 
 try {
   const runtimeSrc = base64ToUtf8(${JSON.stringify(runtimeB64)});
@@ -313,11 +420,16 @@ try {
     if (val === null) return 'null';
     if (val === undefined) return 'undefined';
     if (typeof val === 'string') return JSON.stringify(val);
+    if (typeof val === 'number') return Object.is(val, -0) ? '-0' : String(val);
+    if (typeof val === 'bigint') return val.toString() + 'n';
     if (typeof val !== 'object') return String(val);
     if (val instanceof XML) return 'XML(' + formatXmlNode(val) + ')';
     if (val instanceof XMLList) return 'XMLList[' + safeCall(() => val.length(), 0) + '](' + formatXmlList(val) + ')';
     if (val instanceof QName) return 'QName(' + safeCall(() => val.toString(), '') + ')';
     if (val instanceof Namespace) return 'Namespace(' + JSON.stringify(val.prefix) + ', ' + JSON.stringify(val.uri) + ')';
+    if (val instanceof Error) return (val.name || 'Error') + ': ' + (val.message || '');
+    if (val instanceof Date) return Number.isNaN(val.getTime()) ? 'Invalid Date' : val.toISOString();
+    if (val instanceof RegExp) return val.toString();
     if (depth > 4) return Array.isArray(val) ? '[...]' : '{...}';
     if (seen.has(val)) return '[Circular]';
     seen.add(val);
@@ -400,6 +512,17 @@ try {
   }
 
   function emitConsole(level, args) {
+    if (consoleCount >= MAX_MESSAGES) {
+      if (!truncatedNotified) {
+        truncatedNotified = true;
+        post('console', {
+          level: 'warn',
+          args: [{ kind: 'string', text: 'Console output truncated after ' + MAX_MESSAGES + ' messages.' }]
+        });
+      }
+      return;
+    }
+    consoleCount += 1;
     post('console', {
       level,
       args: Array.from(args).map((arg) => serializeValue(arg))
@@ -410,7 +533,11 @@ try {
   console.info = (...args) => emitConsole('info', args);
   console.warn = (...args) => emitConsole('warn', args);
   console.error = (...args) => emitConsole('error', args);
-  console.clear = () => post('clear', {});
+  console.clear = () => {
+    consoleCount = 0;
+    truncatedNotified = false;
+    post('clear', {});
+  };
 
   const userSrc = base64ToUtf8(${JSON.stringify(userB64)}).replaceAll(
     ${JSON.stringify(runtimeSentinel)},
@@ -418,9 +545,9 @@ try {
   );
   userUrl = URL.createObjectURL(new Blob([userSrc], { type: 'text/javascript' }));
   await import(userUrl);
-  post('done', { durationMs: performance.now() - startedAt, failed: Boolean(window.__e5xReportedError) });
+  post('done', { durationMs: performance.now() - startedAt, failed: reportedError });
 } catch (err) {
-  window.__e5xReportedError = true;
+  reportedError = true;
   post('runtime-error', {
     name: (err && err.name) || 'Error',
     message: (err && err.message) || String(err),
@@ -428,8 +555,10 @@ try {
   });
   post('done', { durationMs: performance.now() - startedAt, failed: true });
 } finally {
-  if (userUrl) URL.revokeObjectURL(userUrl);
-  if (runtimeUrl) URL.revokeObjectURL(runtimeUrl);
+  if (userUrl) {
+    revokeUrl(userUrl);
+    userUrl = '';
+  }
 }
 </script>
 </body>

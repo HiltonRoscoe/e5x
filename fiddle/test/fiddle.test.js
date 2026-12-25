@@ -8,15 +8,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildRuntimeEsmSource, RUNTIME_EXPORTS, repoRoot } from '../lib/runtime-bundle.mjs';
 import {
   buildSandboxSrcdoc,
-  computeInjectedLineOffset,
   hintForRuntimeError,
+  mapGeneratedLineToSource,
   rewriteRuntimeImports,
   utf8ToBase64
 } from '../src/runner.js';
 import { encodeSourceToHash, decodeSourceFromHash } from '../src/share.js';
 import { highlightE5x, highlightJs, highlightXml } from '../src/highlight.js';
 import { PRESETS, SYNTAX_REFERENCE } from '../src/presets.js';
-import { transform } from '../../packages/syntax/src/transform.js';
+import { transform, transformWithMap } from '../../packages/syntax/src/transform.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fiddleDir = path.resolve(__dirname, '..');
@@ -46,9 +46,11 @@ test('sandbox srcdoc encodes runtime and user code safely for Blob ES module exe
   assert.ok(html.includes(utf8ToBase64(expectedPrepared)));
   assert.ok(html.includes('URL.createObjectURL'));
   assert.ok(!html.includes('rewriteRuntimeImports('), 'sandbox must not call a minifiable host function name');
+  assert.ok(!html.includes('window.__e5xPost'), 'sandbox must not expose mutable window.__e5xPost hook');
+  assert.ok(!html.includes('window.__e5xReportedError'), 'sandbox must not expose mutable window.__e5xReportedError flag');
   // Ensure raw </script> from user code never appears unencoded in the HTML shell
   const scriptCloseMatches = html.match(/<\/script>/g) || [];
-  assert.equal(scriptCloseMatches.length, 2, 'only classic error harness and module closing tags');
+  assert.equal(scriptCloseMatches.length, 1, 'single closure-private module script tag');
 
   // Sentinel must avoid colliding with user source text
   const collidingCode = "import { xml } from '@e5x/runtime';\nconsole.log('__E5X_RUNTIME_MODULE_URL__');";
@@ -76,9 +78,11 @@ test('sandbox srcdoc encodes runtime and user code safely for Blob ES module exe
   assert.ok(multiline.includes("console.log(\"import { XML } from '@e5x/runtime'\");"));
 });
 
-test('runner helpers compute injected line offsets and missing-import hints', () => {
-  assert.equal(computeInjectedLineOffset('const x = 1;', "import { xml } from '@e5x/runtime';\nconst x = 1;"), 1);
-  assert.equal(computeInjectedLineOffset('const x = 1;', 'const x = 1;'), 0);
+test('runner helpers map generated lines via V3 source maps and provide missing-import hints', () => {
+  const { map } = transformWithMap('const doc = <a/>;\nthrow new Error("x");\n', 'fiddle.e5x.js');
+  // Line 1 is injected `import { xml } from '@e5x/runtime';`, line 2 is `const doc = ...`, line 3 is `throw ...`.
+  assert.equal(mapGeneratedLineToSource(map, 2), 1);
+  assert.equal(mapGeneratedLineToSource(map, 3), 2);
 
   const hint = hintForRuntimeError('QName is not defined');
   assert.ok(hint && hint.includes("import { QName } from '@e5x/runtime'"));
