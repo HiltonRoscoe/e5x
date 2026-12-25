@@ -27,6 +27,7 @@ function isNameChar(cp) {
 /**
  * @proof dafny/XmlNames.dfy#NCName
  * @proof-status proven
+ * @oracle-test oracle/test/toxml-spec.test.js
  * @param {string} s
  * @returns {boolean}
  */
@@ -44,7 +45,7 @@ function isNCName(s) {
  * @ecma357 §13.1.2.1 isXMLName (value)
  * @proof dafny/Names.dfy#IsXmlName
  * @proof-status proven
- * @oracle-test packages/runtime/test/pretty.test.js
+ * @oracle-test oracle/test/toxml-spec.test.js
  * @param {string|import('./QName').QName} value
  * @returns {boolean}
  */

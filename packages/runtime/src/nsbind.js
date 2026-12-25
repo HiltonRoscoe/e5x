@@ -25,6 +25,7 @@ const bindings = new WeakMap();
  *
  * @proof dafny/Heap.dfy#Slot
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  */
 function getBindings(node) {
   const map = bindings.get(node);
@@ -42,6 +43,7 @@ function getBindings(node) {
  *
  * @proof dafny/HeapMut.dfy#HeapAddInScope
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  */
 function addBinding(node, prefix, uri) {
   let map = bindings.get(node);
@@ -59,6 +61,7 @@ function addBinding(node, prefix, uri) {
  *
  * @proof dafny/Names.dfy#AddInScopeNamespace
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @param {string} prefix
  */
@@ -75,6 +78,7 @@ function removeBinding(node, prefix) {
  *
  * @proof dafny/Names.dfy#RemoveNamespace
  * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @param {(binding: {prefix: string, uri: string}) => boolean} pred
  */

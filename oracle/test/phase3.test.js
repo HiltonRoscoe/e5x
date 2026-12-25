@@ -613,4 +613,87 @@ describe('Heap mutation refinement', () => {
     runtimeHost.replace(0, 'z');
     assert.deepStrictEqual(runtimeChildren(runtimeHost), dafnyChildren(dafnyReplaced.store, dafnyHost.id));
   });
+
+  it('Refinement: childIndex, parent, and ListParent agree with Heap.dfy', () => {
+    const { XMLList } = require('../../packages/runtime/src/node');
+    const nav = require('../../packages/runtime/src/navigate');
+    const document = domDocument();
+
+    let dStore = Hd.EmptyStore();
+    const dRoot = addEl(dStore, 'root');
+    dStore = dRoot.store;
+    const dA = addEl(dStore, 'a');
+    dStore = dA.store;
+    const dB = addEl(dStore, 'b');
+    dStore = dB.store;
+    dStore = M.AppendChild(dStore, dRoot.id, vxml(dA.id)).store;
+    dStore = M.AppendChild(dStore, dRoot.id, vxml(dB.id)).store;
+
+    const rRoot = runtimeElement(document, 'root', null);
+    const rA = runtimeElement(document, 'a', null);
+    const rB = runtimeElement(document, 'b', null);
+    rRoot.appendChild(rA);
+    rRoot.appendChild(rB);
+    const rChild0 = rRoot.children().item(0);
+    const rChild1 = rRoot.children().item(1);
+
+    assert.strictEqual(rChild0.childIndex(), h.dafnyNat(Hd.ChildIndex(dStore, dA.id)));
+    assert.strictEqual(nav.childIndexOf(rChild1), h.dafnyNat(Hd.ChildIndex(dStore, dB.id)));
+    assert.strictEqual(rRoot.childIndex(), h.dafnyNat(Hd.ChildIndex(dStore, dRoot.id)));
+
+    const dParentA = Hd.ParentOf(dStore, dA.id);
+    assert.strictEqual(dParentA.is_ParentNode, true);
+    assert.strictEqual(rChild0.parent().localName(), localOf(at(dStore, dParentA.id)));
+    assert.strictEqual(nav.parentOfXml(rRoot), Hd.ParentOf(dStore, dRoot.id).is_ParentIsNull ? null : 'set');
+
+    const dListParent = Hd.ListParent(dStore, _dafny.Seq.of(dA.id, dB.id));
+    const rListSame = new XMLList([rChild0, rChild1]);
+    assert.strictEqual(dListParent.is_ParentNode, true);
+    assert.strictEqual(rListSame.parent().localName(), localOf(at(dStore, dListParent.id)));
+    assert.strictEqual(nav.parentOfList(rListSame).localName(), 'root');
+
+    const dListMixed = Hd.ListParent(dStore, _dafny.Seq.of(dRoot.id, dA.id));
+    assert.strictEqual(dListMixed.is_ParentMissing, true);
+    assert.strictEqual(new XMLList([rRoot, rChild0]).parent(), undefined);
+  });
+
+  it('Refinement: ListPut, ListDelete, ListResolve, and XMLList.appendChild agree with HeapMut.dfy', () => {
+    const { XMLList } = require('../../packages/runtime/src/node');
+    const edit = require('../../packages/runtime/src/edit');
+    const document = domDocument();
+
+    let dStore = Hd.EmptyStore();
+    const dRoot = addEl(dStore, 'root');
+    dStore = dRoot.store;
+    const dTargetList = hlist([], targetXml(dRoot.id), propKey(childQuery('item', null)));
+    const dResolved = M.ListResolve(dStore, dTargetList, ds(''), bn(4));
+    assert.strictEqual(dResolved.is_ResolvedList, true);
+
+    const rRoot = runtimeElement(document, 'root', null);
+    const rMissing = rRoot._get('item');
+    assert.strictEqual(rMissing instanceof XMLList, true);
+    const rResolved = edit.listResolve(rMissing, 4);
+    assert.strictEqual(rResolved.items[0].localName(), localOf(at(dResolved.store, dResolved.list.items[0])));
+
+    // ListPut on targeted empty list auto-vivifies and writes child text
+    const rRoot2 = runtimeElement(document, 'root', null);
+    const [dPutStore, dPutList] = M.ListPut(dStore, dTargetList, numKey(0), vstring('hello'), ds(''), bn(4));
+    const rTarget2 = rRoot2._get('item');
+    edit.putList(rTarget2, '0', 'hello');
+    assert.deepStrictEqual(runtimeChildren(rRoot2), dafnyChildren(dPutStore, dRoot.id));
+
+    // ListDelete removes item from parent and list
+    const [dDelStore] = M.ListDelete(dPutStore, dPutList, numKey(0));
+    edit.deleteList(rTarget2, '0');
+    assert.deepStrictEqual(runtimeChildren(rRoot2), dafnyChildren(dDelStore, dRoot.id));
+
+    // XMLList.appendChild on 1-item XMLList appends to that XML node
+    const dSingle = addEl(Hd.EmptyStore(), 'box');
+    const dApp = M.AppendChild(dSingle.store, dSingle.id, vstring('ok'));
+    const rBox = runtimeElement(document, 'box', null);
+    const rSingleList = new XMLList([rBox]);
+    rSingleList.appendChild('ok');
+    assert.deepStrictEqual(runtimeChildren(rBox), dafnyChildren(dApp.store, dSingle.id));
+  });
 });
+

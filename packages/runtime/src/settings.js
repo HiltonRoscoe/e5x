@@ -60,7 +60,7 @@ function copySettings(s) {
  * @ecma357 §13.4.3.9 XML.defaultSettings()
  * @proof dafny/Settings.dfy#DefaultSettings
  * @proof-status proven
- * @oracle-test packages/runtime/test/pretty.test.js
+ * @oracle-test oracle/test/toxmlstring-spec.test.js
  * @returns {{ignoreComments: boolean, ignoreProcessingInstructions: boolean, ignoreWhitespace: boolean, prettyPrinting: boolean, prettyIndent: number}}
  */
 function defaultSettings() {
@@ -71,7 +71,7 @@ function defaultSettings() {
  * @ecma357 §13.4.3.7 XML.settings()
  * @proof dafny/Settings.dfy#Settings
  * @proof-status proven
- * @oracle-test packages/runtime/test/pretty.test.js
+ * @oracle-test oracle/test/toxmlstring-spec.test.js
  * @returns {{ignoreComments: boolean, ignoreProcessingInstructions: boolean, ignoreWhitespace: boolean, prettyPrinting: boolean, prettyIndent: number}}
  */
 function settings() {
@@ -82,7 +82,7 @@ function settings() {
  * @ecma357 §13.4.3.8 XML.setSettings ([settings])
  * @proof dafny/Settings.dfy#SetSettings
  * @proof-status proven
- * @oracle-test packages/runtime/test/pretty.test.js
+ * @oracle-test oracle/test/toxmlstring-spec.test.js
  * @param {object|null|undefined} [arg]
  */
 function setSettings(arg) {

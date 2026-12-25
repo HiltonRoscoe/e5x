@@ -12,7 +12,8 @@ const uris = new WeakMap();
 
 /**
  * @proof dafny/Types.dfy#QName
- * @proof-status axiomatized
+ * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  *   Host store for [[Name]].uri. null is None. A string, including "", is Some.
  * @param {Node} node
  * @returns {boolean}
@@ -23,7 +24,8 @@ function hasNameUri(node) {
 
 /**
  * @proof dafny/Types.dfy#QName
- * @proof-status axiomatized
+ * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @returns {string|null|undefined}
  */
@@ -33,7 +35,8 @@ function getNameUri(node) {
 
 /**
  * @proof dafny/Types.dfy#QName
- * @proof-status axiomatized
+ * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @param {string|null} uri
  */
@@ -53,7 +56,8 @@ function readDomUri(node) {
 
 /**
  * @proof dafny/Types.dfy#QName
- * @proof-status axiomatized
+ * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @returns {string|null}
  */
@@ -64,7 +68,8 @@ function elementUri(node) {
 
 /**
  * @proof dafny/Types.dfy#QName
- * @proof-status axiomatized
+ * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
  * @returns {string|null}
  */
@@ -75,7 +80,8 @@ function attributeUri(node) {
 
 /**
  * @proof dafny/Types.dfy#QName
- * @proof-status axiomatized
+ * @proof-status proven
+ * @oracle-test oracle/test/nsops.test.js
  * @param {Node} src
  * @param {Node} dst
  */

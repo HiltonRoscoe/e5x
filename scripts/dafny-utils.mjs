@@ -41,6 +41,7 @@ export const dafnyFilesForVerify = [
   path.join(repoRoot, 'dafny', 'Heap.dfy'),
   path.join(repoRoot, 'dafny', 'HeapOps.dfy'),
   path.join(repoRoot, 'dafny', 'HeapMut.dfy'),
+  path.join(repoRoot, 'dafny', 'HeapSetName.dfy'),
   path.join(repoRoot, 'dafny', 'Lemmas.dfy'),
   path.join(repoRoot, 'dafny', 'ListLemmas.dfy')
 ];
@@ -70,7 +71,8 @@ export const dafnyFilesForBuild = {
     path.join(repoRoot, 'dafny', 'Statements.dfy'),
     path.join(repoRoot, 'dafny', 'Heap.dfy'),
     path.join(repoRoot, 'dafny', 'HeapOps.dfy'),
-    path.join(repoRoot, 'dafny', 'HeapMut.dfy')
+    path.join(repoRoot, 'dafny', 'HeapMut.dfy'),
+    path.join(repoRoot, 'dafny', 'HeapSetName.dfy')
   ]
 };
 

@@ -20,6 +20,7 @@
  *
  * @proof dafny/Serialise.dfy#EscapeText
  * @proof-status proven
+ * @oracle-test oracle/test/serialise.test.js
  * @lemmas EscapeTextLenGE (|EscapeText(s)| >= |s|)
  *
  * @param {string} s
@@ -35,6 +36,7 @@ function escapeText(s) {
  *
  * @proof dafny/Serialise.dfy#EscapeAttr
  * @proof-status proven
+ * @oracle-test oracle/test/serialise.test.js
  * @lemmas EscapeAttrLenGE (|EscapeAttr(s)| >= |s|)
  *
  * @param {string} s

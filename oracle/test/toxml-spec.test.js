@@ -326,3 +326,116 @@ describe('§10.4.1 ToXMLList applied to a string', () => {
     assert.strictEqual(uriOf(nodes[1]), 'http://e');
   });
 });
+
+describe('Refinement: ToXMLFromString, ToXMLListFromString, templates, and XML names against @e5x/runtime', () => {
+  const { XML, xml, xmlList, setDefaultNamespace } = require('../../packages/runtime/src/node');
+  const { xmlNodeFromString, listNodesFromString } = require('../../packages/runtime/src/fromString');
+  const { isNCName, isXMLName } = require('../../packages/runtime/src/xmlname');
+  const { E4XXmlNames, E4XNames, E4XInitialiser } = oracle;
+  const XN = E4XXmlNames.__default;
+  const N = E4XNames.__default;
+  const Init = E4XInitialiser.__default;
+  const Hole = E4XInitialiser.HoleValue;
+
+  function summarizeDafny(node) {
+    return {
+      kind: kind(node),
+      localName: localOf(node),
+      uri: uriOf(node),
+      text: kind(node) === 'text' ? valueOf(node) : null
+    };
+  }
+
+  function summarizeRuntime(x) {
+    const k = x.nodeKind();
+    const q = x.name();
+    return {
+      kind: k,
+      localName: q ? q.localName : null,
+      uri: q ? q.uri : null,
+      text: k === 'text' ? x.toString() : null
+    };
+  }
+
+  it('Refinement: xmlNodeFromString and listNodesFromString agree with ToXMLFromString / ToXMLListFromString', () => {
+    const saved = XML.settings();
+    setDefaultNamespace('http://ns');
+    try {
+      XML.setSettings({ ignoreComments: true, ignoreProcessingInstructions: true, ignoreWhitespace: true });
+      const dNode = expectNode(toXml('<item id="1">hello</item>', 'http://ns'));
+      const rDom = xmlNodeFromString('<item id="1">hello</item>');
+      const rXml = new XML(rDom);
+      assert.deepStrictEqual(summarizeRuntime(rXml), summarizeDafny(dNode));
+      assert.strictEqual(rXml.toString(), 'hello');
+
+      const dList = expectList(toList('<a/><b/>', 'http://ns'));
+      const rNodes = listNodesFromString('<a/><b/>').map(n => new XML(n));
+      assert.deepStrictEqual(rNodes.map(summarizeRuntime), Array.from(dList).map(summarizeDafny));
+
+      // Malformed XML is rejected by both Dafny (ToXmlSyntaxError) and runtime (TypeError)
+      setDefaultNamespace('');
+      expectSyntax(toXml('<a>', ''));
+      assert.throws(() => xmlNodeFromString('<a>'), TypeError);
+    } finally {
+      XML.setSettings(saved);
+      setDefaultNamespace('');
+    }
+  });
+
+  it('Refinement: xml`` and xmlList`` tagged templates agree with Initialiser.dfy', () => {
+    const saved = XML.settings();
+    const noNs = E4XTypes.Namespace.create_Namespace(ds(''), some(ds('')));
+    setDefaultNamespace('');
+    try {
+      XML.setSettings({ ignoreComments: true, ignoreProcessingInstructions: true, ignoreWhitespace: true });
+      const dInit = Init.XmlInitialiser(
+        ds('<item>{}</item>'),
+        seq(Hole.create_HoleString(ds('a & b'))),
+        noNs,
+        defaults()
+      );
+      assert.strictEqual(dInit.is_InitNode, true);
+      const rInit = xml`<item>${'a & b'}</item>`;
+      assert.deepStrictEqual(summarizeRuntime(rInit), summarizeDafny(dInit.node));
+      assert.strictEqual(rInit.toString(), 'a & b');
+
+      const dListInit = Init.XmlListInitialiser(
+        ds('<><a/><b>{}</b></>'),
+        seq(Hole.create_HoleString(ds('2'))),
+        noNs,
+        defaults()
+      );
+      assert.strictEqual(dListInit.is_InitList, true);
+      const rListInit = xmlList`<><a/><b>${'2'}</b></>`;
+      assert.deepStrictEqual(
+        rListInit.toArray().map(summarizeRuntime),
+        Array.from(dListInit.nodes).map(summarizeDafny)
+      );
+
+      const { assembleXml, assembleXmlList } = require('../../packages/runtime/src/assemble');
+      const dAsmXml = Init.AssembleXml(ds('<item>{}</item>'), seq(Hole.create_HoleString(ds('a & b'))));
+      assert.strictEqual(dAsmXml.is_AsmOk, true);
+      assert.strictEqual(
+        assembleXml('<item>{}</item>', ['a & b']),
+        h.dafnyStr(dAsmXml.text)
+      );
+      const dAsmList = Init.AssembleXmlList(ds('<><a/><b>{}</b></>'), seq(Hole.create_HoleString(ds('2'))));
+      assert.strictEqual(dAsmList.is_AsmOk, true);
+      assert.strictEqual(
+        assembleXmlList('<><a/><b>{}</b></>', ['2']),
+        h.dafnyStr(dAsmList.text)
+      );
+    } finally {
+      XML.setSettings(saved);
+      setDefaultNamespace('');
+    }
+  });
+
+  it('Refinement: isNCName and isXMLName agree with XmlNames.dfy#NCName and Names.dfy#IsXmlName', () => {
+    for (const s of ['item', '_a', 'a-b.1', 'a:b', '1abc', '', 'xml', 'XmlName', 'a b']) {
+      assert.strictEqual(isNCName(s), XN.NCName(ds(s)), `isNCName(${JSON.stringify(s)})`);
+      assert.strictEqual(isXMLName(s), N.IsXmlName(ds(s)), `isXMLName(${JSON.stringify(s)})`);
+    }
+  });
+});
+

@@ -99,7 +99,8 @@ class QName {
    * `null` is Option.None. A string, including `""`, is Some.
    *
    * @proof dafny/Types.dfy#QName
-   * @proof-status axiomatized
+   * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
    * @returns {string|null}
    */
   get uri() { return this.#uri; }
@@ -108,7 +109,8 @@ class QName {
    * Local part of the name.
    *
    * @proof dafny/Types.dfy#QName
-   * @proof-status axiomatized
+   * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
    * @returns {string}
    */
   get localName() { return this.#localName; }
@@ -143,7 +145,8 @@ class QName {
  * Layout builder. `null` uri is None. A string uri, including `""`, is Some.
  *
  * @proof dafny/Types.dfy#QName
- * @proof-status axiomatized
+ * @proof-status proven
+ * @oracle-test oracle/test/names.test.js
  * @param {string|null} uri
  * @param {string} localName
  * @returns {QName}

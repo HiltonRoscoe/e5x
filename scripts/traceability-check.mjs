@@ -1,10 +1,12 @@
 /**
  * Annotation gate from TRACEABILITY.md §6.2.
  *
- * Every class method on XML, XMLList, QName, and Namespace, and every
- * top-level function that a runtime module exports, must carry @proof and
+ * Every class method on XML, XMLList, QName, and Namespace (including static,
+ * getter/setter, computed Symbol, and multiline signatures), and every
+ * top-level function exported by a runtime module, must carry @proof and
  * @proof-status. @proof file#name must name a Dafny declaration. Status
- * `unproven` fails the process.
+ * `unproven` fails the process, `axiomatized` requires @proof-gap, and any
+ * declared @oracle-test path must exist on disk.
  *
  * Writes traceability-matrix.json at the repo root. That file is gitignored.
  * Prints a non-failing paired-testing report. A proven declaration is paired
@@ -15,197 +17,297 @@
 import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as acorn from 'acorn';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const srcDir = path.join(repoRoot, 'packages', 'runtime', 'src');
-const dafnyDir = path.join(repoRoot, 'dafny');
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const CLASSES = new Set(['XML', 'XMLList', 'QName', 'Namespace']);
+export const STATUSES = new Set(['proven', 'axiomatized', 'unproven', 'out-of-scope']);
+export const DECL_RE = /(?:^|\n)\s*(?:ghost\s+|least\s+|greatest\s+)?(?:function|method|lemma|predicate|datatype|type|const)\s+([A-Za-z0-9_]+)\b/g;
 
-const CLASSES = new Set(['XML', 'XMLList', 'QName', 'Namespace']);
-const STATUSES = new Set(['proven', 'axiomatized', 'unproven', 'out-of-scope']);
-const DECL_RE = /(?:^|\n)\s*(?:ghost\s+|least\s+|greatest\s+)?(?:function|method|lemma|predicate|datatype|type|const)\s+([A-Za-z0-9_]+)\b/g;
-
-const files = readdirSync(srcDir).filter(f => f.endsWith('.js')).sort();
-const sources = new Map(files.map(f => [f, readFileSync(path.join(srcDir, f), 'utf8')]));
-
-const exported = new Set();
-for (const text of sources.values()) {
-  const match = text.match(/module\.exports\s*=\s*\{([^}]+)\}/);
-  if (!match) continue;
-  for (const name of match[1].match(/[A-Za-z_$][\w$]*/g) ?? []) exported.add(name);
+export function parseJs(text, file) {
+  const comments = [];
+  const ast = acorn.parse(text, {
+    ecmaVersion: 'latest',
+    sourceType: 'script',
+    onComment: comments,
+    allowReturnOutsideFunction: true
+  });
+  return { ast, comments, file };
 }
 
-/** @type {{file: string, name: string, proof: string, status: string, ecma357: string}[]} */
-const matrix = [];
-/** @type {string[]} */
-const errors = [];
+export function collectExportsFromAst(ast, out) {
+  for (const stmt of ast.body) {
+    if (stmt.type !== 'ExpressionStatement') continue;
+    const expr = stmt.expression;
+    if (expr.type !== 'AssignmentExpression' || expr.operator !== '=') continue;
+    const left = expr.left;
+    const right = expr.right;
 
-function jsdocBefore(text, index) {
-  const before = text.slice(0, index);
-  const close = before.lastIndexOf('*/');
-  if (close < 0) return null;
-  const open = before.lastIndexOf('/**', close);
-  if (open < 0) return null;
-  const between = before.slice(close + 2, index);
-  if (between.trim() !== '') return null;
-  return before.slice(open, close + 2);
+    // module.exports = { a, b: fn } or module.exports = fn
+    if (
+      left.type === 'MemberExpression' &&
+      !left.computed &&
+      left.object.type === 'Identifier' && left.object.name === 'module' &&
+      left.property.type === 'Identifier' && left.property.name === 'exports'
+    ) {
+      if (right.type === 'ObjectExpression') {
+        for (const prop of right.properties) {
+          if (prop.type !== 'Property') continue;
+          if (!prop.computed && prop.key.type === 'Identifier') out.add(prop.key.name);
+          if (prop.value.type === 'Identifier') out.add(prop.value.name);
+        }
+      } else if (right.type === 'Identifier') {
+        out.add(right.name);
+      }
+      continue;
+    }
+
+    // exports.foo = fn  or  module.exports.foo = fn
+    if (left.type === 'MemberExpression' && !left.computed && left.property.type === 'Identifier') {
+      const isExportsObj =
+        (left.object.type === 'Identifier' && left.object.name === 'exports') ||
+        (left.object.type === 'MemberExpression' &&
+          !left.object.computed &&
+          left.object.object.type === 'Identifier' && left.object.object.name === 'module' &&
+          left.object.property.type === 'Identifier' && left.object.property.name === 'exports');
+      if (isExportsObj) {
+        out.add(left.property.name);
+        if (right.type === 'Identifier') out.add(right.name);
+      }
+    }
+  }
 }
 
-function tag(doc, name) {
+export function jsdocBeforeNode(text, comments, nodeStart) {
+  let candidate = null;
+  for (const c of comments) {
+    if (c.end > nodeStart) break;
+    candidate = c;
+  }
+  if (!candidate || candidate.type !== 'Block' || !candidate.value.startsWith('*')) {
+    return null;
+  }
+  if (text.slice(candidate.end, nodeStart).trim() !== '') return null;
+  return text.slice(candidate.start, candidate.end);
+}
+
+export function extractTag(doc, name) {
   if (!doc) return null;
-  const re = new RegExp(`@${name}\\s+([^\\n@]+)`);
+  const re = new RegExp(`@${name}(?:[ \\t]+([^\\n@]+))?`);
   const match = doc.match(re);
-  if (!match) return null;
+  if (!match || !match[1]) return null;
   return match[1].replace(/\*\/\s*$/, '').trim();
 }
 
-const pairCache = new Map();
-
-function oracleTestPath(doc) {
-  const raw = tag(doc, 'oracle-test');
+export function oracleTestPath(doc) {
+  const raw = extractTag(doc, 'oracle-test');
   if (!raw) return '';
   return raw.split(/\s+/)[0];
 }
 
-function fileCallsBoth(rel) {
-  if (pairCache.has(rel)) return pairCache.get(rel);
-  const normalized = rel.replace(/\\/g, '/');
-  let paired = false;
-  if (normalized.startsWith('oracle/test/')) {
-    try {
-      const body = readFileSync(path.join(repoRoot, ...normalized.split('/')), 'utf8');
-      const hasOracle = body.includes('e4x-core.js');
-      const hasRuntime = body.includes('packages/runtime');
-      paired = hasOracle && hasRuntime;
-    } catch {
-      paired = false;
+function methodNameOf(methodNode) {
+  if (methodNode.computed) {
+    const key = methodNode.key;
+    if (
+      key.type === 'MemberExpression' &&
+      !key.computed &&
+      key.object.type === 'Identifier' && key.object.name === 'Symbol' &&
+      key.property.type === 'Identifier'
+    ) {
+      return `Symbol.${key.property.name}`;
     }
+    return null;
   }
-  pairCache.set(rel, paired);
-  return paired;
+  if (methodNode.key.type === 'Identifier') return methodNode.key.name;
+  if (methodNode.key.type === 'Literal') return String(methodNode.key.value);
+  return null;
 }
 
-function checkTarget(file, name, doc) {
-  const proof = tag(doc, 'proof');
-  const status = tag(doc, 'proof-status');
-  const ecma = tag(doc, 'ecma357') ?? '';
-  const oracleTest = oracleTestPath(doc);
-  if (!proof) errors.push(`${file}: ${name} is missing @proof`);
-  if (!status) errors.push(`${file}: ${name} is missing @proof-status`);
-  if (status && !STATUSES.has(status)) {
-    errors.push(`${file}: ${name} has @proof-status ${status}, which is not an allowed status`);
-  }
-  if (status === 'unproven') {
-    errors.push(`${file}: ${name} is @proof-status unproven`);
-  }
-  if (proof) {
-    const hash = proof.indexOf('#');
-    if (hash < 0) {
-      errors.push(`${file}: ${name} @proof must be file#name, got ${proof}`);
-    } else {
-      const rel = proof.slice(0, hash);
-      const decl = proof.slice(hash + 1).split(/\s/)[0];
-      const abs = path.join(repoRoot, rel);
-      let body = '';
-      try {
-        body = readFileSync(abs, 'utf8');
-      } catch {
-        errors.push(`${file}: ${name} @proof file does not exist: ${rel}`);
+export function extractTargetsFromAst(file, text, ast, comments, exported) {
+  const targets = [];
+  for (const stmt of ast.body) {
+    if (stmt.type === 'ClassDeclaration' && stmt.id && CLASSES.has(stmt.id.name)) {
+      for (const member of stmt.body.body) {
+        if (member.type !== 'MethodDefinition') continue;
+        const name = methodNameOf(member);
+        if (!name) continue;
+        targets.push({
+          file,
+          name,
+          doc: jsdocBeforeNode(text, comments, member.start)
+        });
       }
-      if (body) {
-        const names = new Set();
-        for (const match of body.matchAll(DECL_RE)) names.add(match[1]);
-        if (!names.has(decl)) {
+    } else if (stmt.type === 'FunctionDeclaration' && stmt.id && exported.has(stmt.id.name)) {
+      targets.push({
+        file,
+        name: stmt.id.name,
+        doc: jsdocBeforeNode(text, comments, stmt.start)
+      });
+    }
+  }
+  return targets;
+}
+
+export function runTraceabilityCheck({
+  rootDir = repoRoot,
+  srcDir = path.join(rootDir, 'packages', 'runtime', 'src'),
+  dafnyDir = path.join(rootDir, 'dafny'),
+  writeMatrix = true
+} = {}) {
+  const files = readdirSync(srcDir).filter(f => f.endsWith('.js')).sort();
+  const parsed = files.map(file => {
+    const text = readFileSync(path.join(srcDir, file), 'utf8');
+    return { file, text, ...parseJs(text, file) };
+  });
+
+  const exported = new Set();
+  for (const item of parsed) {
+    collectExportsFromAst(item.ast, exported);
+  }
+
+  /** @type {{file: string, name: string, proof: string, status: string, proofGap: string, ecma357: string, oracleTest: string}[]} */
+  const matrix = [];
+  /** @type {string[]} */
+  const errors = [];
+  const dafnyDeclCache = new Map();
+  const pairCache = new Map();
+
+  function dafnyDeclsFor(rel) {
+    if (dafnyDeclCache.has(rel)) return dafnyDeclCache.get(rel);
+    const abs = path.join(rootDir, rel);
+    let names = null;
+    try {
+      const body = readFileSync(abs, 'utf8');
+      names = new Set();
+      for (const match of body.matchAll(DECL_RE)) names.add(match[1]);
+    } catch {
+      // Leave names as null so caller reports missing Dafny file.
+    }
+    dafnyDeclCache.set(rel, names);
+    return names;
+  }
+
+  function fileCallsBoth(rel) {
+    if (pairCache.has(rel)) return pairCache.get(rel);
+    const normalized = rel.replace(/\\/g, '/');
+    let paired = false;
+    if (normalized.startsWith('oracle/test/')) {
+      try {
+        const body = readFileSync(path.join(rootDir, ...normalized.split('/')), 'utf8');
+        const hasOracle = body.includes('e4x-core.js');
+        const hasRuntime = body.includes('packages/runtime');
+        paired = hasOracle && hasRuntime;
+      } catch {
+        paired = false;
+      }
+    }
+    pairCache.set(rel, paired);
+    return paired;
+  }
+
+  function checkTarget(file, name, doc) {
+    const proof = extractTag(doc, 'proof');
+    const status = extractTag(doc, 'proof-status');
+    const proofGap = extractTag(doc, 'proof-gap') ?? '';
+    const ecma = extractTag(doc, 'ecma357') ?? '';
+    const oracleTest = oracleTestPath(doc);
+
+    if (!proof) errors.push(`${file}: ${name} is missing @proof`);
+    if (!status) errors.push(`${file}: ${name} is missing @proof-status`);
+    if (status && !STATUSES.has(status)) {
+      errors.push(`${file}: ${name} has @proof-status ${status}, which is not an allowed status`);
+    }
+    if (status === 'unproven') {
+      errors.push(`${file}: ${name} is @proof-status unproven`);
+    }
+    if (status === 'axiomatized' && !proofGap) {
+      errors.push(`${file}: ${name} is @proof-status axiomatized but is missing @proof-gap`);
+    }
+    if (oracleTest) {
+      const normalized = oracleTest.replace(/\\/g, '/');
+      const absTest = path.join(rootDir, ...normalized.split('/'));
+      if (!existsSync(absTest)) {
+        errors.push(`${file}: ${name} @oracle-test file does not exist: ${oracleTest}`);
+      }
+    }
+    if (proof) {
+      const hash = proof.indexOf('#');
+      if (hash < 0) {
+        errors.push(`${file}: ${name} @proof must be file#name, got ${proof}`);
+      } else {
+        const rel = proof.slice(0, hash);
+        const decl = proof.slice(hash + 1).split(/\s/)[0];
+        const names = dafnyDeclsFor(rel);
+        if (names === null) {
+          errors.push(`${file}: ${name} @proof file does not exist: ${rel}`);
+        } else if (!names.has(decl)) {
           errors.push(`${file}: ${name} @proof ${proof} does not match a Dafny declaration`);
         }
       }
     }
+    matrix.push({
+      file: path.posix.join('packages/runtime/src', file),
+      name,
+      proof: proof ?? '',
+      status: status ?? '',
+      proofGap,
+      ecma357: ecma,
+      oracleTest
+    });
   }
-  matrix.push({
-    file: path.posix.join('packages/runtime/src', file),
-    name,
-    proof: proof ?? '',
-    status: status ?? '',
-    ecma357: ecma,
-    oracleTest
-  });
-}
 
-for (const [file, text] of sources) {
-  const lines = text.split(/\n/);
-  let className = null;
-  let classDepth = 0;
-  let depth = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const classMatch = line.match(/^class\s+([A-Za-z0-9_]+)\b/);
-    if (classMatch) {
-      className = classMatch[1];
-      classDepth = depth;
+  for (const item of parsed) {
+    const targets = extractTargetsFromAst(item.file, item.text, item.ast, item.comments, exported);
+    for (const target of targets) {
+      checkTarget(target.file, target.name, target.doc);
     }
-    if (className && depth === classDepth && i > 0 && /^\}/.test(line)) {
-      className = null;
-    }
-    const opens = line.split('{').length - 1;
-    const closes = line.split('}').length - 1;
-
-    const inCheckedClass = className !== null && CLASSES.has(className);
-    let method = null;
-    // Methods sit one brace inside the class. Bodies are deeper, so `if (` is skipped.
-    if (inCheckedClass && depth === classDepth + 1) {
-      const methodMatch = line.match(
-        /^[ \t]+(?:async\s+)?(?:get\s+|set\s+)?(?:\[Symbol\.(\w+)\]|([A-Za-z_][\w]*))\s*\([^)]*\)\s*\{/
-      );
-      if (methodMatch) method = methodMatch[1] ? `Symbol.${methodMatch[1]}` : methodMatch[2];
-    }
-    if (!inCheckedClass && depth === 0) {
-      const fnMatch = line.match(/^function\s+([A-Za-z_][\w]*)\s*\(/);
-      if (fnMatch && exported.has(fnMatch[1])) method = fnMatch[1];
-    }
-    if (method) {
-      const index = lines.slice(0, i).join('\n').length + (i > 0 ? 1 : 0);
-      checkTarget(file, method, jsdocBefore(text, index));
-    }
-    depth += opens - closes;
-    if (className && depth <= classDepth) className = null;
   }
-}
 
-if (!existsSync(dafnyDir)) {
-  errors.push(`dafny directory does not exist: ${dafnyDir}`);
-}
-
-matrix.sort((a, b) => a.file.localeCompare(b.file) || a.name.localeCompare(b.name));
-writeFileSync(
-  path.join(repoRoot, 'traceability-matrix.json'),
-  JSON.stringify(matrix, null, 2) + '\n',
-  'utf8'
-);
-
-const unpairedProven = [];
-let axiomatized = 0;
-let outOfScope = 0;
-let pairedProven = 0;
-for (const row of matrix) {
-  if (row.status === 'axiomatized') axiomatized += 1;
-  else if (row.status === 'out-of-scope') outOfScope += 1;
-  else if (row.status === 'proven') {
-    if (row.oracleTest && fileCallsBoth(row.oracleTest)) pairedProven += 1;
-    else unpairedProven.push(row);
+  if (!existsSync(dafnyDir)) {
+    errors.push(`dafny directory does not exist: ${dafnyDir}`);
   }
-}
-process.stdout.write(
-  `paired-testing report: ${pairedProven} proven paired, ${unpairedProven.length} proven unpaired, ` +
-  `${axiomatized} axiomatized, ${outOfScope} out-of-scope.\n`
-);
-process.stdout.write('axiomatized and out-of-scope are counted and are not required to pair.\n');
-for (const row of unpairedProven) {
-  const where = row.oracleTest ? row.oracleTest : 'no @oracle-test';
-  process.stdout.write(`unpaired proven: ${row.file} ${row.name} ${row.proof} (${where})\n`);
+
+  matrix.sort((a, b) => a.file.localeCompare(b.file) || a.name.localeCompare(b.name));
+  if (writeMatrix) {
+    writeFileSync(
+      path.join(rootDir, 'traceability-matrix.json'),
+      JSON.stringify(matrix, null, 2) + '\n',
+      'utf8'
+    );
+  }
+
+  const unpairedProven = [];
+  let axiomatized = 0;
+  let outOfScope = 0;
+  let pairedProven = 0;
+  for (const row of matrix) {
+    if (row.status === 'axiomatized') axiomatized += 1;
+    else if (row.status === 'out-of-scope') outOfScope += 1;
+    else if (row.status === 'proven') {
+      if (row.oracleTest && fileCallsBoth(row.oracleTest)) pairedProven += 1;
+      else unpairedProven.push(row);
+    }
+  }
+
+  return { matrix, errors, pairedProven, unpairedProven, axiomatized, outOfScope };
 }
 
-if (errors.length) {
-  process.stderr.write(errors.join('\n') + '\n');
-  process.stderr.write(`traceability:check failed with ${errors.length} error(s).\n`);
-  process.exit(1);
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { matrix, errors, pairedProven, unpairedProven, axiomatized, outOfScope } = runTraceabilityCheck();
+  process.stdout.write(
+    `paired-testing report: ${pairedProven} proven paired, ${unpairedProven.length} proven unpaired, ` +
+    `${axiomatized} axiomatized, ${outOfScope} out-of-scope.\n`
+  );
+  process.stdout.write('axiomatized and out-of-scope are counted and are not required to pair.\n');
+  for (const row of unpairedProven) {
+    const where = row.oracleTest ? row.oracleTest : 'no @oracle-test';
+    process.stdout.write(`unpaired proven: ${row.file} ${row.name} ${row.proof} (${where})\n`);
+  }
+
+  if (errors.length) {
+    process.stderr.write(errors.join('\n') + '\n');
+    process.stderr.write(`traceability:check failed with ${errors.length} error(s).\n`);
+    process.exit(1);
+  }
+  process.stdout.write(`traceability:check passed (${matrix.length} annotated declarations).\n`);
 }
-process.stdout.write(`traceability:check passed (${matrix.length} annotated declarations).\n`);

@@ -244,3 +244,56 @@ describe('§10.6 ToXMLName', () => {
     assert.strictEqual(qLocal(attr.name), 'id');
   });
 });
+
+describe('Refinement: Convert.dfy and valueOf against @e5x/runtime', () => {
+  const { XML, XMLList, QName, xml, setDefaultNamespace } = require('../../packages/runtime/src/node');
+  const { E4XListPrototype } = oracle;
+  const LP = E4XListPrototype.__default;
+
+  it('Refinement: XML.prototype.valueOf and XMLList.prototype.valueOf return self', () => {
+    const dafnyNode = h.makeElement(oracle, 'item', [h.makeText(oracle, 'v')], []);
+    const dafnyList = _dafny.Seq.of(dafnyNode);
+    const rtXml = xml`<item>v</item>`;
+    const rtList = new XMLList([rtXml]);
+
+    assert.strictEqual(rtXml.valueOf(), rtXml);
+    assert.strictEqual(rtList.valueOf(), rtList);
+    assert.strictEqual(rtList.valueOf().length(), LP.valueOf(dafnyList).length);
+  });
+
+  it('Refinement: ToXML and ToXMLList dispatch agree with new XML / new XMLList', () => {
+    const rtXml = xml`<item>z</item>`;
+    const rtList = new XMLList([rtXml]);
+
+    const dText = h.makeText(oracle, 'z');
+    const dFromXml = C.ToXMLDispatch(Tx.create_ToXmlNode(dText));
+    const dFromList = C.ToXMLListDispatch(Tl.create_ToXmlListXml(dText));
+    assert.strictEqual(dFromXml.is_ToXmlValue, true);
+    assert.strictEqual(dFromList.is_ToXmlListValue, true);
+    assert.strictEqual(rtXml.toString(), h.dafnyStr(dFromXml.node.value));
+    assert.strictEqual(rtList.length(), dFromList.items.length);
+
+    // Invalid inputs on XMLList throw TypeError; new XML(null) yields empty text per §13.4.2
+    assert.strictEqual(C.ToXMLDispatch(Tx.create_ToXmlNull()).is_ToXmlTypeError, true);
+    assert.strictEqual(new XML(null).nodeKind(), 'text');
+    assert.strictEqual(new XML(null).toString(), '');
+    assert.strictEqual(C.ToXMLListDispatch(Tl.create_ToXmlListOtherObject()).is_ToXmlListTypeError, true);
+    assert.throws(() => new XMLList(/** @type {any} */ ({})), TypeError);
+  });
+
+  it('Refinement: ToXMLName with default namespace matches runtime QName construction', () => {
+    setDefaultNamespace('http://e');
+    try {
+      const ns = E4XTypes.Namespace.create_Namespace(ds('http://e'), none());
+      const chain = _dafny.Seq.of(Frame.create_CarriesDefault(ns));
+      const dRes = C.ToXMLName(N.create_StringName(ds('item')), chain);
+      const rQ = new QName('item');
+      assert.strictEqual(dRes.is_XmlNameQName, true);
+      assert.strictEqual(rQ.uri, qUri(dRes.q));
+      assert.strictEqual(rQ.localName, qLocal(dRes.q));
+    } finally {
+      setDefaultNamespace('');
+    }
+  });
+});
+

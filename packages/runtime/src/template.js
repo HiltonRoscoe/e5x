@@ -33,7 +33,7 @@ function quotedHole(strings) {
  * @ecma357 §11.1.4 XML initialiser
  * @proof dafny/Initialiser.dfy#XmlInitialiser
  * @proof-status proven
- * @oracle-test packages/runtime/test/literal.test.js
+ * @oracle-test oracle/test/toxml-spec.test.js
  * @param {TemplateStringsArray} strings
  * @param {...(string|XML|XMLList)} values
  * @returns {XML}
@@ -56,7 +56,7 @@ function xml(strings, ...values) {
  * @ecma357 §11.1.5 XMLList initialiser
  * @proof dafny/Initialiser.dfy#XmlListInitialiser
  * @proof-status proven
- * @oracle-test packages/runtime/test/literal.test.js
+ * @oracle-test oracle/test/toxml-spec.test.js
  * @param {TemplateStringsArray} strings
  * @param {...(string|XML|XMLList)} values
  * @returns {XMLList}

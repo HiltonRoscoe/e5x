@@ -340,7 +340,7 @@ function blocked(prop) {
  * @ecma357 §9.1.1.10 [[ResolveValue]]
  * @proof dafny/HeapMut.dfy#ListResolve
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XMLList} list
  * @param {number} fuel
  * @returns {{ kind: 'list', items: XML[], target: object|null, prop: object|null }|null}
@@ -619,7 +619,7 @@ function deleteXml(xml, prop) {
  * @ecma357 §9.2.1.2 [[Put]] (P, V)
  * @proof dafny/HeapMut.dfy#ListPut
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XMLList} list
  * @param {string|object} prop
  * @param {string|XML|XMLList} value
@@ -671,7 +671,7 @@ function unlinkListed(xml) {
  * @ecma357 §9.2.1.3 [[Delete]] (P)
  * @proof dafny/HeapMut.dfy#ListDelete
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/phase3.test.js
  * @param {XMLList} list
  * @param {string|object} prop
  * @returns {boolean}
@@ -874,7 +874,7 @@ function appendAddend(items, value) {
  * @ecma357 §11.4.1 The Addition operator, step 5
  * @proof dafny/Internal.dfy#XmlAddition
  * @proof-status proven
- * @oracle-test packages/runtime/test/edit.test.js
+ * @oracle-test oracle/test/internal.test.js
  * @param {XML|XMLList} left
  * @param {XML|XMLList} right
  * @returns {XMLList}

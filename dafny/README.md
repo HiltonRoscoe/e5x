@@ -67,10 +67,12 @@ This table maps modules. It is not a second scoreboard. The clause record is the
 | §13.4.4.17, §13.4.4.23, §13.4.4.24 | In-scope namespaces along parent ids | ✅ `Heap.dfy` |
 | §13.4.4.3, §13.4.4.18, §13.4.4.19, §13.4.4.29, §13.4.4.32, §13.4.4.33 | `appendChild`, `insertChildBefore`, `insertChildAfter`, `prependChild`, `replace`, `setChildren` | ✅ `HeapMut.dfy` |
 | §11.3.1, §11.6.1, §11.6.2 | `delete` and assignment when the base is XML or XMLList and the name is a key | ✅ `HeapMut.dfy` |
+| §13.4.4.35 | `setName` on the id store (including attribute parent step 7.b) | ✅ `HeapSetName.dfy` |
 
 The immutable `XMLNode` datatype has no parent id. These operations are proved on the modules named here:
 
 - Mutation and list targets: `HeapMut.dfy`
+- Store `setName`: `HeapSetName.dfy`
 - Store `[[DeepCopy]]`: `HeapOps.dfy` `HeapDeepCopy`
 - `ToString` / `ToXMLString`: `Serialise.dfy`
 - String constructors: `ToXml.dfy`
