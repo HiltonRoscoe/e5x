@@ -405,14 +405,29 @@ export function e5xPlugin(BaseParser) {
 
       // §11.1.2 expr::local / expr::*
       if (this.type === e5xTokTypes.doubleColon) {
+        if (base.type === 'MemberExpression' && !base.computed && base.start === startPos) {
+          this.e5xRaise(
+            this.start,
+            'E5X: qualified property access (.ns::name) is not supported; pass new QName(...) to child() or parenthesize (obj.ns)::name.'
+          );
+        }
         return this.parseQualifiedIdentifier(base, startPos, startLoc);
       }
 
-      // Peek after '.' for .@ (attribute) and .( (filter)
+      // Peek after '.' for .@ (attribute), .( (filter), and .*:: (rejected qualified property)
       if (this.type === tt.dot) {
         const dotPos = this.start;
         const afterIdx = this._skipSpaceAndComments(this.end);
         const afterDot = afterIdx < this.input.length ? this.input.charCodeAt(afterIdx) : -1;
+        if (afterDot === 42) { // '*'
+          const afterStar = this._skipSpaceAndComments(afterIdx + 1);
+          if (this.input.charCodeAt(afterStar) === 58 && this.input.charCodeAt(afterStar + 1) === 58) {
+            this.e5xRaise(
+              afterStar,
+              'E5X: qualified property access (.*::name) is not supported; pass new QName(...) to child().'
+            );
+          }
+        }
         if (afterDot === 64 || afterDot === 40) { // '@' or '('
           this.next(); // consume '.'
           if (this.type === e5xTokTypes.at) {
