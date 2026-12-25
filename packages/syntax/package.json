@@ -23,7 +23,10 @@
       "types": "./src/index.d.ts",
       "default": "./src/transform.js"
     },
-    "./vite": "./src/vite.js",
+    "./vite": {
+      "types": "./src/index.d.ts",
+      "default": "./src/vite.js"
+    },
     "./register": "./src/register.js"
   },
   "repository": {

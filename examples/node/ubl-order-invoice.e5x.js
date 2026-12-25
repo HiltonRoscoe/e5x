@@ -17,10 +17,9 @@
  * (UNCL 1001). This subset has no tax, so the tax-exclusive amount equals
  * the sum of the line amounts.
  *
- * UBL amounts carry a required currencyID attribute, and quantities carry
- * unitCode. toXMLString rejects an attribute whose namespace uri is null,
- * so currency is cbc:DocumentCurrencyCode and the quantity is element text.
- * This file does not run the UBL schema.
+ * For brevity this subset omits UBL attributes such as currencyID and
+ * unitCode; currency is carried in cbc:DocumentCurrencyCode and quantity is
+ * element text. This file does not run the UBL schema.
  */
 import { createRequire } from 'node:module';
 import { setDOMParser, setOwnerDocument, XML, Namespace } from '@e5x/runtime';
@@ -161,8 +160,8 @@ const invoice = <Invoice xmlns:cac={CAC} xmlns:cbc={CBC}>
   </cac:AccountingCustomerParty>
 </Invoice>;
 
-for (const line of priced) invoice.appendChild(invoiceLine(line));
 invoice.appendChild(monetaryTotal(payable));
+for (const line of priced) invoice.appendChild(invoiceLine(line));
 
 if (invoice.namespace().uri !== INVOICE) fail('invoice namespace');
 if (invoice.ID.toString() !== 'INV-2026-014') fail('invoice id');

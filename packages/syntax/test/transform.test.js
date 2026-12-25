@@ -10,8 +10,9 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { describe, it } from 'node:test';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -19,6 +20,12 @@ import { transform, transformWithMap } from '../src/transform.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..', '..');
+
+function makeTempE5xDir(prefix) {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  symlinkSync(path.join(repo, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
+  return dir;
+}
 
 function code(source) {
   return transform(source);
@@ -119,7 +126,7 @@ describe('§11.1.2 qualified identifier', () => {
   });
 
   it('runs a string, a string variable, a null-uri QName, and *', () => {
-    const dir = mkdtempSync(path.join(repo, '.e5x-qual-'));
+    const dir = makeTempE5xDir('.e5x-qual-');
     const file = path.join(dir, 'qual.e5x.js');
     writeFileSync(file, [
       "import '@e5x/runtime/node';",
@@ -287,7 +294,7 @@ describe('§11.6.3 compound assignment (+=)', () => {
   });
 
   it('preserves attributes and appends nodes at runtime under the Node loader', () => {
-    const dir = mkdtempSync(path.join(repo, '.e5x-plusassign-'));
+    const dir = makeTempE5xDir('.e5x-plusassign-');
     const file = path.join(dir, 'plusassign.e5x.js');
     writeFileSync(file, [
       "import '@e5x/runtime/node';",
@@ -371,7 +378,7 @@ describe('§12.1 default xml namespace', () => {
   });
 
   it('restores the outer uri after the nested function returns', () => {
-    const dir = mkdtempSync(path.join(repo, '.e5x-scope-'));
+    const dir = makeTempE5xDir('.e5x-scope-');
     const file = path.join(dir, 'scope.e5x.js');
     writeFileSync(file, [
       "import '@e5x/runtime/node';",
@@ -458,7 +465,7 @@ describe('§12.3 for each', () => {
   });
 
   it('runs the value sequence, not the children', () => {
-    const dir = mkdtempSync(path.join(repo, '.e5x-each-'));
+    const dir = makeTempE5xDir('.e5x-each-');
     const file = path.join(dir, 'each.e5x.js');
     writeFileSync(file, [
       "import '@e5x/runtime/node';",

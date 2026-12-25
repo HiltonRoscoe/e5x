@@ -105,6 +105,26 @@ function isFunctionNode(node) {
     node.type === 'ArrowFunctionExpression';
 }
 
+function isSideEffectFreeLhs(node) {
+  if (!node) return false;
+  if (node.type === 'Identifier' || node.type === 'ThisExpression' || node.type === 'Super') {
+    return true;
+  }
+  if (node.type === 'MemberExpression') {
+    if (!isSideEffectFreeLhs(node.object)) return false;
+    if (!node.computed) return true;
+    return node.property.type === 'Identifier' || node.property.type === 'Literal';
+  }
+  if (
+    node.type === 'XMLDescendantExpression' ||
+    node.type === 'XMLAttributeExpression' ||
+    node.type === 'XMLFilterExpression'
+  ) {
+    return isSideEffectFreeLhs(node.object);
+  }
+  return false;
+}
+
 function findTokenOutsideComments(source, token, from, to) {
   let i = from;
   while (i < to) {
@@ -517,6 +537,41 @@ function runTransform(source) {
       case 'AssignmentExpression': {
         if (node.operator === '+=' && isXmlLiteral(node.right)) {
           const addFn = helpers.use('addXml');
+          if (node.left.type === 'MemberExpression' && !isSideEffectFreeLhs(node.left)) {
+            visit(node.left.object);
+            if (node.left.computed) visit(node.left.property);
+            if (node.left.computed) {
+              const lbrackIdx = findTokenOutsideComments(source, '[', node.left.object.end, node.left.property.start);
+              const rbrackIdx = source.lastIndexOf(']', node.left.end - 1);
+              const prefix = `(($o, $k, $v) => ($o[$k] = ${addFn}($o[$k], $v)))(`;
+              if (node.start < node.left.start) {
+                ms.overwrite(node.start, node.left.start, prefix, { contentOnly: true });
+              } else {
+                ms.appendRight(node.left.start, prefix);
+              }
+              ms.overwrite(lbrackIdx, lbrackIdx + 1, ', ', { contentOnly: true });
+              ms.overwrite(rbrackIdx, node.right.start, ', ', { contentOnly: true });
+            } else {
+              const prop = node.left.property.type === 'PrivateIdentifier'
+                ? '#' + node.left.property.name
+                : node.left.property.name;
+              const dotIdx = findTokenOutsideComments(source, '.', node.left.object.end, node.left.property.start);
+              const prefix = `(($o, $v) => ($o.${prop} = ${addFn}($o.${prop}, $v)))(`;
+              if (node.start < node.left.start) {
+                ms.overwrite(node.start, node.left.start, prefix, { contentOnly: true });
+              } else {
+                ms.appendRight(node.left.start, prefix);
+              }
+              ms.overwrite(dotIdx, node.right.start, ', ', { contentOnly: true });
+            }
+            if (node.right.end < node.end) {
+              ms.overwrite(node.right.end, node.end, ')', { contentOnly: true });
+            } else {
+              ms.prependLeft(node.end, ')');
+            }
+            visit(node.right);
+            return;
+          }
           visit(node.left);
           const lhsCode = ms.slice(node.left.start, node.left.end);
           const opIdx = findTokenOutsideComments(source, '+=', node.left.end, node.right.start);

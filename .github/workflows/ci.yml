@@ -67,5 +67,6 @@ jobs:
           name: dafny-oracle
           path: oracle/
       - run: npm run lint --if-present
+      - run: npm run typecheck
       - run: npm run test --if-present
       - run: npm run fiddle:test
