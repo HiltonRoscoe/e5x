@@ -301,15 +301,57 @@ module E4XXmlParse {
     else Some(DropPrefix(scope, prefix) + [NsItem(prefix, uri)])
   }
 
-  function ApplyDecls(scope: seq<NsItem>, raw: seq<RawAttr>): Option<seq<NsItem>>
+  predicate SeenPrefix(seen: seq<Option<string>>, prefix: Option<string>)
+    decreases seen
+  {
+    |seen| > 0 && (seen[0] == prefix || SeenPrefix(seen[1..], prefix))
+  }
+
+  // XML 1.0 Fifth Edition §3.1 (WFC: Unique Att Spec) and Namespaces in XML 1.0
+  // Third Edition §3: a start-tag must not contain duplicate xmlns or
+  // xmlns:prefix declarations. Nested child elements start with seen == [], so
+  // ancestor shadowing remains valid.
+  // Rationale: Tracking per-tag declared prefixes in `seen` rejects duplicate
+  // declarations cleanly before resolving names and attributes.
+  // Deviation: None.
+  function ApplyDeclsSeen(
+    scope: seq<NsItem>,
+    raw: seq<RawAttr>,
+    seen: seq<Option<string>>
+  ): Option<seq<NsItem>>
     decreases raw
   {
     if |raw| == 0 then Some(scope)
-    else if raw[0].PlainAttr? then ApplyDecls(scope, raw[1..])
+    else if raw[0].PlainAttr? then ApplyDeclsSeen(scope, raw[1..], seen)
+    else if SeenPrefix(seen, raw[0].nsPrefix) then None
     else
       match ApplyDecl(scope, raw[0].nsPrefix, raw[0].nsUri)
       case None => None
-      case Some(next) => ApplyDecls(next, raw[1..])
+      case Some(next) => ApplyDeclsSeen(next, raw[1..], seen + [raw[0].nsPrefix])
+  }
+
+  function ApplyDecls(scope: seq<NsItem>, raw: seq<RawAttr>): Option<seq<NsItem>> {
+    ApplyDeclsSeen(scope, raw, [])
+  }
+
+  // XML 1.0 §3.1 WFC: Unique Att Spec — duplicate default or prefixed xmlns
+  // declarations on the same element are rejected, while child shadowing is kept.
+  lemma DuplicateXmlnsRejected()
+    ensures ApplyDecls(
+      [NsItem(Some("xml"), XmlNs)],
+      [NsDecl(None, "urn:a"), NsDecl(None, "urn:b")]
+    ).None?
+    ensures ApplyDecls(
+      [NsItem(Some("xml"), XmlNs)],
+      [NsDecl(Some("p"), "urn:a"), NsDecl(Some("p"), "urn:b")]
+    ).None?
+    ensures ApplyDecls(
+      [NsItem(Some("xml"), XmlNs), NsItem(Some("p"), "urn:a")],
+      [NsDecl(Some("p"), "urn:b")]
+    ).Some?
+  {
+    assert SeenPrefix([None], None);
+    assert SeenPrefix([Some("p")], Some("p"));
   }
 
   function FindNs(scope: seq<NsItem>, prefix: Option<string>): Option<string>

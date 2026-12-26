@@ -225,4 +225,139 @@ module E4XHeapSetName {
       updated.inScopeNamespaces;
   }
 
+  // -------------------------------------------------------------------------
+  // §13.4.4.36 XML.prototype.setNamespace(ns) on the Phase 3 store.
+  //
+  // Spec: ECMA-357 2nd Edition §13.4.4.36 steps 1–5.
+  // Step 1: Text, comment, and processing-instruction return unchanged.
+  // Steps 2–3: Replace [[Name]] with QName(Some(ns2.uri), localName).
+  // Step 4: For an attribute, if [[Parent]] != null, call
+  //   [[Parent]].[[AddInScopeNamespace]](ns2).
+  // Step 5: For an element, call x.[[AddInScopeNamespace]](ns2).
+  // Rationale: Names.dfy#SetNamespace operates on parentless XMLNode and cannot
+  // execute step 4.b. HeapSetNamespace closes step 4.b on the Phase 3 store.
+  // Deviation: None.
+  // -------------------------------------------------------------------------
+  function {:opaque} HeapSetNamespaceLocal(
+    store: seq<Slot>, id: Id, ns: Namespace
+  ): seq<Slot>
+    requires WellFormedStore(store) && id < |store|
+    ensures WellFormedStore(HeapSetNamespaceLocal(store, id, ns))
+    ensures |HeapSetNamespaceLocal(store, id, ns)| == |store|
+    ensures HeapSetNamespaceLocal(store, id, ns)[id].kind == store[id].kind
+    ensures HeapSetNamespaceLocal(store, id, ns)[id].value == store[id].value
+    ensures HeapSetNamespaceLocal(store, id, ns)[id].parent == store[id].parent
+    ensures HeapSetNamespaceLocal(store, id, ns)[id].childIds == store[id].childIds
+    ensures HeapSetNamespaceLocal(store, id, ns)[id].attributeIds == store[id].attributeIds
+    ensures HeapSetNamespaceLocal(store, id, ns)[id].depth == store[id].depth
+    ensures (store[id].kind != Element && store[id].kind != Attribute) || store[id].name.None? ==>
+      HeapSetNamespaceLocal(store, id, ns) == store
+    ensures (store[id].kind == Element || store[id].kind == Attribute) && store[id].name.Some? ==>
+      HeapSetNamespaceLocal(store, id, ns)[id].name ==
+        Some(QName(Some(ns.uri), store[id].name.value.localName))
+    ensures store[id].kind != Element ==>
+      HeapSetNamespaceLocal(store, id, ns)[id].inScopeNamespaces ==
+        store[id].inScopeNamespaces
+    ensures {:trigger HeapSetNamespaceLocal(store, id, ns)}
+      store[id].kind == Element ==>
+        HeapSetNamespaceLocal(store, id, ns)[id].inScopeNamespaces ==
+          SetNamespace(ShallowNode(store[id]), ns).inScopeNamespaces
+    ensures forall j: nat {:trigger HeapSetNamespaceLocal(store, id, ns)[j]} |
+        j < |store| && j != id ::
+      HeapSetNamespaceLocal(store, id, ns)[j] == store[j]
+  {
+    if (store[id].kind != Element && store[id].kind != Attribute) || store[id].name.None? then store
+    else
+      assert ShapeOk(store[id]);
+      var node := ShallowNode(store[id]);
+      var updated := SetNamespace(node, ns);
+      assert updated.name == Some(QName(Some(ns.uri), store[id].name.value.localName));
+      var store1 := SetSlotName(store, id, updated.name.value);
+      if store[id].kind == Element then
+        assert store1[id].kind == Element;
+        SetNamespaces(store1, id, updated.inScopeNamespaces)
+      else
+        assert updated.inScopeNamespaces == store[id].inScopeNamespaces;
+        store1
+  }
+
+  function {:opaque} HeapSetNamespace(
+    store: seq<Slot>, id: Id, ns: Namespace
+  ): seq<Slot>
+    requires WellFormedStore(store) && id < |store|
+    ensures WellFormedStore(HeapSetNamespace(store, id, ns))
+    ensures |HeapSetNamespace(store, id, ns)| == |store|
+    ensures HeapSetNamespace(store, id, ns)[id].kind == store[id].kind
+    ensures HeapSetNamespace(store, id, ns)[id].value == store[id].value
+    ensures HeapSetNamespace(store, id, ns)[id].parent == store[id].parent
+    ensures HeapSetNamespace(store, id, ns)[id].childIds == store[id].childIds
+    ensures HeapSetNamespace(store, id, ns)[id].attributeIds == store[id].attributeIds
+    ensures HeapSetNamespace(store, id, ns)[id].depth == store[id].depth
+    ensures (store[id].kind != Element && store[id].kind != Attribute) || store[id].name.None? ==>
+      HeapSetNamespace(store, id, ns) == store
+    ensures (store[id].kind == Element || store[id].kind == Attribute) && store[id].name.Some? ==>
+      HeapSetNamespace(store, id, ns)[id].name ==
+        Some(QName(Some(ns.uri), store[id].name.value.localName))
+    ensures !(store[id].kind == Attribute && store[id].parent.Some?) ==>
+      HeapSetNamespace(store, id, ns) == HeapSetNamespaceLocal(store, id, ns)
+    ensures store[id].kind == Attribute && store[id].parent.Some? ==>
+      HeapSetNamespace(store, id, ns) ==
+        HeapAddInScope(
+          HeapSetNamespaceLocal(store, id, ns),
+          store[id].parent.value,
+          NamespaceCopy(ns))
+    ensures forall j: nat {:trigger HeapSetNamespace(store, id, ns)[j]} |
+        j < |store| && j != id &&
+        !(store[id].kind == Attribute && store[id].parent == Some(j)) ::
+      HeapSetNamespace(store, id, ns)[j] == store[j]
+  {
+    var store1 := HeapSetNamespaceLocal(store, id, ns);
+    if store[id].kind == Attribute && store[id].parent.Some? then
+      var ns2 := NamespaceCopy(ns);
+      var p := store1[id].parent.value;
+      assert store1[id].parent == store[id].parent;
+      assert p != id;
+      ParentSlotIndex(store1, id);
+      var store2 := HeapAddInScope(store1, p, ns2);
+      HeapAddInScopeOthers(store1, p, ns2, id);
+      assert store2[id] == store1[id];
+      forall j: nat | j < |store| && j != id && j != p
+        ensures store2[j] == store[j]
+      {
+        HeapAddInScopeOthers(store1, p, ns2, j);
+        assert store2[j] == store1[j];
+        assert store1[j] == store[j];
+      }
+      store2
+    else
+      store1
+  }
+
+  // §13.4.4.36 step 4.b: setting a prefixed namespace on an attribute with a
+  // parent records that namespace on the parent element; an undefined prefix
+  // leaves the parent's inScopeNamespaces unchanged.
+  lemma AttrSetNamespaceReachesParent(store: seq<Slot>, aId: Id, pId: Id)
+    requires WellFormedStore(store) && aId < |store| && pId < |store|
+    requires store[aId].kind == Attribute && store[aId].parent == Some(pId)
+    requires store[pId].kind == Element && store[pId].inScopeNamespaces == []
+    ensures var pref := Namespace("urn:attr", Some("p"));
+      HeapSetNamespace(store, aId, pref)[pId].inScopeNamespaces == [pref] &&
+      HeapSetNamespace(store, aId, pref)[aId].name ==
+        Some(QName(Some("urn:attr"), store[aId].name.value.localName))
+    ensures var unpref := Namespace("urn:attr", None);
+      HeapSetNamespace(store, aId, unpref)[pId].inScopeNamespaces == []
+  {
+    var pref := Namespace("urn:attr", Some("p"));
+    var s1 := HeapSetNamespaceLocal(store, aId, pref);
+    assert s1[pId] == store[pId];
+    var pNode := ShallowNode(s1[pId]);
+    assert AddInScopeNamespace(pNode, pref).inScopeNamespaces == [pref];
+    assert HeapAddInScope(s1, pId, pref)[pId].inScopeNamespaces == [pref];
+
+    var unpref := Namespace("urn:attr", None);
+    var s2 := HeapSetNamespaceLocal(store, aId, unpref);
+    assert s2[pId] == store[pId];
+    assert HeapAddInScope(s2, pId, unpref) == s2;
+  }
+
 }

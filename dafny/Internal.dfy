@@ -34,6 +34,7 @@ module E4XInternal {
   import opened E4XTypes
   import opened E4XCore
   import opened E4XPrototype
+  import opened E4XSettings
   import opened E4XSerialise
   import E4XListPrototype
   import E4XNames
@@ -154,6 +155,33 @@ module E4XInternal {
   {
     if E4XListPrototype.hasSimpleContent(list) then ToStringListSimple(list)
     else ToStringListXml(list)
+  }
+
+  // §10.1.2 ToString applied to the XMLList type (full spec).
+  // Spec: ECMA-357 2nd Edition §10.1.2.
+  // Step 1: If list.hasSimpleContent(), concatenate ToString of each item
+  //   that is not a comment or processing-instruction.
+  // Step 2: Otherwise return ToXMLString(list) (§10.2.2 ToXMLStringList with
+  //   active XMLSettings) when SerializableList(list), falling back to
+  //   ToStringListXml only for non-serializable prototype nodes.
+  // Rationale: Closes §10.1.2 step 2 while keeping legacy ToStringList intact.
+  // Deviation: None for SerializableList inputs.
+  function ToStringListFull(list: XMLList, opts: XMLSettings): string
+    requires WellFormedList(list)
+    ensures |list| == 0 ==> ToStringListFull(list, opts) == ""
+  {
+    if E4XListPrototype.hasSimpleContent(list) then ToStringListSimple(list)
+    else if SerializableList(list) then ToXMLStringList(list, [], opts)
+    else ToStringListXml(list)
+  }
+
+  lemma ToStringListFullUsesSpecSerialiser(list: XMLList, opts: XMLSettings)
+    requires WellFormedList(list)
+    ensures E4XListPrototype.hasSimpleContent(list) ==>
+      ToStringListFull(list, opts) == ToStringListSimple(list)
+    ensures !E4XListPrototype.hasSimpleContent(list) && SerializableList(list) ==>
+      ToStringListFull(list, opts) == ToXMLStringList(list, [], opts)
+  {
   }
 
   // -------------------------------------------------------------------------
@@ -820,6 +848,111 @@ module E4XInternal {
       assert WellFormedList([list[0]]);
       ConcatWellFormed([list[0]], rest);
       [list[0]] + rest
+  }
+
+  // Normalized sequence invariant: no empty Text node and no two adjacent Text
+  // nodes. Proved for both §13.4.4.26 Normalize and §13.5.4.16 NormalizeList.
+  predicate NormalizedSeq(cs: seq<XMLNode>) {
+    (forall i | 0 <= i < |cs| :: cs[i].kind == Text ==> |cs[i].value| > 0) &&
+    (forall i | 0 <= i && i + 1 < |cs| :: !(cs[i].kind == Text && cs[i + 1].kind == Text))
+  }
+
+  lemma ConsNormalized(x: XMLNode, rest: seq<XMLNode>)
+    requires NormalizedSeq(rest)
+    requires x.kind == Text ==> |x.value| > 0 && (|rest| > 0 ==> rest[0].kind != Text)
+    ensures NormalizedSeq([x] + rest)
+  {
+    var res := [x] + rest;
+    forall i | 0 <= i < |res| ensures res[i].kind == Text ==> |res[i].value| > 0 {
+      if i == 0 {
+        assert res[0] == x;
+      } else {
+        assert res[i] == rest[i - 1];
+      }
+    }
+    forall i | 0 <= i && i + 1 < |res| ensures !(res[i].kind == Text && res[i + 1].kind == Text) {
+      if i == 0 {
+        assert res[0] == x && res[1] == rest[0];
+      } else {
+        assert res[i] == rest[i - 1] && res[i + 1] == rest[i];
+      }
+    }
+  }
+
+  lemma NormalizeChildrenNormalized(cs: seq<XMLNode>)
+    requires GoodChildren(cs)
+    ensures NormalizedSeq(NormalizeChildren(cs))
+    ensures |cs| > 0 && cs[0].kind != Text ==>
+      |NormalizeChildren(cs)| > 0 && NormalizeChildren(cs)[0].kind != Text
+    decreases ChildrenSize(cs), 1
+  {
+    if |cs| == 0 {
+    } else if cs[0].kind == Element {
+      NormalizeChildrenNormalized(cs[1..]);
+      ConsNormalized(Normalize(cs[0]), NormalizeChildren(cs[1..]));
+    } else if cs[0].kind == Text {
+      NormalizeTextNormalized(cs);
+    } else {
+      NormalizeChildrenNormalized(cs[1..]);
+      ConsNormalized(cs[0], NormalizeChildren(cs[1..]));
+    }
+  }
+
+  lemma NormalizeTextNormalized(cs: seq<XMLNode>)
+    requires |cs| > 0 && cs[0].kind == Text && GoodChildren(cs)
+    ensures NormalizedSeq(NormalizeText(cs))
+    decreases ChildrenSize(cs), 0
+  {
+    if |cs| > 1 && cs[1].kind == Text {
+      var merged := cs[0].(value := cs[0].value + cs[1].value);
+      var cs1 := [merged] + cs[2..];
+      assert NodeSize(merged) == 1;
+      assert ChildrenSize(cs) ==
+        NodeSize(cs[0]) + NodeSize(cs[1]) + ChildrenSize(cs[2..]);
+      assert ChildrenSize(cs1) == NodeSize(merged) + ChildrenSize(cs[2..]);
+      NormalizeTextNormalized(cs1);
+    } else if |cs[0].value| == 0 {
+      NormalizeChildrenNormalized(cs[1..]);
+    } else {
+      NormalizeChildrenNormalized(cs[1..]);
+      ConsNormalized(cs[0], NormalizeChildren(cs[1..]));
+    }
+  }
+
+  lemma NormalizeListNormalized(list: XMLList)
+    requires WellFormedList(list)
+    ensures NormalizedSeq(NormalizeList(list))
+    ensures |list| > 0 && list[0].kind != Text ==>
+      |NormalizeList(list)| > 0 && NormalizeList(list)[0].kind != Text
+    decreases |list|
+  {
+    if |list| == 0 {
+    } else if list[0].kind == Element {
+      WellFormedListDrop(list);
+      NormalizeListNormalized(list[1..]);
+      ConsNormalized(Normalize(list[0]), NormalizeList(list[1..]));
+    } else if list[0].kind == Text {
+      if |list| > 1 && list[1].kind == Text {
+        MergedTextWellFormed(list[0], list[1]);
+        var merged := list[0].(value := list[0].value + list[1].value);
+        WellFormedListSkipTwo(list);
+        ConcatWellFormed([merged], list[2..]);
+        NormalizeListNormalized([merged] + list[2..]);
+      } else if |list[0].value| == 0 {
+        if |list| > 1 {
+          WellFormedListDrop(list);
+          NormalizeListNormalized(list[1..]);
+        }
+      } else {
+        WellFormedListDrop(list);
+        NormalizeListNormalized(list[1..]);
+        ConsNormalized(list[0], NormalizeList(list[1..]));
+      }
+    } else {
+      WellFormedListDrop(list);
+      NormalizeListNormalized(list[1..]);
+      ConsNormalized(list[0], NormalizeList(list[1..]));
+    }
   }
 
 }

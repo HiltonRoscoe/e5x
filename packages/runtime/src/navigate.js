@@ -6,7 +6,7 @@
 // child() accepts a canonical digit string only.
 
 const { QName } = require('./QName');
-const { elementUri, attributeUri } = require('./nameuri');
+const { hasNameUri, elementUri, attributeUri } = require('./nameuri');
 
 const FILTER_MSG =
   'E5X: filter accepts { true: true }, { false: true }, { kind }, { localName }, ' +
@@ -16,8 +16,10 @@ const NODE_KINDS = new Set([
   'element', 'attribute', 'text', 'comment', 'processing-instruction'
 ]);
 
+// ECMA-357 §10.6.1 step 1, §13.4.4.6 step 1; ECMA-262 §7.1.7 ToUint32:
+// canonical decimal uint32 string in [0, 2^32 - 1].
 function isCanonicalDigits(s) {
-  return typeof s === 'string' && /^(0|[1-9]\d*)$/.test(s);
+  return typeof s === 'string' && /^(0|[1-9]\d*)$/.test(s) && Number(s) < 4294967296;
 }
 
 function isDigitChar(c) {
@@ -195,93 +197,140 @@ function descendantsList(list, name) {
   return new XMLList(out);
 }
 
-function attributesNamed(xml, attributeName) {
+function attributesNamed(xml, localName, uri) {
   const { XML } = require('./XML');
   const { XMLList: List } = require('./XMLList');
   const node = xml.domNode;
   if (node.nodeType !== 1) return new List([]);
   const out = [];
   for (const attr of Array.from(node.attributes)) {
-    if (attrMatches(attr, attributeName, '')) out.push(new XML(attr));
+    if (attrMatches(attr, localName, uri)) out.push(new XML(attr));
   }
   return new List(out);
 }
 
+function attributeKey(attributeName) {
+  if (attributeName instanceof QName) {
+    return { localName: attributeName.localName, uri: attributeName.uri };
+  }
+  if (typeof attributeName === 'string') {
+    return { localName: attributeName, uri: '' };
+  }
+  throw new TypeError('E5X: attribute expects a string or QName attribute name.');
+}
+
 /**
  * @ecma357 §13.4.4.4 XML.prototype.attribute (attributeName)
- * @proof dafny/Prototype.dfy#attribute
+ * @proof dafny/Accessors.dfy#AttributeByName
  * @proof-status proven
  * @oracle-test oracle/test/internal.test.js
  * @param {import('./XML').XML} xml
- * @param {string} attributeName
+ * @param {string|QName} attributeName
  * @returns {import('./XMLList').XMLList}
  */
 function attributeByName(xml, attributeName) {
-  if (typeof attributeName !== 'string') {
-    throw new TypeError('E5X: attribute expects a string attribute name.');
-  }
-  return attributesNamed(xml, attributeName);
+  const key = attributeKey(attributeName);
+  return attributesNamed(xml, key.localName, key.uri);
 }
 
 /**
  * @ecma357 §13.5.4.2 XMLList.prototype.attribute (attributeName)
- * @proof dafny/Internal.dfy#ListAttribute
+ * @proof dafny/Accessors.dfy#ListAttributeByName
  * @proof-status proven
  * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
- * @param {string} attributeName
+ * @param {string|QName} attributeName
  * @returns {import('./XMLList').XMLList}
  */
 function attributeList(list, attributeName) {
-  if (typeof attributeName !== 'string') {
-    throw new TypeError('E5X: attribute expects a string attribute name.');
-  }
+  const key = attributeKey(attributeName);
   const { XMLList } = require('./XMLList');
   const out = [];
-  for (const item of list.toArray()) out.push(...attributesNamed(item, attributeName).toArray());
+  for (const item of list.toArray()) {
+    out.push(...attributesNamed(item, key.localName, key.uri).toArray());
+  }
+  return new XMLList(out);
+}
+
+function childQueryKey(propertyName) {
+  if (typeof propertyName === 'number') {
+    if (Number.isSafeInteger(propertyName) && propertyName >= 0 && propertyName < 4294967296) {
+      return { kind: 'numeric', digits: String(propertyName) };
+    }
+    throw new TypeError('E5X: child expects a uint32 index, string, or QName.');
+  }
+  if (propertyName instanceof QName) {
+    return { kind: 'child', localName: propertyName.localName, uri: propertyName.uri };
+  }
+  if (typeof propertyName !== 'string') {
+    throw new TypeError('E5X: child expects a uint32 index, string, or QName.');
+  }
+  if (isCanonicalDigits(propertyName)) {
+    return { kind: 'numeric', digits: propertyName };
+  }
+  if (propertyName.startsWith('@')) {
+    return { kind: 'attr', localName: propertyName.slice(1), uri: '' };
+  }
+  if (propertyName === '*') {
+    return { kind: 'child', localName: '*', uri: null };
+  }
+  if (otherNumericSpelling(propertyName)) {
+    throw new TypeError(
+      'E5X: child does not query a numeric spelling such as 1.0, 0x10, or 1e2.'
+    );
+  }
+  const walked = require('./settings').getDefaultNamespace();
+  return { kind: 'child', localName: propertyName, uri: walked.uri };
+}
+
+function directChildrenMatching(xml, key) {
+  const { XML } = require('./XML');
+  const { XMLList } = require('./XMLList');
+  if (key.kind === 'numeric') {
+    const kids = xml.children();
+    if (!canonicalInRange(key.digits, kids.length())) return new XMLList([]);
+    return kids._get(key.digits);
+  }
+  if (key.kind === 'attr') {
+    return attributesNamed(xml, key.localName, key.uri);
+  }
+  const node = xml.domNode;
+  if (node.nodeType !== 1) return new XMLList([]);
+  const out = [];
+  for (const child of Array.from(node.childNodes)) {
+    if (childMatches(child, key.localName, key.uri)) out.push(new XML(child));
+  }
   return new XMLList(out);
 }
 
 /**
  * @ecma357 §13.4.4.6 XML.prototype.child (propertyName)
- * @proof dafny/Internal.dfy#ChildIndex
+ * @proof dafny/Accessors.dfy#ChildByName
  * @proof-status proven
  * @oracle-test oracle/test/internal.test.js
  * @param {import('./XML').XML} xml
- * @param {string} propertyName
+ * @param {string|number|QName} propertyName
  * @returns {import('./XMLList').XMLList}
  */
 function childByIndex(xml, propertyName) {
-  const { XMLList } = require('./XMLList');
-  if (!isCanonicalDigits(propertyName)) {
-    throw new TypeError(
-      'E5X: child accepts a canonical digit string ("0", "1", …). Other spellings are outside this method.'
-    );
-  }
-  const kids = xml.children();
-  if (!canonicalInRange(propertyName, kids.length())) return new XMLList([]);
-  return kids._get(propertyName);
+  return directChildrenMatching(xml, childQueryKey(propertyName));
 }
 
 /**
  * @ecma357 §13.5.4.4 XMLList.prototype.child (propertyName)
- * @proof dafny/Internal.dfy#ChildIndexList
+ * @proof dafny/Accessors.dfy#ChildListByName
  * @proof-status proven
  * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
- * @param {string} propertyName
+ * @param {string|number|QName} propertyName
  * @returns {import('./XMLList').XMLList}
  */
 function childList(list, propertyName) {
   const { XMLList } = require('./XMLList');
-  if (!isCanonicalDigits(propertyName)) {
-    throw new TypeError(
-      'E5X: child accepts a canonical digit string ("0", "1", …). Other spellings are outside this method.'
-    );
-  }
+  const key = childQueryKey(propertyName);
   const out = [];
   for (const item of list.toArray()) {
-    const found = childByIndex(item, propertyName);
+    const found = directChildrenMatching(item, key);
     if (found.length() > 0) out.push(...found.toArray());
   }
   return new XMLList(out);
@@ -659,6 +708,149 @@ function forEachValues(base) {
   throw new TypeError('E5X: for each expects an XML value or an XMLList.');
 }
 
+function elementUriMatches(node, uri, explicitQName) {
+  if (uri === null) return true;
+  if (hasNameUri(node)) return elementUri(node) === uri;
+  if (!explicitQName && uri === '') return true;
+  return elementUri(node) === uri;
+}
+
+function elementsKey(name) {
+  if (name === undefined || name === '*') {
+    return { kind: 'element', localName: '*', uri: null, explicitQName: false };
+  }
+  if (name instanceof QName) {
+    return { kind: 'element', localName: name.localName, uri: name.uri, explicitQName: true };
+  }
+  if (typeof name !== 'string') {
+    throw new TypeError('E5X: elements expects no name, a string, or a QName.');
+  }
+  if (isCanonicalDigits(name)) {
+    throw new TypeError('E5X: elements rejects a canonical uint32 integer name.');
+  }
+  if (name.startsWith('@')) {
+    return { kind: 'none' };
+  }
+  if (otherNumericSpelling(name)) {
+    throw new TypeError('E5X: elements does not query a numeric spelling such as 1.0, 0x10, or 1e2.');
+  }
+  const walked = require('./settings').getDefaultNamespace();
+  return { kind: 'element', localName: name, uri: walked.uri, explicitQName: false };
+}
+
+function directElementsMatching(xml, key) {
+  const { XML } = require('./XML');
+  const { XMLList } = require('./XMLList');
+  if (key.kind === 'none') return new XMLList([]);
+  const node = xml.domNode;
+  if (node.nodeType !== 1) return new XMLList([]);
+  const out = [];
+  for (const c of Array.from(node.childNodes)) {
+    if (c.nodeType !== 1) continue;
+    if (key.localName !== '*' && c.localName !== key.localName) continue;
+    if (!elementUriMatches(c, key.uri, key.explicitQName)) continue;
+    out.push(new XML(c));
+  }
+  return new XMLList(out);
+}
+
+/**
+ * @ecma357 §13.4.4.13 XML.prototype.elements ([name])
+ * @proof dafny/Accessors.dfy#ElementsByName
+ * @proof-status proven
+ * @oracle-test oracle/test/internal.test.js
+ * @param {import('./XML').XML} xml
+ * @param {string|QName|undefined} name
+ * @returns {import('./XMLList').XMLList}
+ */
+function elementsOf(xml, name) {
+  return directElementsMatching(xml, elementsKey(name));
+}
+
+/**
+ * @ecma357 §13.5.4.11 XMLList.prototype.elements ([name])
+ * @proof dafny/Accessors.dfy#ListElementsByName
+ * @proof-status proven
+ * @oracle-test oracle/test/internal.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @param {string|QName|undefined} name
+ * @returns {import('./XMLList').XMLList}
+ */
+function elementsList(list, name) {
+  const { XMLList } = require('./XMLList');
+  const key = elementsKey(name);
+  const out = [];
+  for (const item of list.toArray()) {
+    out.push(...directElementsMatching(item, key).toArray());
+  }
+  return new XMLList(out);
+}
+
+function piKey(name) {
+  if (name === undefined || name === '*') return { kind: 'pi', target: '*' };
+  if (name instanceof QName) return { kind: 'pi', target: name.localName };
+  if (typeof name !== 'string') {
+    throw new TypeError('E5X: processingInstructions expects no name, a string, or a QName.');
+  }
+  if (isCanonicalDigits(name)) {
+    throw new TypeError('E5X: processingInstructions rejects a canonical uint32 integer name.');
+  }
+  if (name.startsWith('@')) return { kind: 'none' };
+  if (otherNumericSpelling(name)) {
+    throw new TypeError(
+      'E5X: processingInstructions does not query a numeric spelling such as 1.0, 0x10, or 1e2.'
+    );
+  }
+  return { kind: 'pi', target: name };
+}
+
+function directPIsMatching(xml, key) {
+  const { XML } = require('./XML');
+  const { XMLList } = require('./XMLList');
+  if (key.kind === 'none') return new XMLList([]);
+  const node = xml.domNode;
+  if (node.nodeType !== 1) return new XMLList([]);
+  const out = [];
+  for (const c of Array.from(node.childNodes)) {
+    if (c.nodeType !== 7) continue;
+    if (key.target !== '*' && c.target !== key.target) continue;
+    out.push(new XML(c));
+  }
+  return new XMLList(out);
+}
+
+/**
+ * @ecma357 §13.4.4.28 XML.prototype.processingInstructions ([name])
+ * @proof dafny/Accessors.dfy#PIsByName
+ * @proof-status proven
+ * @oracle-test oracle/test/internal.test.js
+ * @param {import('./XML').XML} xml
+ * @param {string|QName|undefined} name
+ * @returns {import('./XMLList').XMLList}
+ */
+function processingInstructionsOf(xml, name) {
+  return directPIsMatching(xml, piKey(name));
+}
+
+/**
+ * @ecma357 §13.5.4.18 XMLList.prototype.processingInstructions ([name])
+ * @proof dafny/Accessors.dfy#ListPIsByName
+ * @proof-status proven
+ * @oracle-test oracle/test/internal.test.js
+ * @param {import('./XMLList').XMLList} list
+ * @param {string|QName|undefined} name
+ * @returns {import('./XMLList').XMLList}
+ */
+function processingInstructionsList(list, name) {
+  const { XMLList } = require('./XMLList');
+  const key = piKey(name);
+  const out = [];
+  for (const item of list.toArray()) {
+    out.push(...directPIsMatching(item, key).toArray());
+  }
+  return new XMLList(out);
+}
+
 module.exports = {
   descendantsOf,
   descendantsList,
@@ -666,6 +858,10 @@ module.exports = {
   attributeList,
   childByIndex,
   childList,
+  elementsOf,
+  elementsList,
+  processingInstructionsOf,
+  processingInstructionsList,
   childIndexOf,
   parentOfXml,
   parentOfList,

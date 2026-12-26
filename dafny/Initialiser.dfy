@@ -70,6 +70,21 @@ module E4XInitialiser {
     case HoleList(items) => ToStringList(items)
   }
 
+  // Compact settings for serializing XML/XMLList content holes in §11.1.4.
+  // Spec: ECMA-357 2nd Edition §11.1.4 (XML Initialiser content holes).
+  // Rationale: Matches packages/runtime/src/assemble.js#serialiseHoleNode so
+  // Serializable nodes preserve namespaces, self-closing tags, and spec
+  // escapes, while falling back to ToXMLString for prototype nodes with null URIs.
+  // Deviation: Uses compact (non-pretty) settings inside literal assembly.
+  const CompactHoleSettings: XMLSettings := XMLSettings(true, true, true, false, 0)
+
+  function SerialiseHoleNode(node: XMLNode): string
+    requires WellFormed(node)
+  {
+    if Serializable(node) then ToXMLStringSpec(node, [], 0, CompactHoleSettings)
+    else ToXMLString(node)
+  }
+
   function ToXMLStringItems(items: XMLList): string
     requires WellFormedList(items)
     decreases |items|
@@ -78,7 +93,7 @@ module E4XInitialiser {
     else
       WellFormedListDrop(items);
       assert WellFormed(items[0]);
-      ToXMLString(items[0]) + ToXMLStringItems(items[1..])
+      SerialiseHoleNode(items[0]) + ToXMLStringItems(items[1..])
   }
 
   function HoleToXMLString(hole: HoleValue): string
@@ -86,7 +101,7 @@ module E4XInitialiser {
   {
     match hole
     case HoleString(s) => EscapeElementValue(s)
-    case HoleXml(node) => ToXMLString(node)
+    case HoleXml(node) => SerialiseHoleNode(node)
     case HoleList(items) => ToXMLStringItems(items)
   }
 

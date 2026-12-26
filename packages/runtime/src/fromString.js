@@ -194,8 +194,64 @@ function parseFailed(doc, root) {
   return root.localName !== 'parent';
 }
 
+// XML 1.0 Fifth Edition §3.1 (WFC: Unique Att Spec) & Namespaces in XML 1.0
+// Third Edition §3: reject duplicate xmlns or xmlns:prefix declarations on the
+// same start-tag (matching XmlParse.dfy#ApplyDeclsSeen), because lenient DOM
+// parsers such as linkedom silently drop duplicate xmlns attributes.
+function hasDuplicateXmlnsDecl(xmlText) {
+  let i = 0;
+  const n = xmlText.length;
+  while (i < n) {
+    if (xmlText.startsWith('<!--', i)) {
+      const end = xmlText.indexOf('-->', i + 4);
+      if (end < 0) return false;
+      i = end + 3;
+    } else if (xmlText.startsWith('<![CDATA[', i)) {
+      const end = xmlText.indexOf(']]>', i + 9);
+      if (end < 0) return false;
+      i = end + 3;
+    } else if (xmlText.startsWith('<?', i)) {
+      const end = xmlText.indexOf('?>', i + 2);
+      if (end < 0) return false;
+      i = end + 2;
+    } else if (xmlText[i] === '<' && !xmlText.startsWith('</', i)) {
+      i += 1;
+      // Skip tag name
+      while (i < n && !/[ \t\n\r/>]/.test(xmlText[i])) i += 1;
+      const seenXmlns = new Set();
+      while (i < n) {
+        while (i < n && /[ \t\n\r]/.test(xmlText[i])) i += 1;
+        if (i >= n || xmlText[i] === '>' || xmlText.startsWith('/>', i)) {
+          i += xmlText.startsWith('/>', i) ? 2 : 1;
+          break;
+        }
+        const nameStart = i;
+        while (i < n && !/[ \t\n\r=/>]/.test(xmlText[i])) i += 1;
+        const attrName = xmlText.slice(nameStart, i);
+        if (attrName === 'xmlns' || attrName.startsWith('xmlns:')) {
+          if (seenXmlns.has(attrName)) return true;
+          seenXmlns.add(attrName);
+        }
+        while (i < n && /[ \t\n\r]/.test(xmlText[i])) i += 1;
+        if (i < n && xmlText[i] === '=') {
+          i += 1;
+          while (i < n && /[ \t\n\r]/.test(xmlText[i])) i += 1;
+          if (i < n && (xmlText[i] === '"' || xmlText[i] === "'")) {
+            const q = xmlText[i++];
+            while (i < n && xmlText[i] !== q) i += 1;
+            if (i < n) i += 1;
+          }
+        }
+      }
+    } else {
+      i += 1;
+    }
+  }
+  return false;
+}
+
 function parseParent(s) {
-  if (assembleXmlList('<>' + s + '</>', []) === null) {
+  if (assembleXmlList('<>' + s + '</>', []) === null || hasDuplicateXmlnsDecl(s)) {
     throw new TypeError('E5X: XML literal is not well-formed.');
   }
   const Parser = resolveDOMParser();

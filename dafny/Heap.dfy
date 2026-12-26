@@ -58,6 +58,13 @@ module E4XHeap {
   datatype DeleteOutcome = DeleteStore(store: seq<Slot>) | DeleteTypeError
   datatype InsertOutcome = InsertStore(store: seq<Slot>) | InsertTypeError | InsertAncestorError
   datatype ReplaceOutcome = ReplaceStore(store: seq<Slot>) | ReplaceTypeError | ReplaceAncestorError
+  // Outcome of §9.2.1.2 XMLList.[[Put]](P, V) and §11.6.2 XMLList assignment.
+  // Propagates TypeError and AncestorError from underlying [[Put]] / [[Replace]]
+  // calls rather than silently discarding failures.
+  datatype ListPutOutcome =
+    | ListPutStore(store: seq<Slot>, list: HList)
+    | ListPutTypeError
+    | ListPutAncestorError
   // [[ResolveValue]] of an XML object is ResolvedXml. A non-empty list is
   // ResolvedList. Step 2.a of the list method returns null; that is
   // ResolveNull, not an empty list.

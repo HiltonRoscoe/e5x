@@ -142,9 +142,13 @@ function parsePropertyKey(p) {
   if (typeof p !== 'string' || p === '') {
     throw new TypeError('E5X: property key must be a non-empty string');
   }
-  // IsNonNegativeIntString: all digits, no leading zeros (except "0" itself).
+  // IsNonNegativeIntString (ECMA-357 §9.1.1.1 / §10.6.1; ECMA-262 §7.1.7 ToUint32):
+  // canonical decimal uint32 string, no leading zeros except "0", value < 2^32.
   if (/^(0|[1-9]\d*)$/.test(p)) {
-    return { kind: 'numeric', index: Number(p) };
+    const n = Number(p);
+    if (n < 4294967296) {
+      return { kind: 'numeric', index: n };
+    }
   }
   if (p === '@*') {
     return { kind: 'attr', localName: '*' };
@@ -182,7 +186,7 @@ const XML_MEMBERS = new Set([
   'appendChild', 'prependChild', 'insertChildBefore', 'insertChildAfter',
   'setChildren', 'replace',
   'descendants', 'attribute', 'child', 'childIndex', 'parent', 'contains', 'copy',
-  'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
+  'normalize', 'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
   'constructor'
 ]);
 
@@ -456,37 +460,19 @@ class XML {
   // §13.4.4.13 — XML.prototype.elements([name])
   // ===========================================================================
   /**
-   * Returns an XMLList of element children whose localName matches `name`.
-   * When `name` is "*" (the default), returns ALL element children.
-   *
-   * Note: elements("*") ≠ children() when x has non-element children (text, comment, PI).
+   * Returns an XMLList of element children matching `name` via ToXMLName
+   * (omitted or "*", plain string resolved via GetDefaultNamespace, or QName).
    *
    * @ecma357 §13.4.4.13 XML.prototype.elements([name])
-   *   "Returns an XMLList containing all the children of this XML object that
-   *    are XML elements with the given name."
-   *
-   * @proof dafny/Prototype.dfy#elements
-   *   function elements(x: XMLNode, localName: string): XMLList
-   *     requires WellFormed(x)
-   *     ensures forall i | 0 <= i < |elements(x, localName)| :: elements(x, localName)[i].kind == Element
-   *     ensures |elements(x, localName)| <= |x.children|
-   *   DOM refinement:
-   *     "*" → all childNodes with nodeType === 1
-   *     "foo" → childNodes with nodeType === 1 AND localName === "foo"
-   *
+   * @proof dafny/Accessors.dfy#ElementsByName
    * @proof-status proven
    * @lemmas L7 (GetNamedQueryReturnsElements), L10 (ElementsSubsetOfChildren)
-   * @oracle-test oracle/test/prototype.test.js
-   * @param {string} [name="*"]
+   * @oracle-test oracle/test/internal.test.js
+   * @param {string|import('./QName').QName} [name="*"]
    * @returns {import('./XMLList').XMLList} All entries are Element nodes.
    */
   elements(name = '*') {
-    if (this[DOM_NODE].nodeType !== 1) return asList([]);
-    const kids = Array.from(this[DOM_NODE].childNodes);
-    if (name === '*') {
-      return asList(kids.filter(c => c.nodeType === 1).map(c => new XML(c)));
-    }
-    return asList(kids.filter(c => c.nodeType === 1 && c.localName === name).map(c => new XML(c)));
+    return require('./navigate').elementsOf(this, name);
   }
 
   // ===========================================================================
@@ -552,33 +538,18 @@ class XML {
   // ===========================================================================
   /**
    * Returns an XMLList of ProcessingInstruction child nodes, optionally filtered
-   * by PI target name.
+   * by PI target name via ToXMLName (string or QName).
    *
    * @ecma357 §13.4.4.28 XML.prototype.processingInstructions([name])
-   *   "Returns an XMLList containing all the children of this XML object
-   *    that are processing-instructions with the given name."
-   *
-   * @proof dafny/Prototype.dfy#processingInstructions
-   *   function processingInstructions(x: XMLNode, targetName: string): XMLList
-   *     requires WellFormed(x)
-   *     ensures forall i | 0 <= i < |processingInstructions(x, targetName)|
-   *               :: processingInstructions(x, targetName)[i].kind == ProcessingInstruction
-   *     ensures |processingInstructions(x, targetName)| <= |x.children|
-   *   DOM refinement:
-   *     targetName == "*" → all PI children  (target is not checked)
-   *     else             → PI children where node.target === targetName
-   *
+   * @proof dafny/Accessors.dfy#PIsByName
    * @proof-status proven
    * @lemmas L14 (ChildrenPartition)
-   * @oracle-test oracle/test/prototype.test.js
-   * @param {string} [name="*"]
+   * @oracle-test oracle/test/internal.test.js
+   * @param {string|import('./QName').QName} [name="*"]
    * @returns {import('./XMLList').XMLList} All entries are ProcessingInstruction nodes.
    */
   processingInstructions(name = '*') {
-    if (this[DOM_NODE].nodeType !== 1) return asList([]);
-    const kids = Array.from(this[DOM_NODE].childNodes).filter(c => c.nodeType === 7);
-    if (name === '*') return asList(kids.map(c => new XML(c)));
-    return asList(kids.filter(c => c.target === name).map(c => new XML(c)));
+    return require('./navigate').processingInstructionsOf(this, name);
   }
 
   // ===========================================================================
@@ -674,15 +645,15 @@ class XML {
   }
 
   /**
-   * Direct attributes whose uri is "" and whose local name is `attributeName`.
-   * "*" selects every attribute with that empty uri. A parsed attribute in no
-   * namespace has a null uri, so attributes() and "@name" return it.
+   * Direct attributes matching `attributeName`. A string matches attributes in
+   * no namespace (`""`); a QName preserves its namespace URI (including `null`
+   * wildcard).
    *
    * @ecma357 §13.4.4.4 XML.prototype.attribute (attributeName)
-   * @proof dafny/Prototype.dfy#attribute
+   * @proof dafny/Accessors.dfy#AttributeByName
    * @proof-status proven
    * @oracle-test oracle/test/internal.test.js
-   * @param {string} attributeName
+   * @param {string|import('./QName').QName} attributeName
    * @returns {import('./XMLList').XMLList}
    */
   attribute(attributeName) {
@@ -690,14 +661,14 @@ class XML {
   }
 
   /**
-   * The child at a canonical index ("0", "1", …). The result is a list of
-   * length 0 or 1. Other spellings of `propertyName` throw.
+   * Child lookup by canonical uint32 index ("0", "1", …), "*", "@attr",
+   * plain name (resolved via GetDefaultNamespace), or QName.
    *
    * @ecma357 §13.4.4.6 XML.prototype.child (propertyName)
-   * @proof dafny/Internal.dfy#ChildIndex
+   * @proof dafny/Accessors.dfy#ChildByName
    * @proof-status proven
    * @oracle-test oracle/test/internal.test.js
-   * @param {string} propertyName
+   * @param {string|number|import('./QName').QName} propertyName
    * @returns {import('./XMLList').XMLList}
    */
   child(propertyName) {
@@ -759,6 +730,20 @@ class XML {
    */
   copy() {
     return require('./navigate').copyXml(this);
+  }
+
+  /**
+   * Merges adjacent text nodes, removes empty text nodes, and recursively
+   * normalizes element children in place, returning this XML object.
+   *
+   * @ecma357 §13.4.4.26 XML.prototype.normalize()
+   * @proof dafny/Internal.dfy#Normalize
+   * @proof-status proven
+   * @oracle-test oracle/test/internal.test.js
+   * @returns {XML}
+   */
+  normalize() {
+    return require('./edit').normalizeXml(this);
   }
 
   /**
@@ -976,16 +961,22 @@ class XML {
   get [Symbol.toStringTag]() { return 'XML'; }
 
   /**
-   * Simple content returns the string-value. Other nodes return the subset
-   * serialiser. The public toXMLString is §10.2 and is not this method.
+   * Simple content returns the string-value. Other nodes return ToXMLString(x)
+   * (§10.1.1 step 3 / §10.2.1), falling back to the subset serialiser only for
+   * non-serializable prototype nodes with null URIs.
    *
-   * @ecma357 §13.4.4.33 XML.prototype.toString()
-   * @proof dafny/Serialise.dfy#ToString
+   * @ecma357 §13.4.4.38 XML.prototype.toString(), §10.1.1
+   * @proof dafny/Serialise.dfy#ToStringFull
    * @proof-status proven
    * @oracle-test oracle/test/serialise.test.js
    */
   toString() {
-    return this.hasSimpleContent() ? stringValue(this[DOM_NODE]) : serialiseNode(this[DOM_NODE]);
+    if (this.hasSimpleContent()) return stringValue(this[DOM_NODE]);
+    try {
+      return this.toXMLString();
+    } catch {
+      return serialiseNode(this[DOM_NODE]);
+    }
   }
 
   // ===========================================================================
@@ -1101,11 +1092,12 @@ class XML {
   }
 
   /**
-   * An attribute stops after the name update. An element also records the
-   * namespace when its prefix is defined.
+   * Updates the namespace of an element or attribute. When the prefix is
+   * defined, an element records it in-scope (§13.4.4.36 step 5) and an
+   * attribute with a parent records it on its parent (§13.4.4.36 step 4.b).
    *
    * @ecma357 §13.4.4.36 XML.prototype.setNamespace (ns)
-   * @proof dafny/Names.dfy#SetNamespace
+   * @proof dafny/HeapSetName.dfy#HeapSetNamespace
    * @proof-status proven
    * @oracle-test oracle/test/nsops.test.js
    * @param {import('./Namespace').Namespace|string|QName} ns
@@ -1352,11 +1344,12 @@ class XML {
   }
 
   /**
-   * Replace the property named propertyName. A canonical index, "*", or a
-   * QName is accepted. Any other raw string throws. No match returns this.
+   * Replace the property named propertyName. A canonical uint32 index, "*",
+   * a plain string (resolved via GetDefaultNamespace per §13.4.4.32 step 5),
+   * or a QName is accepted. No match returns this.
    *
    * @ecma357 §13.4.4.32 XML.prototype.replace (propertyName, value)
-   * @proof dafny/HeapMut.dfy#ReplaceCall
+   * @proof dafny/HeapMut.dfy#ReplaceByString
    * @proof-status proven
    * @oracle-test oracle/test/phase3.test.js
    * @param {string|number|QName} propertyName

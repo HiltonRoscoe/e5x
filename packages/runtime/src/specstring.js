@@ -90,6 +90,13 @@ function freshPrefix(used) {
   return freshNumbered(used, 0);
 }
 
+// Namespaces in XML 1.0 (3rd Ed.) §6.2 vs. ECMA-357 (2nd Ed.) §10.2.1 step 11.b.i:
+// Default namespace bindings (prefix "") do not apply to attribute names, so
+// namespaced attributes (uri !== '') always receive a non-empty prefix.
+function freshAttrPrefix(used) {
+  return freshNumbered(used, 0);
+}
+
 function sameBinding(a, b) {
   return a.uri === b.uri && a.prefix === b.prefix;
 }
@@ -113,6 +120,14 @@ function getNamespace(uri, inScope) {
   return namespaceFromUri(uri);
 }
 
+function getAttrNamespace(uri, inScope) {
+  if (uri === '') return { uri: '', prefix: '' };
+  for (const ns of inScope) {
+    if (ns.uri === uri && ns.prefix !== null && ns.prefix !== '') return ns;
+  }
+  return { uri, prefix: null };
+}
+
 function defaultBoundToNonEmpty(nss) {
   for (let i = nss.length - 1; i >= 0; i -= 1) {
     if (nss[i].prefix === '') return nss[i].uri !== '';
@@ -127,9 +142,20 @@ function ensureDeclared(uri, ancestors, decls) {
   return { ns: created, decls: decls.concat([created]) };
 }
 
+// Spec conflict: ECMA-357 (2nd Ed.) §10.2.1 step 11.b.i vs. Namespaces in
+// XML 1.0 (3rd Ed.) §6.2. Namespaces in XML 1.0 §6.2 takes precedence:
+// attributes with non-empty URI always bind to a non-empty prefix.
+function ensureAttrDeclared(uri, ancestors, decls) {
+  if (uri === '') return { ns: { uri: '', prefix: '' }, decls };
+  const found = getAttrNamespace(uri, ancestors.concat(decls));
+  if (found.prefix !== null) return { ns: found, decls };
+  const created = { uri: found.uri, prefix: freshAttrPrefix(ancestors.concat(decls)) };
+  return { ns: created, decls: decls.concat([created]) };
+}
+
 // ECMA-357 §10.2.1 step 11 + Namespaces in XML 1.0 (3rd Ed.) §6.2:
 // Emit xmlns="" on an element with uri "" when an ancestor binds "" to a
-// non-empty URI. Attributes use ensureDeclared directly because default
+// non-empty URI. Attributes use ensureAttrDeclared because default
 // namespaces do not apply to attributes.
 function ensureElementDeclared(uri, ancestors, decls) {
   if (uri === '') {
@@ -211,21 +237,25 @@ function textValue(node) {
 function accumulateAttrDecls(attrs, ancestors, decls) {
   let next = decls;
   for (const attr of attrs) {
-    const step = ensureDeclared(attributeUri(attr), ancestors, next);
+    const step = ensureAttrDeclared(attributeUri(attr), ancestors, next);
     next = step.decls;
   }
   return next;
 }
 
+// Spec conflict: ECMA-357 (2nd Ed.) §10.2.1 step 15.b.i vs. Namespaces in
+// XML 1.0 (3rd Ed.) §6.2. Resolves against ancestors + decls via
+// getAttrNamespace so emitted attribute prefixes match declared xmlns:prefix
+// bindings and never use the default prefix "".
 function emitOneAttr(attr, decls, ancestors) {
   const uri = attributeUri(attr);
-  const ans0 = getNamespace(uri, ancestors);
+  const ans0 = getAttrNamespace(uri, ancestors.concat(decls));
   let ans;
   let next = decls;
   if (ans0.prefix !== null) {
     ans = ans0;
   } else {
-    ans = { uri: ans0.uri, prefix: freshPrefix(ancestors.concat(decls)) };
+    ans = { uri: ans0.uri, prefix: freshAttrPrefix(ancestors.concat(decls)) };
     if (!bindingPresent(ans, ancestors.concat(decls))) next = decls.concat([ans]);
   }
   const spelled = qualName(ans, attr.localName || attr.name);

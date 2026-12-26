@@ -119,19 +119,22 @@ function writeText(parent, index, text) {
   return textNode;
 }
 
-// PlaceOne. An attribute is attached as an attribute and the child index stays.
-// Any other node is inserted among the children.
+// PlaceOne (§9.1.1.11 steps 6–10 / §9.1.1.12 steps 5–6).
+// An attribute node cannot appear in childNodes; convert it to a Text node
+// with its string-value so parent.attributes is unchanged and cursor advances.
 function placeChild(parent, index, node) {
+  if (node.nodeType === 2) {
+    const text = docOf(parent).createTextNode(node.value || '');
+    const ref = index < parent.childNodes.length ? parent.childNodes[index] : null;
+    parent.insertBefore(text, ref);
+    return index + 1;
+  }
   let i = index;
-  if (node.nodeType !== 2 && node.parentNode === parent) {
+  if (node.parentNode === parent) {
     const old = indexOfNode(parent.childNodes, node);
     if (old >= 0 && old < i) i -= 1;
   }
   unlink(node);
-  if (node.nodeType === 2) {
-    parent.setAttributeNode(node);
-    return i;
-  }
   const ref = i < parent.childNodes.length ? parent.childNodes[i] : null;
   parent.insertBefore(node, ref);
   return i + 1;
@@ -262,8 +265,8 @@ function applyReplace(parent, index, value) {
 
 // §9.1.1.11 steps 8–11. The tail from i is shifted by n, then [[Replace]] fills
 // the hole. A string or one XML value therefore inserts; the previous children
-// stay. A single attribute becomes a text node of its string-value. An attribute
-// inside a list stays an attribute. i greater than [[Length]] does nothing.
+// stay. An attribute — whether standalone or inside a list (§9.1.1.12 step 6) —
+// becomes a text node of its string-value. i greater than [[Length]] does nothing.
 function applyInsert(parent, index, value) {
   if (parent.nodeType !== 1) return;
   if (index > parent.childNodes.length) return;
@@ -425,8 +428,7 @@ function writeAt(list, items, index, value) {
     const at = indexOfNode(parent.childNodes, node);
     if (at < 0) return spliceItems(items, index, inserted);
     applyReplace(parent, at, stored);
-    const childCount = inserted.filter((entry) => entry.domNode.nodeType !== 2).length;
-    return spliceItems(items, index, placedChildren(parent, at, childCount));
+    return spliceItems(items, index, placedChildren(parent, at, inserted.length));
   }
 
   if (node.parentNode) {
@@ -816,27 +818,30 @@ function replaceKey(propertyName) {
     return { kind: 'child', localName: propertyName.localName, uri: propertyName.uri };
   }
   if (typeof propertyName === 'number') {
-    if (Number.isSafeInteger(propertyName) && propertyName >= 0) {
+    if (Number.isSafeInteger(propertyName) && propertyName >= 0 && propertyName < 4294967296) {
       return { kind: 'numeric', index: propertyName };
     }
-    throw new TypeError('E5X: replace propertyName must be a canonical index, "*", or a QName.');
+    throw new TypeError('E5X: replace propertyName must be a uint32 index, string, or QName.');
   }
   if (typeof propertyName === 'string') {
     if (propertyName === '*') return { kind: 'child', localName: '*', uri: null };
     if (/^(0|[1-9]\d*)$/.test(propertyName)) {
-      return { kind: 'numeric', index: Number(propertyName) };
+      const idx = Number(propertyName);
+      if (idx < 4294967296) return { kind: 'numeric', index: idx };
     }
-    throw new TypeError('E5X: replace propertyName must be a canonical index, "*", or a QName.');
+    // §13.4.4.32 step 5: construct QName(P) using GetDefaultNamespace().
+    return { kind: 'child', localName: propertyName, uri: getDefaultNamespace().uri };
   }
-  throw new TypeError('E5X: replace propertyName must be a canonical index, "*", or a QName.');
+  throw new TypeError('E5X: replace propertyName must be a uint32 index, string, or QName.');
 }
 
 /**
- * Replace the matched child. A canonical index, "*", or a QName is accepted.
- * Any other raw string throws. No match returns the receiver.
+ * Replace the matched child. A canonical uint32 index, "*", a plain string
+ * (resolved via GetDefaultNamespace per §13.4.4.32 step 5), or a QName is
+ * accepted. No match returns the receiver.
  *
  * @ecma357 §13.4.4.32 XML.prototype.replace (propertyName, value)
- * @proof dafny/HeapMut.dfy#ReplaceCall
+ * @proof dafny/HeapMut.dfy#ReplaceByString
  * @proof-status proven
  * @oracle-test oracle/test/phase3.test.js
  * @param {XML} xml
@@ -892,8 +897,96 @@ function addXml(left, right) {
   return new XMLList(items);
 }
 
+function normalizeElementNode(el) {
+  let i = 0;
+  while (i < el.childNodes.length) {
+    const child = el.childNodes[i];
+    if (child.nodeType === 1) {
+      normalizeElementNode(child);
+      i += 1;
+    } else if (child.nodeType === 3 || child.nodeType === 4) {
+      while (
+        i + 1 < el.childNodes.length &&
+        (el.childNodes[i + 1].nodeType === 3 || el.childNodes[i + 1].nodeType === 4)
+      ) {
+        const next = el.childNodes[i + 1];
+        child.nodeValue = (child.nodeValue || '') + (next.nodeValue || '');
+        el.removeChild(next);
+      }
+      if ((child.nodeValue || '').length === 0) {
+        el.removeChild(child);
+      } else {
+        i += 1;
+      }
+    } else {
+      i += 1;
+    }
+  }
+}
+
+/**
+ * Merges adjacent text nodes, removes empty text nodes, and recursively
+ * normalizes element children in place, returning the receiver.
+ *
+ * @ecma357 §13.4.4.26 XML.prototype.normalize()
+ * @proof dafny/Internal.dfy#Normalize
+ * @proof-status proven
+ * @oracle-test oracle/test/internal.test.js
+ * @param {XML} xml
+ * @returns {XML}
+ */
+function normalizeXml(xml) {
+  if (xml.domNode.nodeType === 1) {
+    normalizeElementNode(xml.domNode);
+  }
+  return xml;
+}
+
+/**
+ * Normalizes element items, merges adjacent text items, and removes empty text
+ * items in place (detaching merged/empty text nodes from any DOM parent),
+ * returning the receiver.
+ *
+ * @ecma357 §13.5.4.16 XMLList.prototype.normalize()
+ * @proof dafny/Internal.dfy#NormalizeList
+ * @proof-status proven
+ * @oracle-test oracle/test/internal.test.js
+ * @param {XMLList} list
+ * @returns {XMLList}
+ */
+function normalizeList(list) {
+  const items = readItems(list);
+  let i = 0;
+  while (i < items.length) {
+    const node = items[i].domNode;
+    if (node.nodeType === 1) {
+      normalizeElementNode(node);
+      i += 1;
+    } else if (node.nodeType === 3 || node.nodeType === 4) {
+      while (
+        i + 1 < items.length &&
+        (items[i + 1].domNode.nodeType === 3 || items[i + 1].domNode.nodeType === 4)
+      ) {
+        const nextNode = items[i + 1].domNode;
+        node.nodeValue = (node.nodeValue || '') + (nextNode.nodeValue || '');
+        if (nextNode.parentNode) nextNode.parentNode.removeChild(nextNode);
+        items.splice(i + 1, 1);
+      }
+      if ((node.nodeValue || '').length === 0) {
+        if (node.parentNode) node.parentNode.removeChild(node);
+        items.splice(i, 1);
+      } else {
+        i += 1;
+      }
+    } else {
+      i += 1;
+    }
+  }
+  return list;
+}
+
 module.exports = {
   putXml, deleteXml, putList, deleteList, listResolve,
   appendChild, prependChild, insertChildBefore, insertChildAfter,
-  setChildren, replace, addXml
+  setChildren, replace, addXml, normalizeXml, normalizeList
 };

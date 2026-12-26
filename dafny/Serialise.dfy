@@ -438,6 +438,7 @@ module E4XSerialise {
 
   function FreshNumbered(used: seq<Namespace>, k: nat): string
     requires k <= |used|
+    ensures |FreshNumbered(used, k)| >= 1
     decreases |used| - k
   {
     if k == |used| || !PrefixUsed(used, "n" + NatToDec(k)) then
@@ -449,6 +450,49 @@ module E4XSerialise {
   function FreshPrefix(used: seq<Namespace>): string {
     if !PrefixUsed(used, "") then ""
     else FreshNumbered(used, 0)
+  }
+
+  // Namespaces in XML 1.0 (3rd Ed.) §6.2 vs. ECMA-357 (2nd Ed.) §10.2.1 step 11.b.i:
+  // Default namespace declarations (prefix "") do NOT apply to attribute names.
+  // Therefore Namespaces in XML 1.0 §6.2 takes precedence for attributes: a
+  // generated prefix for a namespaced attribute (uri != "") must be non-empty.
+  function FreshAttrPrefix(used: seq<Namespace>): string
+    ensures FreshAttrPrefix(used) != ""
+  {
+    FreshNumbered(used, 0)
+  }
+
+  // Find the earliest in-scope namespace with matching uri and a NON-EMPTY prefix.
+  // Used for namespaced attributes (uri != "") because default namespace bindings
+  // (prefix == Some("")) do not apply to attributes (Namespaces in XML 1.0 §6.2).
+  function FindNonEmptyNamespaceByUri(nss: seq<Namespace>, uri: string): Option<Namespace>
+    ensures FindNonEmptyNamespaceByUri(nss, uri).Some? ==>
+      FindNonEmptyNamespaceByUri(nss, uri).value.uri == uri &&
+      FindNonEmptyNamespaceByUri(nss, uri).value.prefix.Some? &&
+      FindNonEmptyNamespaceByUri(nss, uri).value.prefix.value != ""
+    decreases nss
+  {
+    if |nss| == 0 then None
+    else if nss[0].uri == uri && nss[0].prefix.Some? && nss[0].prefix.value != "" then
+      Some(nss[0])
+    else FindNonEmptyNamespaceByUri(nss[1..], uri)
+  }
+
+  // Attribute namespace lookup: no-namespace attributes (uri == "") always use
+  // the unprefixed Namespace("", Some("")); namespaced attributes (uri != "")
+  // require a non-empty prefix per Namespaces in XML 1.0 §6.2.
+  function GetAttrNamespace(q: QName, inScope: seq<Namespace>): Namespace
+    requires q.uri.Some?
+    ensures GetAttrNamespace(q, inScope).uri == q.uri.value
+    ensures q.uri.value == "" ==> GetAttrNamespace(q, inScope) == Namespace("", Some(""))
+    ensures q.uri.value != "" && GetAttrNamespace(q, inScope).prefix.Some? ==>
+      GetAttrNamespace(q, inScope).prefix.value != ""
+  {
+    if q.uri.value == "" then Namespace("", Some(""))
+    else
+      var found := FindNonEmptyNamespaceByUri(inScope, q.uri.value);
+      if found.Some? then found.value
+      else Namespace(q.uri.value, None)
   }
 
   predicate SameBinding(a: Namespace, b: Namespace) {
@@ -491,11 +535,47 @@ module E4XSerialise {
       (created, decls + [created])
   }
 
+  // Spec conflict: ECMA-357 (2nd Ed.) §10.2.1 step 11.b.i vs. Namespaces in
+  // XML 1.0 (3rd Ed.) §6.2.
+  // Rationale: An attribute with non-empty URI cannot use default namespace
+  // prefix ""; doing so emits xmlns="uri" with an unprefixed attribute, which
+  // puts the element in `uri` and leaves the attribute in no namespace.
+  // Precedence: Namespaces in XML 1.0 §6.2 wins — attributes with uri != ""
+  // always resolve to or allocate a non-empty prefix via FreshAttrPrefix.
+  function EnsureAttrDeclared(
+    q: QName,
+    ancestors: seq<Namespace>,
+    decls: seq<Namespace>
+  ): (Namespace, seq<Namespace>)
+    requires q.uri.Some?
+    ensures q.uri.value == "" ==>
+      EnsureAttrDeclared(q, ancestors, decls) == (Namespace("", Some("")), decls)
+    ensures q.uri.value != "" ==>
+      EnsureAttrDeclared(q, ancestors, decls).0.prefix.Some? &&
+      EnsureAttrDeclared(q, ancestors, decls).0.prefix.value != "" &&
+      EnsureAttrDeclared(q, ancestors, decls).0.uri == q.uri.value
+  {
+    if q.uri.value == "" then (Namespace("", Some("")), decls)
+    else
+      var found := GetAttrNamespace(q, ancestors + decls);
+      if found.prefix.Some? then (found, decls)
+      else
+        var created := Namespace(found.uri, Some(FreshAttrPrefix(ancestors + decls)));
+        (created, decls + [created])
+  }
+
+  lemma AttrNeverUsesDefaultPrefix(q: QName, ancestors: seq<Namespace>, decls: seq<Namespace>)
+    requires q.uri.Some? && q.uri.value != ""
+    ensures EnsureAttrDeclared(q, ancestors, decls).0.prefix != Some("")
+    ensures EnsureAttrDeclared(q, ancestors, decls).0.prefix.Some?
+  {
+  }
+
   // ECMA-357 §10.2.1 step 11 + Namespaces in XML 1.0 (3rd Ed.) §6.2:
   // An element in no namespace (uri == "") inside an active non-empty default
   // namespace must undeclare the default namespace with xmlns="". Unprefixed
-  // attributes are not affected by default namespaces and continue to use
-  // EnsureDeclared via AccumulateAttrDecls.
+  // attributes are not affected by default namespaces and use
+  // EnsureAttrDeclared via AccumulateAttrDecls.
   function EnsureElementDeclared(q: QName, ancestors: seq<Namespace>, decls: seq<Namespace>): (Namespace, seq<Namespace>)
     requires q.uri.Some?
   {
@@ -516,7 +596,7 @@ module E4XSerialise {
   {
     if |attrs| == 0 then decls
     else
-      var step := EnsureDeclared(attrs[0].name.value, ancestors, decls);
+      var step := EnsureAttrDeclared(attrs[0].name.value, ancestors, decls);
       AccumulateAttrDecls(attrs[1..], ancestors, step.1)
   }
 
@@ -525,12 +605,21 @@ module E4XSerialise {
     else localName
   }
 
+  // Spec conflict: ECMA-357 (2nd Ed.) §10.2.1 step 15.b.i vs. Namespaces in
+  // XML 1.0 (3rd Ed.) §6.2 and XML well-formedness.
+  // Rationale: Looking up attribute namespaces in `ancestors + decls` using
+  // GetAttrNamespace ensures that every emitted prefixed attribute (e.g.
+  // `n0:id="..."`) matches a binding that is either inherited or declared on
+  // this element, and never uses the default prefix "".
+  // Deviation: Resolves against `ancestors + decls` rather than `ancestors`
+  // alone (the printed §10.2.1 step 15.b.i defect) so serialized XML is always
+  // namespace-well-formed.
   function EmitOneAttr(a: XMLNode, decls: seq<Namespace>, ancestors: seq<Namespace>): (string, seq<Namespace>)
     requires a.name.Some? && a.name.value.uri.Some?
   {
-    var ans0 := GetNamespace(a.name.value, ancestors);
+    var ans0 := GetAttrNamespace(a.name.value, ancestors + decls);
     var ans := if ans0.prefix.Some? then ans0
-               else Namespace(ans0.uri, Some(FreshPrefix(ancestors + decls)));
+               else Namespace(ans0.uri, Some(FreshAttrPrefix(ancestors + decls)));
     var next := if ans0.prefix.Some? || BindingPresent(ans, ancestors + decls) then decls
                 else decls + [ans];
     var spelled := QualName(ans, a.name.value.localName);
@@ -693,6 +782,35 @@ module E4XSerialise {
     requires SerializableList(list)
   {
     ToXMLStringListFrom(list, ancestors, opts, 0)
+  }
+
+  // -------------------------------------------------------------------------
+  // §10.1.1 ToString Applied to the XML Type (full spec)
+  //
+  // Spec: ECMA-357 2nd Edition §10.1.1.
+  // Steps 1–2: Simple content (text, attribute, or element with no child
+  //   elements) concatenates the string values of non-comment, non-PI content.
+  // Step 3: Otherwise returns ToXMLString(x) (§10.2.1 ToXMLStringSpec with the
+  //   active XMLSettings) when Serializable(x), falling back to ToXMLString(x)
+  //   only for non-serializable prototype nodes with null URIs.
+  // Rationale: Keeps legacy ToString(x, fuel) intact for older callers while
+  //   closing the §10.1.1 step 3 gap for full XML serialization.
+  // Deviation: None for Serializable nodes.
+  // -------------------------------------------------------------------------
+  function ToStringFull(x: XMLNode, fuel: nat, opts: XMLSettings): string
+    requires WellFormed(x)
+  {
+    if hasSimpleContent(x) then valueOf(x, fuel)
+    else if Serializable(x) then ToXMLStringSpec(x, [], 0, opts)
+    else ToXMLString(x)
+  }
+
+  lemma ToStringFullUsesSpecSerialiser(x: XMLNode, fuel: nat, opts: XMLSettings)
+    requires WellFormed(x)
+    ensures hasSimpleContent(x) ==> ToStringFull(x, fuel, opts) == valueOf(x, fuel)
+    ensures !hasSimpleContent(x) && Serializable(x) ==>
+      ToStringFull(x, fuel, opts) == ToXMLStringSpec(x, [], 0, opts)
+  {
   }
 
 }

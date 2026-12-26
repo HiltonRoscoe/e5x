@@ -209,11 +209,26 @@ module E4XTypes {
   // Helpers: numeric string parsing (used by ParsePropertyKey)
   // -------------------------------------------------------------------------
 
-  // Is s a valid non-negative integer string with no leading zeros (except "0")?
+  // Canonical ECMAScript uint32 upper bound (2^32, exclusive).
+  // ECMA-357 2nd Ed. §9.1.1.1 step 1, §9.2.1.1 step 1, §10.6.1 step 1, and
+  // §13.4.4.6 step 1 test `ToString(ToUint32(P)) == ToString(P)`, where
+  // ECMA-262 §7.1.7 ToUint32 yields an integer in [0, 2^32 - 1].
+  const Uint32Limit: nat := 4294967296
+
+  // Is s a valid canonical ECMAScript uint32 string (all ASCII digits, no
+  // leading zeros except "0", and numeric value < 2^32)?
+  //
+  // Spec: ECMA-357 2nd Ed. §9.1.1.1 step 1, §10.6.1 step 1; ECMA-262 §7.1.7.
+  // Rationale: Bounding ParseNat(s) < 2^32 aligns canonical digit-string
+  // classification with ToString(ToUint32(s)) == s so strings >= 2^32 (such as
+  // "4294967296") are not misclassified as numeric indices.
+  // Deviation: Non-canonical numeric spellings (e.g. "1.0", "0x10", "1e2")
+  // remain outside this predicate and are handled as residue in Convert.dfy.
   predicate IsNonNegativeIntString(s: string) {
     |s| > 0
     && (forall i | 0 <= i < |s| :: '0' <= s[i] <= '9')
     && (|s| == 1 || s[0] != '0')
+    && ParseNat(s) < Uint32Limit
   }
 
   // Parse any string of characters as a nat (non-digit characters contribute 0).
@@ -227,6 +242,28 @@ module E4XTypes {
       var d: nat :=
         if '0' <= last <= '9' then (last as int - '0' as int) as nat else 0;
       ParseNat(s[..|s|-1]) * 10 + d
+  }
+
+  // ECMA-262 §7.1.7 / ECMA-357 §10.6.1 step 1 boundary proof:
+  // 0 and 2^32 - 1 are canonical uint32 strings; 2^32 and "00" are not.
+  lemma Uint32Bounds()
+    ensures IsNonNegativeIntString("0")
+    ensures IsNonNegativeIntString("4294967295")
+    ensures !IsNonNegativeIntString("4294967296")
+    ensures !IsNonNegativeIntString("00")
+  {
+    assert ParseNat("0") == 0;
+    assert ParseNat("4") == 4;
+    assert "42"[..1] == "4" && ParseNat("42") == 42;
+    assert "429"[..2] == "42" && ParseNat("429") == 429;
+    assert "4294"[..3] == "429" && ParseNat("4294") == 4294;
+    assert "42949"[..4] == "4294" && ParseNat("42949") == 42949;
+    assert "429496"[..5] == "42949" && ParseNat("429496") == 429496;
+    assert "4294967"[..6] == "429496" && ParseNat("4294967") == 4294967;
+    assert "42949672"[..7] == "4294967" && ParseNat("42949672") == 42949672;
+    assert "429496729"[..8] == "42949672" && ParseNat("429496729") == 429496729;
+    assert "4294967295"[..9] == "429496729" && ParseNat("4294967295") == 4294967295;
+    assert "4294967296"[..9] == "429496729" && ParseNat("4294967296") == 4294967296;
   }
 
   // -------------------------------------------------------------------------

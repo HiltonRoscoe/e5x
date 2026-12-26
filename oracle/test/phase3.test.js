@@ -73,6 +73,10 @@ function vxml(id) {
   return H.HValue.create_VXml(id);
 }
 
+function vlist(list) {
+  return H.HValue.create_VList(list);
+}
+
 function ns(uri, prefix) {
   return E4XTypes.Namespace.create_Namespace(ds(uri), uriOpt(prefix));
 }
@@ -89,6 +93,11 @@ const propKey = key => H.HProp.create_PropKey(key);
 
 function addEl(store, local, uri = null) {
   const r = Hd.AddElement(store, uriOpt(uri), ds(local));
+  return { store: r[0], id: r[1] };
+}
+
+function addAttr(store, local, text, uri = '') {
+  const r = Hd.AddAttribute(store, uriOpt(uri), ds(local), ds(text));
   return { store: r[0], id: r[1] };
 }
 
@@ -320,14 +329,19 @@ describe('ECMA-357 §9 and §13 parent and mutation', () => {
     const prepended = M.PrependChild(store, root.id, vxml(extra.id));
     assert.ok(prepended.is_CallStore);
     store = prepended.store;
+    assert.strictEqual(at(store, root.id).childIds.length, 2);
     assert.ok(same(at(store, root.id).childIds[0], extra.id));
+    assert.strictEqual(textOf(at(store, at(store, root.id).childIds[1])), 'hi');
 
     const after = addEl(store, 'after');
     store = after.store;
     const insertedAfter = M.InsertChildAfter(store, root.id, none(), vxml(after.id));
     assert.ok(insertedAfter.is_CallStore);
     store = insertedAfter.store;
+    assert.strictEqual(at(store, root.id).childIds.length, 3);
     assert.ok(same(at(store, root.id).childIds[0], after.id));
+    assert.ok(same(at(store, root.id).childIds[1], extra.id));
+    assert.strictEqual(textOf(at(store, at(store, root.id).childIds[2])), 'hi');
 
     const before = addEl(store, 'before');
     store = before.store;
@@ -335,6 +349,7 @@ describe('ECMA-357 §9 and §13 parent and mutation', () => {
     assert.ok(insertedBefore.is_CallStore);
     store = insertedBefore.store;
     const kids = at(store, root.id).childIds;
+    assert.strictEqual(kids.length, 4);
     assert.ok(same(kids[kids.length - 1], before.id));
 
     const text = addEl(store, 'textHost');
@@ -386,15 +401,17 @@ describe('ECMA-357 §9 and §13 parent and mutation', () => {
 
     const named = hlist([], targetXml(root.id), propKey(childQuery('item', '')));
     const asText = M.ListPut(store, named, numKey(0), vstring('<a/>'), ds(''), bn(4));
-    const textHost = at(asText[0], root.id);
+    assert.ok(asText.is_ListPutStore);
+    const textHost = at(asText.store, root.id);
     assert.strictEqual(textHost.childIds.length, 1);
-    const text = at(asText[0], textHost.childIds[0]);
+    const text = at(asText.store, textHost.childIds[0]);
     assert.ok(text.kind.is_Text);
     assert.strictEqual(textOf(text), '<a/>');
 
     const starred = hlist([], targetXml(root.id), propKey(childQuery('*', null)));
     const starPut = M.ListPut(store, starred, numKey(1), vstring('star'), ds(''), bn(4));
-    const starChild = at(starPut[0], at(starPut[0], root.id).childIds[0]);
+    assert.ok(starPut.is_ListPutStore);
+    const starChild = at(starPut.store, at(starPut.store, root.id).childIds[0]);
     assert.ok(starChild.kind.is_Text);
     assert.strictEqual(textOf(starChild), 'star');
 
@@ -403,7 +420,8 @@ describe('ECMA-357 §9 and §13 parent and mutation', () => {
     const inner = hlist([host.id], targetNone(), propNone());
     const outer = hlist([], targetList(inner), propKey(attrQuery('id', '')));
     const collapsed = M.ListPut(store, outer, numKey(3), vstring('v'), ds(''), bn(4));
-    const attr = at(collapsed[0], at(collapsed[0], host.id).attributeIds[0]);
+    assert.ok(collapsed.is_ListPutStore);
+    const attr = at(collapsed.store, at(collapsed.store, host.id).attributeIds[0]);
     assert.ok(attr.kind.is_Attribute);
     assert.strictEqual(localOf(attr), 'id');
     assert.strictEqual(uriOf(attr), '');
@@ -430,7 +448,8 @@ describe('ECMA-357 §9 and §13 parent and mutation', () => {
     store = host.store;
     const list = hlist([host.id], targetNone(), propNone());
     const put = M.AssignList(store, list, childQuery('item', null), vstring('hi'), ds('urn:ns'));
-    const created = at(put[0], at(put[0], host.id).childIds[0]);
+    assert.ok(put.is_ListPutStore);
+    const created = at(put.store, at(put.store, host.id).childIds[0]);
     assert.ok(created.kind.is_Element);
     assert.strictEqual(localOf(created), 'item');
     assert.strictEqual(uriOf(created), 'urn:ns');
@@ -545,11 +564,7 @@ describe('Heap mutation refinement', () => {
     }
   });
 
-  // XmlInsert of one VString or VXml replaces the child at an occupied index.
-  // applyInsert shifts that child. prependChild and insertChildAfter(null)
-  // are paired on an empty parent, where both results are the one new child.
-  // insertChildBefore(null) inserts at the length, which both sides append.
-  it('Refinement: append, prepend, insert, setChildren, and replace', () => {
+  it('Refinement: append, prepend, insert, setChildren, and replace shift existing children', () => {
     const document = domDocument();
 
     let dafnyStore = Hd.EmptyStore();
@@ -560,46 +575,66 @@ describe('Heap mutation refinement', () => {
     runtimeXml.appendChild('hi');
     assert.deepStrictEqual(runtimeChildren(runtimeXml), dafnyChildren(dafnyAppended.store, dafnyRoot.id));
 
-    dafnyStore = Hd.EmptyStore();
-    const dafnyPreRoot = addEl(dafnyStore, 'root');
-    dafnyStore = dafnyPreRoot.store;
+    // Prepend onto a non-empty parent shifts existing children right (§9.1.1.11)
+    dafnyStore = dafnyAppended.store;
     const dafnyExtra = addEl(dafnyStore, 'extra');
     dafnyStore = dafnyExtra.store;
-    const dafnyPrepended = M.PrependChild(dafnyStore, dafnyPreRoot.id, vxml(dafnyExtra.id));
-    const runtimePre = runtimeElement(document, 'root', null);
-    runtimePre.prependChild(runtimeElement(document, 'extra', null));
-    assert.deepStrictEqual(runtimeChildren(runtimePre), dafnyChildren(dafnyPrepended.store, dafnyPreRoot.id));
+    const dafnyPrepended = M.PrependChild(dafnyStore, dafnyRoot.id, vxml(dafnyExtra.id));
+    assert.ok(dafnyPrepended.is_CallStore);
+    runtimeXml.prependChild(runtimeElement(document, 'extra', null));
+    assert.deepStrictEqual(runtimeChildren(runtimeXml), dafnyChildren(dafnyPrepended.store, dafnyRoot.id));
+    assert.strictEqual(runtimeXml.children().length(), 2);
 
-    dafnyStore = Hd.EmptyStore();
-    const dafnyAfterRoot = addEl(dafnyStore, 'root');
-    dafnyStore = dafnyAfterRoot.store;
+    // Prepend string onto a non-empty parent also shifts existing children right
+    const dafnyPreText = M.PrependChild(dafnyPrepended.store, dafnyRoot.id, vstring('lead'));
+    assert.ok(dafnyPreText.is_CallStore);
+    runtimeXml.prependChild('lead');
+    assert.deepStrictEqual(runtimeChildren(runtimeXml), dafnyChildren(dafnyPreText.store, dafnyRoot.id));
+    assert.strictEqual(runtimeXml.children().length(), 3);
+
+    // insertChildAfter(null, ...) onto a non-empty parent inserts at index 0
+    dafnyStore = dafnyPreText.store;
     const dafnyAfter = addEl(dafnyStore, 'after');
     dafnyStore = dafnyAfter.store;
-    const dafnyInsertedAfter = M.InsertChildAfter(dafnyStore, dafnyAfterRoot.id, none(), vxml(dafnyAfter.id));
-    const runtimeAfter = runtimeElement(document, 'root', null);
-    runtimeAfter.insertChildAfter(null, runtimeElement(document, 'after', null));
+    const dafnyInsertedAfter = M.InsertChildAfter(dafnyStore, dafnyRoot.id, none(), vxml(dafnyAfter.id));
+    assert.ok(dafnyInsertedAfter.is_CallStore);
+    runtimeXml.insertChildAfter(null, runtimeElement(document, 'after', null));
     assert.deepStrictEqual(
-      runtimeChildren(runtimeAfter),
-      dafnyChildren(dafnyInsertedAfter.store, dafnyAfterRoot.id)
+      runtimeChildren(runtimeXml),
+      dafnyChildren(dafnyInsertedAfter.store, dafnyRoot.id)
     );
+    assert.strictEqual(runtimeXml.children().length(), 4);
 
-    dafnyStore = Hd.EmptyStore();
-    const dafnyBeforeRoot = addEl(dafnyStore, 'root');
-    dafnyStore = dafnyBeforeRoot.store;
-    const dafnySeeded = M.AppendChild(dafnyStore, dafnyBeforeRoot.id, vstring('hi'));
-    dafnyStore = dafnySeeded.store;
+    // insertChildBefore(existing, ...) inserts before existing child without overwriting
+    dafnyStore = dafnyInsertedAfter.store;
+    const dafnyMid = addEl(dafnyStore, 'mid');
+    dafnyStore = dafnyMid.store;
+    const dafnyInsertedMid = M.InsertChildBefore(
+      dafnyStore, dafnyRoot.id, some(dafnyExtra.id), vxml(dafnyMid.id)
+    );
+    assert.ok(dafnyInsertedMid.is_CallStore);
+    const runtimeExtra = runtimeXml.children().item(2);
+    runtimeXml.insertChildBefore(runtimeExtra, runtimeElement(document, 'mid', null));
+    assert.deepStrictEqual(
+      runtimeChildren(runtimeXml),
+      dafnyChildren(dafnyInsertedMid.store, dafnyRoot.id)
+    );
+    assert.strictEqual(runtimeXml.children().length(), 5);
+
+    // insertChildBefore(null, ...) appends at the end
+    dafnyStore = dafnyInsertedMid.store;
     const dafnyBefore = addEl(dafnyStore, 'before');
     dafnyStore = dafnyBefore.store;
     const dafnyInsertedBefore = M.InsertChildBefore(
-      dafnyStore, dafnyBeforeRoot.id, none(), vxml(dafnyBefore.id)
+      dafnyStore, dafnyRoot.id, none(), vxml(dafnyBefore.id)
     );
-    const runtimeBefore = runtimeElement(document, 'root', null);
-    runtimeBefore.appendChild('hi');
-    runtimeBefore.insertChildBefore(null, runtimeElement(document, 'before', null));
+    assert.ok(dafnyInsertedBefore.is_CallStore);
+    runtimeXml.insertChildBefore(null, runtimeElement(document, 'before', null));
     assert.deepStrictEqual(
-      runtimeChildren(runtimeBefore),
-      dafnyChildren(dafnyInsertedBefore.store, dafnyBeforeRoot.id)
+      runtimeChildren(runtimeXml),
+      dafnyChildren(dafnyInsertedBefore.store, dafnyRoot.id)
     );
+    assert.strictEqual(runtimeXml.children().length(), 6);
 
     dafnyStore = Hd.EmptyStore();
     const dafnyHost = addEl(dafnyStore, 'textHost');
@@ -677,7 +712,10 @@ describe('Heap mutation refinement', () => {
 
     // ListPut on targeted empty list auto-vivifies and writes child text
     const rRoot2 = runtimeElement(document, 'root', null);
-    const [dPutStore, dPutList] = M.ListPut(dStore, dTargetList, numKey(0), vstring('hello'), ds(''), bn(4));
+    const dPut = M.ListPut(dStore, dTargetList, numKey(0), vstring('hello'), ds(''), bn(4));
+    assert.ok(dPut.is_ListPutStore);
+    const dPutStore = dPut.store;
+    const dPutList = dPut.list;
     const rTarget2 = rRoot2._get('item');
     edit.putList(rTarget2, '0', 'hello');
     assert.deepStrictEqual(runtimeChildren(rRoot2), dafnyChildren(dPutStore, dRoot.id));
@@ -694,6 +732,124 @@ describe('Heap mutation refinement', () => {
     const rSingleList = new XMLList([rBox]);
     rSingleList.appendChild('ok');
     assert.deepStrictEqual(runtimeChildren(rBox), dafnyChildren(dApp.store, dSingle.id));
+  });
+
+  it('Refinement: inserting an XMLList with an attribute converts it to text (§9.1.1.11 / §9.1.1.12 step 6)', () => {
+    const { XMLList } = require('../../packages/runtime/src/node');
+    const document = domDocument();
+
+    let dStore = Hd.EmptyStore();
+    const dRoot = addEl(dStore, 'root');
+    dStore = dRoot.store;
+    const dAttr = addAttr(dStore, 'id', '42', '');
+    dStore = dAttr.store;
+    const dEl = addEl(dStore, 'child');
+    dStore = dEl.store;
+    const dMixedList = hlist([dAttr.id, dEl.id], targetNone(), propNone());
+    const dApp = M.AppendChild(dStore, dRoot.id, vlist(dMixedList));
+    assert.ok(dApp.is_CallStore);
+    assert.strictEqual(at(dApp.store, dRoot.id).attributeIds.length, 0);
+
+    const rSrc = runtimeElement(document, 'src', null);
+    rSrc.domNode.setAttribute('id', '42');
+    const rAttr = rSrc.attributes().item(0);
+    const rRoot = runtimeElement(document, 'root', null);
+    const rMixedList = new XMLList([rAttr, runtimeElement(document, 'child', null)]);
+    rRoot.appendChild(rMixedList);
+
+    assert.strictEqual(rRoot.attributes().length(), 0);
+    assert.deepStrictEqual(runtimeChildren(rRoot), dafnyChildren(dApp.store, dRoot.id));
+    assert.strictEqual(rRoot.children().item(0).nodeKind(), 'text');
+    assert.strictEqual(rRoot.children().item(0).toString(), '42');
+  });
+
+  it('Refinement: ListPut propagates ancestor cycle error (§9.2.1.2)', () => {
+    const edit = require('../../packages/runtime/src/edit');
+    const document = domDocument();
+
+    let dStore = Hd.EmptyStore();
+    const dParent = addEl(dStore, 'parent');
+    dStore = dParent.store;
+    const dChild = addEl(dStore, 'child');
+    dStore = dChild.store;
+    dStore = link(dStore, dParent.id, 0, dChild.id);
+    const dChildList = hlist([dChild.id], targetXml(dParent.id), propKey(childQuery('child', null)));
+    const dCycle = M.ListPut(dStore, dChildList, numKey(0), vxml(dParent.id), ds(''), bn(4));
+    assert.ok(dCycle.is_ListPutAncestorError);
+
+    const rParent = runtimeElement(document, 'parent', null);
+    const rChild = runtimeElement(document, 'child', null);
+    rParent.appendChild(rChild);
+    const rChildList = rParent._get('child');
+    assert.throws(
+      () => edit.putList(rChildList, '0', rParent),
+      (err) => err instanceof DOMException && err.name === 'HierarchyRequestError'
+    );
+  });
+
+  it('Refinement: ListPut on empty targeted list resolves host regardless of host child count (§9.2.1.2 step 3.a.ii)', () => {
+    const edit = require('../../packages/runtime/src/edit');
+    const document = domDocument();
+
+    let dStore = Hd.EmptyStore();
+    const dRoot = addEl(dStore, 'root');
+    dStore = dRoot.store;
+    const dA = addEl(dStore, 'a');
+    dStore = dA.store;
+    const dB = addEl(dStore, 'b');
+    dStore = dB.store;
+    dStore = link(dStore, dRoot.id, 0, dA.id);
+    dStore = link(dStore, dRoot.id, 1, dB.id);
+
+    // Empty XMLList targeting dRoot (which has 2 children) with PropNone resolves to ResolvedXml(dRoot)
+    const dAimed = hlist([], targetXml(dRoot.id), propKey(childQuery('c', null)));
+    const dPut = M.ListPut(dStore, dAimed, childQuery('x', null), vstring('ok'), ds(''), bn(4));
+    assert.ok(dPut.is_ListPutStore);
+
+    const rRoot = runtimeElement(document, 'root', null);
+    rRoot.appendChild(runtimeElement(document, 'a', null));
+    rRoot.appendChild(runtimeElement(document, 'b', null));
+    const rAimed = rRoot._get('c');
+    edit.putList(rAimed, 'x', 'ok');
+    assert.deepStrictEqual(runtimeChildren(rRoot), dafnyChildren(dPut.store, dRoot.id));
+    assert.strictEqual(rRoot.children().length(), 3);
+  });
+
+  it('Refinement: XML.prototype.replace with plain string resolves via default namespace (§13.4.4.32 step 5)', () => {
+    const document = domDocument();
+
+    let dStore = Hd.EmptyStore();
+    const dRoot = addEl(dStore, 'root', '');
+    dStore = dRoot.store;
+    const dItem = addEl(dStore, 'item', 'urn:ns');
+    dStore = dItem.store;
+    const dOther = addEl(dStore, 'other', '');
+    dStore = dOther.store;
+    dStore = link(dStore, dRoot.id, 0, dItem.id);
+    dStore = link(dStore, dRoot.id, 1, dOther.id);
+
+    const rRoot = runtimeElement(document, 'root', '');
+    rRoot.appendChild(runtimeElement(document, 'item', 'urn:ns'));
+    rRoot.appendChild(runtimeElement(document, 'other', ''));
+
+    // With default namespace '', 'item' does not match urn:ns::item (unchanged)
+    const dMiss = M.ReplaceByString(dStore, dRoot.id, ds('item'), vstring('nope'), ds(''));
+    assert.ok(dMiss.is_CallStore);
+    setDefaultNamespace('');
+    rRoot.replace('item', 'nope');
+    assert.deepStrictEqual(runtimeChildren(rRoot), dafnyChildren(dMiss.store, dRoot.id));
+
+    // With default namespace 'urn:ns', 'item' matches urn:ns::item and replaces it
+    const dHit = M.ReplaceByString(dStore, dRoot.id, ds('item'), vstring('replaced'), ds('urn:ns'));
+    assert.ok(dHit.is_CallStore);
+    setDefaultNamespace('urn:ns');
+    try {
+      rRoot.replace('item', 'replaced');
+      assert.deepStrictEqual(runtimeChildren(rRoot), dafnyChildren(dHit.store, dRoot.id));
+      assert.strictEqual(rRoot.children().item(0).toString(), 'replaced');
+    } finally {
+      setDefaultNamespace('');
+    }
   });
 });
 
