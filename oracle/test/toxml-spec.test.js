@@ -376,6 +376,24 @@ describe('Refinement: ToXMLFromString, ToXMLListFromString, templates, and XML n
       setDefaultNamespace('');
       expectSyntax(toXml('<a>', ''));
       assert.throws(() => xmlNodeFromString('<a>'), TypeError);
+
+      // XML 1.0 5th Ed. §3.1 (WFC: Unique Att Spec) / Namespaces in XML 1.0 3rd Ed. §3:
+      // duplicate xmlns or xmlns:prefix on the same start tag is rejected by both sides,
+      // while nested child redeclaration (shadowing) remains valid.
+      for (const bad of [
+        '<a xmlns="http://one" xmlns="http://two"/>',
+        '<a xmlns:p="http://one" xmlns:p="http://two"/>',
+        '<a xmlns:p="http://one" x="1" xmlns:p="http://one"/>'
+      ]) {
+        expectSyntax(toXml(bad, ''));
+        assert.throws(() => xmlNodeFromString(bad), TypeError, `expected reject: ${bad}`);
+      }
+
+      const nestedXml = '<a xmlns:p="http://one"><b xmlns:p="http://two"/></a>';
+      const dNested = expectNode(toXml(nestedXml, ''));
+      const rNested = new XML(xmlNodeFromString(nestedXml));
+      assert.deepStrictEqual(summarizeRuntime(rNested), summarizeDafny(dNested));
+      assert.strictEqual(rNested.children().length(), dNested.children.length);
     } finally {
       XML.setSettings(saved);
       setDefaultNamespace('');
@@ -425,6 +443,17 @@ describe('Refinement: ToXMLFromString, ToXMLListFromString, templates, and XML n
         assembleXmlList('<><a/><b>{}</b></>', ['2']),
         h.dafnyStr(dAsmList.text)
       );
+
+      // §11.1.4 content hole with a Serializable namespaced XML node uses compact ToXMLStringSpec
+      const dInner = expectNode(toXml('<b xmlns="urn:h"/>', ''));
+      const rInner = xml`<b xmlns="urn:h"/>`;
+      const dAsmNested = Init.AssembleXml(ds('<a>{}</a>'), seq(Hole.create_HoleXml(dInner)));
+      assert.strictEqual(dAsmNested.is_AsmOk, true);
+      assert.strictEqual(
+        assembleXml('<a>{}</a>', [rInner]),
+        h.dafnyStr(dAsmNested.text)
+      );
+      assert.strictEqual(h.dafnyStr(dAsmNested.text), '<a><b xmlns="urn:h"/></a>');
     } finally {
       XML.setSettings(saved);
       setDefaultNamespace('');

@@ -9,11 +9,16 @@
 // - §9.1.1.2 step 6.e.ii removes attribute j. The printed call is
 //   [[Delete]](j.[[Name]]), which would take the element path.
 // - §9.1.1.11 with i greater than [[Length]] leaves the store unchanged.
-// - §9.1.1.11 step 10 checks each item the way step 4 checks one XML
-//   value, and detaches an item from its old parent before linking it.
-//   §9.1 gives a node one parent. An attribute item stays an attribute.
+// - §9.1.1.11 steps 6–10 shift children at indices i..len-1 right and insert
+//   V at i. Attribute values (single or inside an XMLList) are converted to
+//   Text nodes via ToString (§9.1.1.11 step 9 / §9.1.1.12 step 5.a–6) so
+//   childIds never contains an Attribute node.
 // - §9.1.1.12 step 4, when i is past [[Length]], appends. It does not
 //   keep a gap.
+// - List [[Put]] (§9.2.1.2) returns ListPutOutcome so TypeError and
+//   AncestorError from underlying [[Put]] / [[Replace]] propagate instead of
+//   being silently discarded. Non-numeric [[Put]] on a list of length > 1
+//   returns unchanged per literal ECMA-357 2nd Ed. §9.2.1.2 step 3.
 // - List [[Put]] step 2.c.viii.2 does not copy a name onto a text node.
 // - A text node created where the list is not an XML parent has parent null.
 // - [[ResolveValue]] with fuel 0 returns null.
@@ -491,7 +496,7 @@ module E4XHeapMut {
     store: seq<Slot>, store': seq<Slot>, skip: Id, anc: Id, node: Id
   )
     requires WellFormedStore(store) && WellFormedStore(store')
-    requires |store'| == |store|
+    requires |store| <= |store'|
     requires skip < |store| && anc < |store| && node < |store|
     requires !IsSelfOrAncestor(store, skip, node)
     requires forall j: nat {:trigger store'[j].parent} | j < |store| && j != skip ::
@@ -535,6 +540,7 @@ module E4XHeapMut {
       store'[x].kind == Element &&
       i' <= |store'[x].childIds| &&
       !IsSelfOrAncestor(store', v, x) &&
+      (store[v].parent.None? ==> store' == store && i' == i) &&
       (forall j: nat {:trigger store'[j].parent} | j < |store| && j != v ::
         store'[j].parent == store[j].parent)
   {
@@ -594,7 +600,55 @@ module E4XHeapMut {
         (store', i')
   }
 
-  // Link a detached v under x. An attribute goes on the attribute list.
+  // Allocate a fresh Text node and insert it into x.childIds at index i,
+  // shifting existing children at i..len-1 right without detaching any child.
+  // Spec: ECMA-357 2nd Ed. §9.1.1.11 steps 6–10 (string / attribute text case).
+  function {:opaque} InsertText(store: seq<Slot>, x: Id, i: nat, text: string): seq<Slot>
+    requires WellFormedStore(store) && x < |store| && store[x].kind == Element
+    requires i <= |store[x].childIds|
+    ensures var s := InsertText(store, x, i, text);
+      WellFormedStore(s) && |s| == |store| + 1 &&
+      s[x].kind == Element &&
+      s[x].childIds == InsertIds(store[x].childIds, i, [|store|]) &&
+      s[x].attributeIds == store[x].attributeIds &&
+      s[|store|].kind == Text &&
+      s[|store|].value == text &&
+      s[|store|].parent == Some(x) &&
+      (forall j: nat {:trigger s[j].parent} | j < |store| :: s[j].parent == store[j].parent)
+  {
+    var pair := AddText(store, text);
+    var s1 := pair.0;
+    var tid := pair.1;
+    assert tid == |store| && |s1| == |store| + 1;
+    assert s1[tid].parent.None? && s1[tid].kind == Text && s1[tid].value == text;
+    forall j: nat | j < |store|
+      ensures s1[j] == store[j]
+    {
+    }
+    assert s1[x] == store[x];
+    assert s1[x].kind == Element && i <= |s1[x].childIds|;
+    PrefixClosed(store, s1);
+    FreshNotAncestor(s1, |store|, tid, x);
+    var linked := Attach(s1, x, i, tid, false);
+    assert |linked| == |store| + 1;
+    assert linked[tid].kind == Text && linked[tid].value == text;
+    forall j: nat | j < |store|
+      ensures linked[j].parent == store[j].parent
+    {
+      assert j != tid;
+      assert linked[j].parent == s1[j].parent;
+      assert s1[j].parent == store[j].parent;
+    }
+    linked
+  }
+
+  // Link v into x.childIds at index i, shifting existing children right.
+  // Spec: ECMA-357 2nd Ed. §9.1.1.11 steps 6–10 and §9.1.1.12 steps 5–6.
+  // Rationale: An Attribute node cannot appear in childIds; converting it to
+  // a Text node with its string-value (ToString) matches §9.1.1.12 step 5.a
+  // and keeps x.attributeIds unchanged. Non-attribute nodes are unlinked from
+  // any prior parent and attached at i.
+  // Deviation: None.
   function PlaceOne(store: seq<Slot>, x: Id, i: nat, v: Id): (seq<Slot>, nat)
     requires WellFormedStore(store)
     requires x < |store| && v < |store|
@@ -602,45 +656,47 @@ module E4XHeapMut {
     requires i <= |store[x].childIds|
     requires !IsSelfOrAncestor(store, v, x)
     ensures var (store', i') := PlaceOne(store, x, i, v);
-      WellFormedStore(store') && |store'| == |store| &&
+      WellFormedStore(store') && |store| <= |store'| &&
       store'[x].kind == Element &&
       i' <= |store'[x].childIds| &&
-      store'[v].parent == Some(x) &&
+      (store[v].kind != Attribute ==>
+        |store'| == |store| && store'[v].parent == Some(x)) &&
+      (store[v].kind != Attribute && store[v].parent.None? ==>
+        store'[x].childIds == InsertIds(store[x].childIds, i, [v]) &&
+        i' == i + 1) &&
+      (store[v].kind == Attribute ==>
+        |store'| == |store| + 1 &&
+        store'[x].childIds == InsertIds(store[x].childIds, i, [|store|]) &&
+        store'[x].attributeIds == store[x].attributeIds &&
+        store'[v].parent == store[v].parent &&
+        i' == i + 1) &&
       (forall j: nat {:trigger store'[j].parent} | j < |store| && j != v ::
         store'[j].parent == store[j].parent)
   {
-    var taken := DetachAdjust(store, x, i, v);
-    var store1 := taken.0;
-    var i1 := taken.1;
-    var asAttr := store1[v].kind == Attribute;
-    var index := if asAttr then |store1[x].attributeIds| else i1;
-    assert store1[v].parent.None?;
-    assert !IsSelfOrAncestor(store1, v, x);
-    assert asAttr ==> store1[v].kind == Attribute;
-    assert !asAttr ==> store1[v].kind != Attribute;
-    assert asAttr ==> index <= |store1[x].attributeIds|;
-    assert !asAttr ==> index <= |store1[x].childIds|;
-    var store2 := Attach(store1, x, index, v, asAttr);
-    assert store2[v].parent == Some(x);
-    assert store2[x].kind == Element;
-    forall j: nat | j < |store| && j != v
-      ensures store2[j].parent == store[j].parent
-    {
-      assert store2[j].parent == store1[j].parent;
-      assert store1[j].parent == store[j].parent;
-    }
-    var i2 := if asAttr then i1 else i1 + 1;
-    if asAttr then
-      assert store2[x].childIds == store1[x].childIds;
-      assert i2 == i1;
-      assert i2 <= |store2[x].childIds|;
-      (store2, i2)
+    if store[v].kind == Attribute then
+      var s1 := InsertText(store, x, i, HeapToString(store, v));
+      assert |s1[x].childIds| == |store[x].childIds| + 1;
+      (s1, i + 1)
     else
+      var taken := DetachAdjust(store, x, i, v);
+      var store1 := taken.0;
+      var i1 := taken.1;
+      assert store1[v].parent.None?;
+      assert store1[v].kind != Attribute;
+      assert !IsSelfOrAncestor(store1, v, x);
+      assert i1 <= |store1[x].childIds|;
+      var store2 := Attach(store1, x, i1, v, false);
+      assert store2[v].parent == Some(x);
+      assert store2[x].kind == Element;
+      forall j: nat | j < |store| && j != v
+        ensures store2[j].parent == store[j].parent
+      {
+        assert store2[j].parent == store1[j].parent;
+        assert store1[j].parent == store[j].parent;
+      }
       assert store2[x].childIds == InsertIds(store1[x].childIds, i1, [v]);
       assert |store2[x].childIds| == |store1[x].childIds| + 1;
-      assert i2 == i1 + 1;
-      assert i2 <= |store2[x].childIds|;
-      (store2, i2)
+      (store2, i1 + 1)
   }
 
   function InsertItems(store: seq<Slot>, x: Id, i: nat, items: seq<Id>): seq<Slot>
@@ -649,7 +705,7 @@ module E4XHeapMut {
     requires forall k: nat | k < |items| :: items[k] < |store|
     requires forall k: nat | k < |items| :: !IsSelfOrAncestor(store, items[k], x)
     ensures WellFormedStore(InsertItems(store, x, i, items))
-    ensures |InsertItems(store, x, i, items)| == |store|
+    ensures |store| <= |InsertItems(store, x, i, items)|
     ensures InsertItems(store, x, i, items)[x].kind == Element
     decreases |items|
   {
@@ -769,7 +825,15 @@ module E4XHeapMut {
       linked
   }
 
-  function XmlInsert(store: seq<Slot>, x: Id, i: nat, v: HValue, fuel: nat): InsertOutcome
+  // §9.1.1.11 [[Insert]](P, V).
+  // Spec: ECMA-357 2nd Ed. §9.1.1.11 steps 1–10.
+  // Rationale: Shifts existing children at indices i..len-1 right instead of
+  // overwriting child i. VString inserts a fresh Text node via InsertText;
+  // VXml converts Attribute nodes to Text per §9.1.1.11 step 9 / §9.1.1.12
+  // step 5.a, checks ancestor cycles per step 4, and inserts non-attributes
+  // via PlaceOne; VList inserts all items via InsertItems.
+  // Deviation: None for the in-scope HValue domain (string, XML, XMLList).
+  function {:opaque} XmlInsert(store: seq<Slot>, x: Id, i: nat, v: HValue, fuel: nat): InsertOutcome
     requires WellFormedStore(store) && x < |store|
     requires ValueInStore(store, v)
     ensures var r := XmlInsert(store, x, i, v, fuel);
@@ -780,20 +844,40 @@ module E4XHeapMut {
     else if i > |store[x].childIds| then InsertStore(store)
     else
       match v
-      case VString(_) =>
-        var replaced := XmlReplace(store, x, i, v, fuel);
-        FromReplace(replaced)
+      case VString(text) =>
+        InsertStore(InsertText(store, x, i, text))
       case VXml(id) =>
-        if IsSelfOrAncestor(store, id, x) then InsertAncestorError
+        if store[id].kind == Attribute then
+          InsertStore(InsertText(store, x, i, HeapToString(store, id)))
+        else if IsSelfOrAncestor(store, id, x) then InsertAncestorError
         else
-          var replaced := XmlReplace(store, x, i, v, fuel);
-          FromReplace(replaced)
+          InsertStore(PlaceOne(store, x, i, id).0)
       case VList(list) =>
         if |list.items| == 0 then InsertStore(store)
         else if BlocksInsert(store, x, list.items) then InsertAncestorError
         else
           NoneBlock(store, x, list.items);
           InsertStore(InsertItems(store, x, i, list.items))
+  }
+
+  // §9.1.1.11 property proof: inserting a string or detached non-attribute
+  // node at 0 <= i <= |childIds| shifts existing children right without
+  // overwriting any existing child.
+  lemma XmlInsertShiftsExisting(store: seq<Slot>, x: Id, i: nat, v: Id, text: string, fuel: nat)
+    requires WellFormedStore(store) && x < |store| && store[x].kind == Element
+    requires i <= |store[x].childIds|
+    requires v < |store| && store[v].kind != Attribute && store[v].parent.None?
+    requires !IsSelfOrAncestor(store, v, x)
+    ensures var rs := XmlInsert(store, x, i, VString(text), fuel);
+      rs.InsertStore? &&
+      rs.store[x].childIds == InsertIds(store[x].childIds, i, [|store|]) &&
+      |rs.store[x].childIds| == |store[x].childIds| + 1
+    ensures var rv := XmlInsert(store, x, i, VXml(v), fuel);
+      rv.InsertStore? &&
+      rv.store[x].childIds == InsertIds(store[x].childIds, i, [v]) &&
+      |rv.store[x].childIds| == |store[x].childIds| + 1
+  {
+    reveal XmlInsert();
   }
 
   function FromReplace(r: ReplaceOutcome): InsertOutcome
@@ -807,7 +891,7 @@ module E4XHeapMut {
     case ReplaceAncestorError => InsertAncestorError
   }
 
-  function XmlReplace(store: seq<Slot>, x: Id, i: nat, v: HValue, fuel: nat): ReplaceOutcome
+  function {:opaque} XmlReplace(store: seq<Slot>, x: Id, i: nat, v: HValue, fuel: nat): ReplaceOutcome
     requires WellFormedStore(store) && x < |store|
     requires ValueInStore(store, v)
     ensures var r := XmlReplace(store, x, i, v, fuel);
@@ -994,7 +1078,7 @@ module E4XHeapMut {
       (acc2, nids)
   }
 
-  function PrepareContent(store: seq<Slot>, v: HValue): (seq<Slot>, HValue)
+  function {:opaque} PrepareContent(store: seq<Slot>, v: HValue): (seq<Slot>, HValue)
     requires WellFormedStore(store)
     requires ValueInStore(store, v)
     ensures var (store', c) := PrepareContent(store, v);
@@ -1462,6 +1546,49 @@ module E4XHeapMut {
           match again
           case None => CallStore(cleared, x)
           case Some(i) => CallFromReplace(x, XmlReplace(cleared, x, i, c, 2))
+  }
+
+  // §13.4.4.32 steps 4–5 for a string propertyName.
+  // Spec: ECMA-357 2nd Edition §13.4.4.32 steps 4–5.
+  // Step 4: If ToString(ToUint32(P)) == P (IsNonNegativeIntString), replace by
+  //   index.
+  // Step 5: Otherwise construct n = new QName(P): "*" yields QName(None, "*"),
+  //   and any other string yields QName(Some(defaultNs), P).
+  // Rationale: Closes the §13.4.4.32 step 5 plain-string residue cleanly on top
+  // of ReplaceCall without altering ReplaceCall's existing signature.
+  // Deviation: None.
+  function ReplaceByString(
+    store: seq<Slot>, x: Id, propName: string, value: HValue, defaultNs: string
+  ): CallOutcome
+    requires WellFormedStore(store) && x < |store|
+    requires ValueInStore(store, value)
+    ensures ReplaceByString(store, x, propName, value, defaultNs).CallStore? ==>
+      WellFormedStore(ReplaceByString(store, x, propName, value, defaultNs).store) &&
+      ReplaceByString(store, x, propName, value, defaultNs).id == x
+  {
+    if IsNonNegativeIntString(propName) then
+      ReplaceCall(store, x, NumericKey(ParseNat(propName)), value)
+    else if propName == "*" then
+      ReplaceCall(store, x, ChildQuery("*", None), value)
+    else
+      ReplaceCall(store, x, ChildQuery(propName, Some(defaultNs)), value)
+  }
+
+  lemma ReplaceByStringUsesDefaultNs(
+    store: seq<Slot>, x: Id, value: HValue, defaultNs: string
+  )
+    requires WellFormedStore(store) && x < |store|
+    requires ValueInStore(store, value)
+    ensures ReplaceByString(store, x, "0", value, defaultNs) ==
+      ReplaceCall(store, x, NumericKey(0), value)
+    ensures ReplaceByString(store, x, "*", value, defaultNs) ==
+      ReplaceCall(store, x, ChildQuery("*", None), value)
+    ensures ReplaceByString(store, x, "item", value, defaultNs) ==
+      ReplaceCall(store, x, ChildQuery("item", Some(defaultNs)), value)
+  {
+    assert IsNonNegativeIntString("0") && ParseNat("0") == 0;
+    assert !IsNonNegativeIntString("*");
+    assert !IsNonNegativeIntString("item");
   }
 
   // §11.6.1 assignment when the base is XML and the name is a key.
@@ -1998,61 +2125,67 @@ module E4XHeapMut {
           else if fuel == 0 then ResolveNull(s)
           else
             var edited := ListPut(s, gotBase, list.prop.key, VString(""), defaultNs, fuel - 1);
-            var s2 := edited.0;
-            var base2 := edited.1;
-            assert |s| <= |s2| && |store| <= |s2|;
-            assert ListGrounded(s2, base2);
-            GroundListGet(s2, base2, list.prop.key);
-            PackList(s2, ListGet(s2, base2, list.prop.key))
+            match edited
+            case ListPutStore(s2, base2) =>
+              assert |s| <= |s2| && |store| <= |s2|;
+              assert ListGrounded(s2, base2);
+              GroundListGet(s2, base2, list.prop.key);
+              PackList(s2, ListGet(s2, base2, list.prop.key))
+            case ListPutTypeError => ResolveNull(s)
+            case ListPutAncestorError => ResolveNull(s)
   }
 
-  function Keep(before: seq<Slot>, store: seq<Slot>, list: HList): (seq<Slot>, HList)
+  function Keep(before: seq<Slot>, store: seq<Slot>, list: HList): ListPutOutcome
     requires |before| <= |store|
     requires WellFormedStore(store)
     requires ListGrounded(before, list)
-    ensures Keep(before, store, list).0 == store
-    ensures Keep(before, store, list).1 == list
-    ensures WellFormedStore(Keep(before, store, list).0)
-    ensures |before| <= |Keep(before, store, list).0|
-    ensures ListGrounded(Keep(before, store, list).0, Keep(before, store, list).1)
+    ensures var r := Keep(before, store, list);
+      r.ListPutStore? && r.store == store && r.list == list &&
+      WellFormedStore(r.store) && |before| <= |r.store| && ListGrounded(r.store, r.list)
   {
     ListSurvives(before, store, list);
-    (store, list)
+    ListPutStore(store, list)
   }
 
   function WithItems(
     before: seq<Slot>, store: seq<Slot>, list: HList, items: seq<Id>
-  ): (seq<Slot>, HList)
+  ): ListPutOutcome
     requires |before| <= |store|
     requires WellFormedStore(store)
     requires ListGrounded(before, list)
     requires ItemsInStore(store, items)
     ensures var r := WithItems(before, store, list, items);
-      r.0 == store && r.1 == HList(items, list.target, list.prop) &&
-      WellFormedStore(r.0) && |before| <= |r.0| && ListGrounded(r.0, r.1)
+      r.ListPutStore? && r.store == store && r.list == HList(items, list.target, list.prop) &&
+      WellFormedStore(r.store) && |before| <= |r.store| && ListGrounded(r.store, r.list)
   {
     OpenList(before, list);
     TargetSurvives(before, store, list.target);
     Reground(store, items, list.target, list.prop);
-    (store, HList(items, list.target, list.prop))
+    ListPutStore(store, HList(items, list.target, list.prop))
   }
 
+  // §9.2.1.2 step 2.d–2.g: update item i of list (and its parent if present).
+  // Rationale: Propagates PutTypeError/PutAncestorError and
+  // ReplaceTypeError/ReplaceAncestorError as ListPutTypeError/ListPutAncestorError
+  // instead of silently discarding errors.
+  // Deviation: None for the in-scope HValue domain.
   function WriteAt(
     store: seq<Slot>, list: HList, i: nat, v: HValue, defaultNs: string
-  ): (seq<Slot>, HList)
+  ): ListPutOutcome
     requires WellFormedStore(store)
     requires ListGrounded(store, list)
     requires i < |list.items|
     requires ValueInStore(store, v)
     ensures var r := WriteAt(store, list, i, v, defaultNs);
-      WellFormedStore(r.0) && |store| <= |r.0| && ListGrounded(r.0, r.1)
+      r.ListPutStore? ==>
+        WellFormedStore(r.store) && |store| <= |r.store| && ListGrounded(r.store, r.list)
   {
     OpenList(store, list);
     var id := list.items[i];
     var asString := StringForPut(store, v);
     var value := if asString.Some? then VString(asString.value) else v;
     if store[id].kind == Attribute then
-      if store[id].parent.None? || store[id].name.None? then (store, list)
+      if store[id].parent.None? || store[id].name.None? then ListPutStore(store, list)
       else
         var p := store[id].parent.value;
         var q := store[id].name.value;
@@ -2070,8 +2203,8 @@ module E4XHeapMut {
             UpdateItemInStore(s, list.items, i, nid);
             var items' := list.items[i := nid];
             WithItems(store, s, list, items')
-        case PutTypeError => (store, list)
-        case PutAncestorError => (store, list)
+        case PutTypeError => ListPutTypeError
+        case PutAncestorError => ListPutAncestorError
     else if value.VList? then
       var parent := store[id].parent;
       match parent
@@ -2101,13 +2234,13 @@ module E4XHeapMut {
             ItemsSurvive(store, s, list.items);
             SpliceInStore(s, list.items, i, placed);
             WithItems(store, s, list, SpliceItems(list.items, i, placed))
-          case ReplaceTypeError => (store, list)
-          case ReplaceAncestorError => (store, list)
+          case ReplaceTypeError => ListPutTypeError
+          case ReplaceAncestorError => ListPutAncestorError
     else if store[id].parent.Some? then
       var p := store[id].parent.value;
       var found := IndexOf(store[p].childIds, id);
       match found
-      case None => (store, list)
+      case None => ListPutStore(store, list)
       case Some(q) =>
         var replaced := XmlReplace(store, p, q, value, 2);
         match replaced
@@ -2122,8 +2255,8 @@ module E4XHeapMut {
             var items' := list.items[i := nid];
             WithItems(store, s, list, items')
           else Keep(store, s, list)
-        case ReplaceTypeError => (store, list)
-        case ReplaceAncestorError => (store, list)
+        case ReplaceTypeError => ListPutTypeError
+        case ReplaceAncestorError => ListPutAncestorError
     else if asString.Some? then
       var created := AddText(store, asString.value);
       var s1 := created.0;
@@ -2143,8 +2276,8 @@ module E4XHeapMut {
       case PutStore(s) =>
         assert |store| <= |s|;
         Keep(store, s, list)
-      case PutTypeError => (store, list)
-      case PutAncestorError => (store, list)
+      case PutTypeError => ListPutTypeError
+      case PutAncestorError => ListPutAncestorError
   }
 
   function InsertFresh(store: seq<Slot>, parent: Id, index: nat, child: Id): seq<Slot>
@@ -2189,7 +2322,7 @@ module E4XHeapMut {
 
   function FinishChild(
     store: seq<Slot>, list: HList, host: Id, y: Id, v: HValue, defaultNs: string
-  ): (seq<Slot>, HList)
+  ): ListPutOutcome
     requires WellFormedStore(store)
     requires ListGrounded(store, list)
     requires ValueInStore(store, v)
@@ -2199,7 +2332,8 @@ module E4XHeapMut {
     requires store[y].kind != Attribute
     requires !IsSelfOrAncestor(store, y, host)
     ensures var r := FinishChild(store, list, host, y, v, defaultNs);
-      WellFormedStore(r.0) && |store| <= |r.0| && ListGrounded(r.0, r.1)
+      r.ListPutStore? ==>
+        WellFormedStore(r.store) && |store| <= |r.store| && ListGrounded(r.store, r.list)
   {
     OpenList(store, list);
     var pos := ChildPos(store, host, list.items);
@@ -2216,7 +2350,7 @@ module E4XHeapMut {
 
   function CreateForIndex(
     store: seq<Slot>, list: HList, host: Id, v: HValue, defaultNs: string
-  ): (seq<Slot>, HList)
+  ): ListPutOutcome
     requires WellFormedStore(store)
     requires ListGrounded(store, list)
     requires host < |store| && store[host].kind == Element
@@ -2225,7 +2359,8 @@ module E4XHeapMut {
     requires list.prop.key.localName != "*"
     requires ValueInStore(store, v)
     ensures var r := CreateForIndex(store, list, host, v, defaultNs);
-      WellFormedStore(r.0) && |store| <= |r.0| && ListGrounded(r.0, r.1)
+      r.ListPutStore? ==>
+        WellFormedStore(r.store) && |store| <= |r.store| && ListGrounded(r.store, r.list)
   {
     var key := list.prop.key;
     var created := AddElement(store, key.uri, key.localName);
@@ -2248,13 +2383,14 @@ module E4XHeapMut {
   // §9.2.1.2 step 2.c.v. [[Name]] stays null.
   function TextForIndex(
     store: seq<Slot>, list: HList, host: Id, v: HValue, defaultNs: string
-  ): (seq<Slot>, HList)
+  ): ListPutOutcome
     requires WellFormedStore(store)
     requires ListGrounded(store, list)
     requires host < |store| && store[host].kind == Element
     requires ValueInStore(store, v)
     ensures var r := TextForIndex(store, list, host, v, defaultNs);
-      WellFormedStore(r.0) && |store| <= |r.0| && ListGrounded(r.0, r.1)
+      r.ListPutStore? ==>
+        WellFormedStore(r.store) && |store| <= |r.store| && ListGrounded(r.store, r.list)
   {
     var created := AddText(store, "");
     var s1 := created.0;
@@ -2278,7 +2414,7 @@ module E4XHeapMut {
   // [[Put]] step 6.a would leave [[Get]] empty.
   function AttributeForIndex(
     store: seq<Slot>, list: HList, host: Id, v: HValue, defaultNs: string
-  ): (seq<Slot>, HList)
+  ): ListPutOutcome
     requires WellFormedStore(store)
     requires ListGrounded(store, list)
     requires host < |store| && store[host].kind == Element
@@ -2286,13 +2422,14 @@ module E4XHeapMut {
     requires list.prop.key.AttrQuery?
     requires ValueInStore(store, v)
     ensures var r := AttributeForIndex(store, list, host, v, defaultNs);
-      WellFormedStore(r.0) && |store| <= |r.0| && ListGrounded(r.0, r.1)
+      r.ListPutStore? ==>
+        WellFormedStore(r.store) && |store| <= |r.store| && ListGrounded(r.store, r.list)
   {
     var key := list.prop.key;
-    if !IsXmlName(key.localName) then (store, list)
+    if !IsXmlName(key.localName) then ListPutStore(store, list)
     else
       var existing := HeapGet(store, host, AttrQuery(key.localName, key.uri));
-      if |existing.items| > 0 then (store, list)
+      if |existing.items| > 0 then ListPutStore(store, list)
       else
         var created := AddAttribute(store, key.uri, key.localName, "");
         var s1 := created.0;
@@ -2320,15 +2457,16 @@ module E4XHeapMut {
 
   function ExtendHost(
     store: seq<Slot>, list: HList, host: Id, v: HValue, defaultNs: string
-  ): (seq<Slot>, HList)
+  ): ListPutOutcome
     requires WellFormedStore(store)
     requires ListGrounded(store, list)
     requires ValueInStore(store, v)
     requires host < |store|
     ensures var r := ExtendHost(store, list, host, v, defaultNs);
-      WellFormedStore(r.0) && |store| <= |r.0| && ListGrounded(r.0, r.1)
+      r.ListPutStore? ==>
+        WellFormedStore(r.store) && |store| <= |r.store| && ListGrounded(r.store, r.list)
   {
-    if store[host].kind != Element then (store, list)
+    if store[host].kind != Element then ListPutStore(store, list)
     else if list.prop.PropKey? && list.prop.key.AttrQuery? then
       AttributeForIndex(store, list, host, v, defaultNs)
     else if list.prop.PropKey? && list.prop.key.ChildQuery? && list.prop.key.localName != "*" then
@@ -2365,19 +2503,27 @@ module E4XHeapMut {
         ListResolve(store, inner, defaultNs, fuel - 1)
   }
 
+  // §9.2.1.2 XMLList.[[Put]](P, V).
+  // Spec: ECMA-357 2nd Ed. §9.2.1.2.
+  // Rationale: Returns ListPutOutcome so TypeError / AncestorError from
+  // underlying [[Put]] / [[Replace]] propagate instead of returning silently.
+  // Non-numeric [[Put]] on a list of length > 1 returns unchanged per literal
+  // ECMA-357 2nd Ed. §9.2.1.2 step 3.
+  // Deviation: Fuel bounds target-chain resolution depth.
   function ListPut(
     store: seq<Slot>, list: HList, key: XMLPropertyKey, v: HValue, defaultNs: string, fuel: nat
-  ): (seq<Slot>, HList)
+  ): ListPutOutcome
     requires WellFormedStore(store)
     requires ListGrounded(store, list)
     requires ValueInStore(store, v)
     ensures var r := ListPut(store, list, key, v, defaultNs, fuel);
-      WellFormedStore(r.0) && |store| <= |r.0| && ListGrounded(r.0, r.1)
+      r.ListPutStore? ==>
+        WellFormedStore(r.store) && |store| <= |r.store| && ListGrounded(r.store, r.list)
     decreases fuel, 2
   {
     if fuel == 0 then
       assert ListGrounded(store, list);
-      (store, list)
+      ListPutStore(store, list)
     else
       match key
       case NumericKey(i) =>
@@ -2396,7 +2542,7 @@ module E4XHeapMut {
               ValueSurvives(store, s, v);
               WriteAt(s, list, i, v, defaultNs))
           else WriteAt(store, list, i, v, defaultNs)
-        else if list.target.TargetNone? then (store, list)
+        else if list.target.TargetNone? then ListPutStore(store, list)
         else
           var resolved := ResolveTarget(store, list, defaultNs, fuel);
           assert |store| <= |resolved.store|;
@@ -2419,20 +2565,27 @@ module E4XHeapMut {
       case ChildQuery(_, _) => PutOnItems(store, list, key, v, defaultNs, fuel)
   }
 
+  // §9.2.1.2 step 3: non-numeric [[Put]] on XMLList.
+  // Spec: ECMA-357 2nd Ed. §9.2.1.2 step 3.
+  // Rationale: A single XML node returned by [[ResolveValue]] always has
+  // length 1 (§13.4.4.20), regardless of how many childIds it holds. Errors
+  // from XmlPut propagate as ListPutTypeError / ListPutAncestorError.
+  // Deviation: Literal §9.2.1.2 step 3 returns unchanged when |list.items| > 1.
   function PutOnItems(
     store: seq<Slot>, list: HList, key: XMLPropertyKey, v: HValue, defaultNs: string, fuel: nat
-  ): (seq<Slot>, HList)
+  ): ListPutOutcome
     requires WellFormedStore(store)
     requires ListGrounded(store, list)
     requires ValueInStore(store, v)
     requires !key.NumericKey?
     ensures var r := PutOnItems(store, list, key, v, defaultNs, fuel);
-      WellFormedStore(r.0) && |store| <= |r.0| && ListGrounded(r.0, r.1)
+      r.ListPutStore? ==>
+        WellFormedStore(r.store) && |store| <= |r.store| && ListGrounded(r.store, r.list)
     decreases fuel, 1
   {
     if |list.items| > 1 then
       assert ListGrounded(store, list);
-      (store, list)
+      ListPutStore(store, list)
     else if |list.items| == 1 then
       var id := list.items[0];
       var put := XmlPut(store, id, key, v, defaultNs);
@@ -2440,8 +2593,8 @@ module E4XHeapMut {
       case PutStore(s) =>
         assert |store| <= |s|;
         Keep(store, s, list)
-      case PutTypeError => (store, list)
-      case PutAncestorError => (store, list)
+      case PutTypeError => ListPutTypeError
+      case PutAncestorError => ListPutAncestorError
     else
       var resolved := ListResolve(store, list, defaultNs, fuel);
       assert |store| <= |resolved.store|;
@@ -2449,21 +2602,19 @@ module E4XHeapMut {
       case ResolveNull(s) => Keep(store, s, list)
       case ResolvedXml(s, id) =>
         assert id < |s|;
-        if |s[id].childIds| != 1 then Keep(store, s, list)
-        else
-          ListSurvives(store, s, list);
-          ValueSurvives(store, s, v);
-          AppendXmlGrounded(s, list, id);
-          var list2 := ListAppend(list, VXml(id));
-          assert list2.items == list.items + [id];
-          var put := XmlPut(s, id, key, v, defaultNs);
-          (match put
-          case PutStore(s2) =>
-            assert |s| <= |s2|;
-            ListSurvives(s, s2, list2);
-            (s2, list2)
-          case PutTypeError => (s, list2)
-          case PutAncestorError => (s, list2))
+        ListSurvives(store, s, list);
+        ValueSurvives(store, s, v);
+        AppendXmlGrounded(s, list, id);
+        var list2 := ListAppend(list, VXml(id));
+        assert list2.items == list.items + [id];
+        var put := XmlPut(s, id, key, v, defaultNs);
+        (match put
+        case PutStore(s2) =>
+          assert |s| <= |s2|;
+          ListSurvives(s, s2, list2);
+          ListPutStore(s2, list2)
+        case PutTypeError => ListPutTypeError
+        case PutAncestorError => ListPutAncestorError)
       case ResolvedList(s, got) =>
         if |got.items| != 1 then Keep(store, s, list)
         else
@@ -2484,21 +2635,52 @@ module E4XHeapMut {
           case PutStore(s2) =>
             assert |s| <= |s2|;
             ListSurvives(s, s2, list2);
-            (s2, list2)
-          case PutTypeError => (s, list2)
-          case PutAncestorError => (s, list2)
+            ListPutStore(s2, list2)
+          case PutTypeError => ListPutTypeError
+          case PutAncestorError => ListPutAncestorError
   }
 
   // §11.6.2 assignment when the base is an XMLList. fuel 4 covers a target
   // chain of that depth. A cyclic target is not a spec value.
   function AssignList(
     store: seq<Slot>, list: HList, key: XMLPropertyKey, v: HValue, defaultNs: string
-  ): (seq<Slot>, HList)
+  ): ListPutOutcome
     requires WellFormedStore(store)
     requires ListGrounded(store, list)
     requires ValueInStore(store, v)
-    ensures WellFormedStore(AssignList(store, list, key, v, defaultNs).0)
+    ensures AssignList(store, list, key, v, defaultNs).ListPutStore? ==>
+      WellFormedStore(AssignList(store, list, key, v, defaultNs).store)
   {
     ListPut(store, list, key, v, defaultNs, 4)
+  }
+
+  // §9.2.1.2 property proof: numeric assignment of an ancestor into a
+  // parented element item propagates ListPutAncestorError instead of
+  // returning unchanged.
+  lemma ListPutPropagatesAncestorError(
+    store: seq<Slot>, p: Id, child: Id, anc: Id, defaultNs: string
+  )
+    requires WellFormedStore(store)
+    requires p < |store| && child < |store| && anc < |store|
+    requires store[p].kind == Element && store[child].kind == Element && store[anc].kind == Element
+    requires store[child].parent == Some(p)
+    requires IsSelfOrAncestor(store, anc, p)
+    requires Listed(store[p].childIds, child)
+    ensures var list := HList([child], TargetNone, PropNone);
+      ListGrounded(store, list) &&
+      ListPut(store, list, NumericKey(0), VXml(anc), defaultNs, 4).ListPutAncestorError?
+  {
+    var list := HList([child], TargetNone, PropNone);
+    CloseTargetNone(store);
+    Reground(store, [child], TargetNone, PropNone);
+    var found := IndexOf(store[p].childIds, child);
+    assert exists j | 0 <= j < |store[p].childIds| :: store[p].childIds[j] == child;
+    var j :| 0 <= j < |store[p].childIds| && store[p].childIds[j] == child;
+    IndexFound(store[p].childIds, child, j);
+    assert found.Some?;
+    assert ListPut(store, list, NumericKey(0), VXml(anc), defaultNs, 4) ==
+      WriteAt(store, list, 0, VXml(anc), defaultNs);
+    reveal XmlReplace();
+    assert XmlReplace(store, p, found.value, VXml(anc), 2).ReplaceAncestorError?;
   }
 }

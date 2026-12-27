@@ -184,6 +184,39 @@ describe('Refinement: nsbind, addNamespace, removeNamespace, setLocalName, setNa
 
     const nsDom = nsops.setNamespace(renamedDom, new Namespace('b', 'http://b'));
     assert.strictEqual(new XML(nsDom).name().uri, h.dafnyStringOption(dSetNs.name.value.uri));
+
+    // §13.4.4.36 step 4.b: setNamespace on an attribute with a parent adds
+    // a prefixed namespace to the parent element's in-scope namespaces.
+    let store = Hd.EmptyStore();
+    const pAlloc = Hd.AddElementSlot(store, qname('http://p', 'box'), _dafny.Seq.of());
+    store = pAlloc[0];
+    const pId = pAlloc[1];
+    const putAttr = Hm.XmlPut(
+      store,
+      pId,
+      E4XTypes.XMLPropertyKey.create_AttrQuery(ds('k'), some(ds(''))),
+      E4XHeap.HValue.create_VString(ds('1')),
+      ds('')
+    );
+    assert.strictEqual(putAttr.is_PutStore, true);
+    store = putAttr.store;
+    const aId = store[pId].attributeIds[0];
+    const prefNs = dNs('http://attr', 'a');
+    const storePref = Hsn.HeapSetNamespace(store, aId, prefNs);
+
+    const rBox = xml`<box xmlns="http://p" k="1"/>`;
+    const rAttr = rBox.attribute('k').item(0);
+    rAttr.setNamespace(new Namespace('a', 'http://attr'));
+    assert.strictEqual(rAttr.name().uri, h.dafnyStringOption(storePref[aId].name.value.uri));
+    assert.ok(
+      rBox.inScopeNamespaces().some(n => n.prefix === 'a' && n.uri === 'http://attr'),
+      'parent should gain prefixed namespace from attribute setNamespace'
+    );
+    assert.ok(
+      Array.from(storePref[pId].inScopeNamespaces).some(
+        n => h.dafnyStringOption(n.prefix) === 'a' && h.dafnyStr(n.uri) === 'http://attr'
+      )
+    );
   });
 
   it('Refinement: setName matches Names.dfy#SetName and HeapSetName.dfy#HeapSetName', () => {

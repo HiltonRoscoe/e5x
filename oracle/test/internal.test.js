@@ -419,7 +419,15 @@ describe('Refinement: Internal.dfy, navigate.js, Accessors, Statements, and addX
     return list.toArray().map(n => n.localName());
   }
 
-  it('Refinement: attribute() on XML and XMLList matches Prototype.dfy#attribute and Internal.dfy#ListAttribute', () => {
+  const none = () => E4XTypes.Option.create_None();
+  const qname = (uri, local) => E4XTypes.QName.create_QName(uri === null ? none() : some(ds(uri)), ds(local));
+
+  it('Refinement: attribute() on XML and XMLList matches Prototype.dfy#attribute and Accessors.dfy#AttributeByName', () => {
+    const { QName } = require('../../packages/runtime/src/node');
+    const A = oracle.E4XAccessors.__default;
+    const NI = oracle.E4XConvert.NameInput;
+    const X = oracle.E4XToXml.__default;
+    const St = oracle.E4XSettings.__default;
     const { dBook, dChapter, rBook } = buildFixture();
     const dAttr = P.attribute(dBook, ds('id'));
     const rAttr = rBook.attribute('id');
@@ -432,9 +440,33 @@ describe('Refinement: Internal.dfy, navigate.js, Accessors, Statements, and addX
     const rListAttr = rList.attribute('num');
     assert.deepStrictEqual(runtimeNames(rListAttr), dafnyNames(dListAttr));
     assert.deepStrictEqual(runtimeNames(nav.attributeList(rList, 'num')), dafnyNames(dListAttr));
+
+    // §13.4.4.4 / §13.5.4.2 with QName (namespaced and wildcard-uri attributes)
+    const dNsParsed = X.ToXMLFromString(ds('<item xmlns:a="urn:a" a:code="9"/>'), ds(''), St.DefaultSettings());
+    assert.strictEqual(dNsParsed.is_ToXmlNode, true);
+    const dNsEl = dNsParsed.node;
+    const rNsEl = xml`<item xmlns:a="urn:a" a:code="9"/>`;
+    const dByQ = A.AttributeByName(dNsEl, NI.create_QNameName(qname('urn:a', 'code')));
+    assert.strictEqual(dByQ.is_AttrLookupNodes, true);
+    assert.deepStrictEqual(runtimeNames(rNsEl.attribute(new QName('urn:a', 'code'))), dafnyNames(dByQ.items));
+    assert.strictEqual(rNsEl.attribute(new QName('urn:a', 'code')).toString(), '9');
+    assert.strictEqual(rNsEl.attribute('code').length(), 0);
+
+    const dByWild = A.ListAttributeByName(_dafny.Seq.of(dNsEl), NI.create_QNameName(qname(null, 'code')));
+    assert.strictEqual(dByWild.is_AttrLookupNodes, true);
+    assert.deepStrictEqual(
+      runtimeNames(new XMLList([rNsEl]).attribute(new QName(null, 'code'))),
+      dafnyNames(dByWild.items)
+    );
   });
 
-  it('Refinement: child() on XML and XMLList matches Internal.dfy#ChildIndex and ChildIndexList', () => {
+  it('Refinement: child() on XML and XMLList matches Internal.dfy#ChildIndex and Accessors.dfy#ChildByName', () => {
+    const { QName, setDefaultNamespace } = require('../../packages/runtime/src/node');
+    const A = oracle.E4XAccessors.__default;
+    const NI = oracle.E4XConvert.NameInput;
+    const Frame = oracle.E4XScope.ScopeFrame;
+    const X = oracle.E4XToXml.__default;
+    const St = oracle.E4XSettings.__default;
     const { dBook, dChapter, rBook } = buildFixture();
     assert.deepStrictEqual(
       runtimeNames(rBook.child('0')),
@@ -455,6 +487,51 @@ describe('Refinement: Internal.dfy, navigate.js, Accessors, Statements, and addX
       runtimeNames(nav.childList(rList, '0')),
       dafnyNames(I.ChildIndexList(dList, ds('0')))
     );
+
+    // §13.4.4.6 / §13.5.4.4 step 2: plain name via default namespace, "*", "@attr", and QName
+    const dParsedBook = X.ToXMLFromString(
+      ds('<book id="a"><title>E</title><chapter num="1"><title>F</title></chapter></book>'),
+      ds(''),
+      St.DefaultSettings()
+    ).node;
+    const dParsedList = _dafny.Seq.of(dParsedBook, dParsedBook.children[1]);
+    const dEmptyChain = _dafny.Seq.of(
+      Frame.create_CarriesDefault(E4XTypes.Namespace.create_Namespace(ds(''), some(ds(''))))
+    );
+    const dNamed = A.ChildByName(dParsedBook, NI.create_StringName(ds('title')), dEmptyChain);
+    assert.strictEqual(dNamed.is_ChildNodes, true);
+    assert.deepStrictEqual(runtimeNames(rBook.child('title')), dafnyNames(dNamed.items));
+
+    const dStar = A.ChildByName(dParsedBook, NI.create_StringName(ds('*')), dEmptyChain);
+    assert.strictEqual(dStar.is_ChildNodes, true);
+    assert.deepStrictEqual(runtimeNames(rBook.child('*')), dafnyNames(dStar.items));
+
+    const dAt = A.ChildByName(dParsedBook, NI.create_StringName(ds('@id')), dEmptyChain);
+    assert.strictEqual(dAt.is_ChildNodes, true);
+    assert.deepStrictEqual(runtimeNames(rBook.child('@id')), dafnyNames(dAt.items));
+
+    const dListNamed = A.ChildListByName(dParsedList, NI.create_StringName(ds('title')), dEmptyChain);
+    assert.strictEqual(dListNamed.is_ChildNodes, true);
+    assert.deepStrictEqual(runtimeNames(rList.child('title')), dafnyNames(dListNamed.items));
+
+    // Namespaced child lookup via default namespace and QName
+    const dNsRoot = X.ToXMLFromString(ds('<root><item>ok</item></root>'), ds('urn:ns'), St.DefaultSettings()).node;
+    const dNsChain = _dafny.Seq.of(
+      Frame.create_CarriesDefault(E4XTypes.Namespace.create_Namespace(ds('urn:ns'), none()))
+    );
+    setDefaultNamespace('urn:ns');
+    try {
+      const rNsRoot = xml`<root><item>ok</item></root>`;
+      const dNsHit = A.ChildByName(dNsRoot, NI.create_StringName(ds('item')), dNsChain);
+      assert.strictEqual(dNsHit.is_ChildNodes, true);
+      assert.deepStrictEqual(runtimeNames(rNsRoot.child('item')), dafnyNames(dNsHit.items));
+
+      const dNsQ = A.ChildByName(dNsRoot, NI.create_QNameName(qname('urn:ns', 'item')), dEmptyChain);
+      assert.strictEqual(dNsQ.is_ChildNodes, true);
+      assert.deepStrictEqual(runtimeNames(rNsRoot.child(new QName('urn:ns', 'item'))), dafnyNames(dNsQ.items));
+    } finally {
+      setDefaultNamespace('');
+    }
   });
 
   it('Refinement: descendants() on XMLList matches Internal.dfy#ListDescendants', () => {
@@ -606,6 +683,179 @@ describe('Refinement: Internal.dfy, navigate.js, Accessors, Statements, and addX
     );
     const rListSum = addXml(xmlList`<><a/></>`, xmlList`<><b/></>`);
     assert.deepStrictEqual(runtimeNames(rListSum), dafnyNames(dListSum));
+  });
+
+  it('Refinement: normalize() on XML and XMLList matches Internal.dfy#Normalize and NormalizeList (§13.4.4.26 / §13.5.4.16)', () => {
+    const { XML } = require('../../packages/runtime/src/node');
+    const edit = require('../../packages/runtime/src/edit');
+
+    function summarizeDafny(seq) {
+      return Array.from(seq).map(n => ({
+        kind: n.kind.is_Element ? 'element' : n.kind.is_Text ? 'text' : n.kind.is_Comment ? 'comment' : 'other',
+        text: n.kind.is_Text || n.kind.is_Comment ? h.dafnyStr(n.value) : localNameOf(n)
+      }));
+    }
+    function summarizeRuntime(list) {
+      return list.toArray().map(n => ({
+        kind: n.nodeKind(),
+        text: n.nodeKind() === 'element' ? n.localName() : n.nodeKind() === 'comment' ? n.domNode.data : n.toString()
+      }));
+    }
+
+    // XML.prototype.normalize: merge adjacent texts, drop empty text, keep comment separator, recurse into child element
+    const dInner = h.makeElement(oracle, 'inner', [h.makeText(oracle, 'x'), h.makeText(oracle, ''), h.makeText(oracle, 'y')], []);
+    const dRoot = h.makeElement(oracle, 'root', [
+      h.makeText(oracle, ''),
+      h.makeText(oracle, 'a'),
+      h.makeText(oracle, 'b'),
+      h.makeComment(oracle, 'sep'),
+      h.makeText(oracle, 'c'),
+      h.makeText(oracle, 'd'),
+      dInner
+    ], []);
+    const dNorm = I.Normalize(dRoot);
+
+    const rRoot = xml`<root/>`;
+    const doc = rRoot.domNode.ownerDocument;
+    rRoot.domNode.appendChild(doc.createTextNode(''));
+    rRoot.domNode.appendChild(doc.createTextNode('a'));
+    rRoot.domNode.appendChild(doc.createTextNode('b'));
+    rRoot.domNode.appendChild(doc.createComment('sep'));
+    rRoot.domNode.appendChild(doc.createTextNode('c'));
+    rRoot.domNode.appendChild(doc.createTextNode('d'));
+    const rInner = xml`<inner/>`;
+    rInner.domNode.appendChild(doc.createTextNode('x'));
+    rInner.domNode.appendChild(doc.createTextNode(''));
+    rInner.domNode.appendChild(doc.createTextNode('y'));
+    rRoot.appendChild(rInner);
+
+    assert.strictEqual(rRoot.normalize(), rRoot);
+    assert.deepStrictEqual(summarizeRuntime(rRoot.children()), summarizeDafny(dNorm.children));
+    assert.deepStrictEqual(
+      summarizeRuntime(rRoot.children().item(3).children()),
+      summarizeDafny(dNorm.children[3].children)
+    );
+    assert.strictEqual(edit.normalizeXml(rRoot), rRoot);
+
+    // XMLList.prototype.normalize: merges adjacent text items and drops empty text items
+    const dList = _dafny.Seq.of(
+      h.makeText(oracle, ''),
+      h.makeText(oracle, 'hi '),
+      h.makeText(oracle, 'there'),
+      dInner
+    );
+    const dNormList = I.NormalizeList(dList);
+
+    const rHost = xml`<host/>`;
+    const hDoc = rHost.domNode.ownerDocument;
+    const t0 = hDoc.createTextNode('');
+    const t1 = hDoc.createTextNode('hi ');
+    const t2 = hDoc.createTextNode('there');
+    rHost.domNode.appendChild(t0);
+    rHost.domNode.appendChild(t1);
+    rHost.domNode.appendChild(t2);
+    const rInner2 = xml`<inner/>`;
+    rInner2.domNode.appendChild(hDoc.createTextNode('x'));
+    rInner2.domNode.appendChild(hDoc.createTextNode('y'));
+    const rList = new XMLList([new XML(t0), new XML(t1), new XML(t2), rInner2]);
+
+    assert.strictEqual(rList.normalize(), rList);
+    assert.deepStrictEqual(summarizeRuntime(rList), summarizeDafny(dNormList));
+    assert.strictEqual(rHost.children().length(), 1);
+    assert.strictEqual(rHost.children().item(0).toString(), 'hi there');
+    assert.strictEqual(rInner2.children().length(), 1);
+    assert.strictEqual(edit.normalizeList(rList), rList);
+  });
+
+  it('Refinement: elements([name]) matches Accessors.dfy#ElementsByName and ListElementsByName (§13.4.4.13 / §13.5.4.11)', () => {
+    const { QName, setDefaultNamespace } = require('../../packages/runtime/src/node');
+    const A = oracle.E4XAccessors.__default;
+    const NI = oracle.E4XConvert.NameInput;
+    const Frame = oracle.E4XScope.ScopeFrame;
+    const X = oracle.E4XToXml.__default;
+    const St = oracle.E4XSettings.__default;
+
+    const src = '<root xmlns:a="urn:a"><item>plain</item><a:item>ns</a:item>text</root>';
+    const dRoot = X.ToXMLFromString(ds(src), ds(''), St.DefaultSettings()).node;
+    const rRoot = xml`<root xmlns:a="urn:a"><item>plain</item><a:item>ns</a:item>text</root>`;
+    const dEmptyChain = _dafny.Seq.of(
+      Frame.create_CarriesDefault(E4XTypes.Namespace.create_Namespace(ds(''), some(ds(''))))
+    );
+    const dAChain = _dafny.Seq.of(
+      Frame.create_CarriesDefault(E4XTypes.Namespace.create_Namespace(ds('urn:a'), none()))
+    );
+
+    // Wildcard returns all element children (skips text)
+    const dAll = A.ElementsByName(dRoot, NI.create_StringName(ds('*')), dEmptyChain);
+    assert.strictEqual(dAll.is_ChildNodes, true);
+    assert.deepStrictEqual(runtimeNames(rRoot.elements()), dafnyNames(dAll.items));
+    assert.strictEqual(rRoot.elements().length(), 2);
+
+    // Plain name uses default namespace
+    setDefaultNamespace('urn:a');
+    try {
+      const dNsHit = A.ElementsByName(dRoot, NI.create_StringName(ds('item')), dAChain);
+      assert.strictEqual(dNsHit.is_ChildNodes, true);
+      assert.strictEqual(rRoot.elements('item').length(), dNsHit.items.length);
+      assert.strictEqual(rRoot.elements('item').toString(), 'ns');
+      assert.strictEqual(new XMLList([rRoot]).elements('item').toString(), 'ns');
+    } finally {
+      setDefaultNamespace('');
+    }
+
+    // QName with concrete URI and null wildcard URI
+    const dQ = A.ElementsByName(dRoot, NI.create_QNameName(qname('urn:a', 'item')), dEmptyChain);
+    assert.strictEqual(rRoot.elements(new QName('urn:a', 'item')).length(), dQ.items.length);
+    const dWildQ = A.ListElementsByName(_dafny.Seq.of(dRoot), NI.create_QNameName(qname(null, 'item')), dEmptyChain);
+    assert.strictEqual(new XMLList([rRoot]).elements(new QName(null, 'item')).length(), dWildQ.items.length);
+
+    // Attribute name matches no elements; canonical uint32 string throws TypeError
+    assert.strictEqual(A.ElementsByName(dRoot, NI.create_StringName(ds('@id')), dEmptyChain).items.length, 0);
+    assert.strictEqual(rRoot.elements('@id').length(), 0);
+    assert.strictEqual(A.ElementsByName(dRoot, NI.create_StringName(ds('0')), dEmptyChain).is_ChildTypeError, true);
+    assert.throws(() => rRoot.elements('0'), TypeError);
+    assert.strictEqual(nav.elementsOf(rRoot, '*').length(), 2);
+    assert.strictEqual(nav.elementsList(new XMLList([rRoot]), '*').length(), 2);
+  });
+
+  it('Refinement: processingInstructions([name]) matches Accessors.dfy#PIsByName and ListPIsByName (§13.4.4.28 / §13.5.4.18)', () => {
+    const { XML, QName } = require('../../packages/runtime/src/node');
+    const A = oracle.E4XAccessors.__default;
+    const NI = oracle.E4XConvert.NameInput;
+    const Frame = oracle.E4XScope.ScopeFrame;
+    const X = oracle.E4XToXml.__default;
+    const keepPIs = oracle.E4XSettings.XMLSettings.create_XMLSettings(true, false, true, false, new (require('bignumber.js'))(2));
+
+    const dEmptyChain = _dafny.Seq.of(
+      Frame.create_CarriesDefault(E4XTypes.Namespace.create_Namespace(ds(''), some(ds(''))))
+    );
+    const saved = XML.settings();
+    try {
+      XML.setSettings({ ignoreProcessingInstructions: false });
+      const dRoot = X.ToXMLFromString(ds('<root><?foo a?><?bar b?></root>'), ds(''), keepPIs).node;
+      const rRoot = new XML(h.mockElement([h.mockPI('foo', 'a'), h.mockPI('bar', 'b')], [], 'root'));
+      const rList = new XMLList([rRoot]);
+
+      const dAll = A.PIsByName(dRoot, NI.create_StringName(ds('*')), dEmptyChain);
+      assert.strictEqual(rRoot.processingInstructions().length(), dAll.items.length);
+      assert.strictEqual(rRoot.processingInstructions().length(), 2);
+
+      const dFoo = A.PIsByName(dRoot, NI.create_QNameName(qname('urn:ignored', 'foo')), dEmptyChain);
+      assert.strictEqual(rRoot.processingInstructions(new QName('urn:ignored', 'foo')).length(), dFoo.items.length);
+      assert.strictEqual(rRoot.processingInstructions('foo').length(), 1);
+
+      const dListBar = A.ListPIsByName(_dafny.Seq.of(dRoot), NI.create_StringName(ds('bar')), dEmptyChain);
+      assert.strictEqual(rList.processingInstructions('bar').length(), dListBar.items.length);
+
+      assert.strictEqual(A.PIsByName(dRoot, NI.create_StringName(ds('@foo')), dEmptyChain).items.length, 0);
+      assert.strictEqual(rRoot.processingInstructions('@foo').length(), 0);
+      assert.strictEqual(A.PIsByName(dRoot, NI.create_StringName(ds('0')), dEmptyChain).is_ChildTypeError, true);
+      assert.throws(() => rRoot.processingInstructions('0'), TypeError);
+      assert.strictEqual(nav.processingInstructionsOf(rRoot, 'foo').length(), 1);
+      assert.strictEqual(nav.processingInstructionsList(rList, 'bar').length(), 1);
+    } finally {
+      XML.setSettings(saved);
+    }
   });
 });
 

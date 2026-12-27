@@ -145,9 +145,12 @@ describe('navigation', () => {
     assert.throws(() => order.descendants('0x10'), TypeError, 'numeric spelling');
     assert.throws(() => order.descendants('1e2'), TypeError, 'numeric spelling');
     assert.throws(() => order.descendants(true), TypeError);
-    assert.throws(() => order.child('item'), TypeError, 'canonical digit');
-    assert.throws(() => order.child('01'), TypeError, 'canonical digit');
-    assert.throws(() => order.attribute(1), TypeError, 'string attribute name');
+    assert.strictEqual(order.child('item').toString(), 'Tea');
+    assert.strictEqual(order.child('*').length(), 1);
+    assert.strictEqual(order.child('@id').toString(), '1');
+    assert.strictEqual(order.child('01').length(), 0);
+    assert.throws(() => order.child('1.0'), TypeError, 'numeric spelling');
+    assert.throws(() => order.attribute(1), TypeError, 'string or QName attribute name');
 
     XML.setDefaultNamespace('urn:order');
     try {

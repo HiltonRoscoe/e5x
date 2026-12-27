@@ -22,7 +22,7 @@ import * as acorn from 'acorn';
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const CLASSES = new Set(['XML', 'XMLList', 'QName', 'Namespace']);
 export const STATUSES = new Set(['proven', 'axiomatized', 'unproven', 'out-of-scope']);
-export const DECL_RE = /(?:^|\n)\s*(?:ghost\s+|least\s+|greatest\s+)?(?:function|method|lemma|predicate|datatype|type|const)\s+([A-Za-z0-9_]+)\b/g;
+export const DECL_RE = /(?:^|\n)\s*(?:ghost\s+|least\s+|greatest\s+)?(?:function|method|lemma|predicate|datatype|type|const)\s+(?:\{:[^}]+\}\s+)*([A-Za-z0-9_]+)\b/g;
 
 export function parseJs(text, file) {
   const comments = [];

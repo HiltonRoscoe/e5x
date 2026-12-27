@@ -261,7 +261,7 @@ function addInScope(node, ns) {
 
 /**
  * @ecma357 §13.4.4.36 XML.prototype.setNamespace (ns)
- * @proof dafny/Names.dfy#SetNamespace
+ * @proof dafny/HeapSetName.dfy#HeapSetNamespace
  * @proof-status proven
  * @oracle-test oracle/test/nsops.test.js
  * @param {Node} node
@@ -277,7 +277,10 @@ function setNamespace(node, value) {
   let renamed = node;
   if (nodeUri(node) !== ns.uri) renamed = replaceNode(node, local, ns.uri);
   else setNameUri(renamed, ns.uri);
-  if (renamed.nodeType === 2) return renamed;
+  if (renamed.nodeType === 2) {
+    if (renamed.ownerElement) addInScope(renamed.ownerElement, ns);
+    return renamed;
+  }
   addInScope(renamed, ns);
   return renamed;
 }

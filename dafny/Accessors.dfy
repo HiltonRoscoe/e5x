@@ -20,6 +20,8 @@ module E4XAccessors {
   import opened E4XInternal
   import opened E4XConvert
   import opened E4XScope
+  import E4XPrototype
+  import E4XListPrototype
 
   // -------------------------------------------------------------------------
   // §11.2.3 XML descendant accessor
@@ -396,5 +398,331 @@ module E4XAccessors {
     if |got| == 1 {
       assert WellFormed(got[0]);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.4.4.6 XML.prototype.child(propertyName) &
+  // §13.5.4.4 XMLList.prototype.child(propertyName) — full numeric + named
+  //
+  // Spec: ECMA-357 2nd Edition §13.4.4.6 & §13.5.4.4.
+  // Step 1: If propertyName is a canonical uint32 string (ToString(ToUint32(P))
+  //   == P, i.e., IsNonNegativeIntString), index into [[Get]](x, "*").
+  // Step 2: Otherwise resolve name = ToXMLName(propertyName) and return
+  //   [[Get]](x, name).
+  // Rationale: Closes the §13.4.4.6 / §13.5.4.4 step 2 gap (plain names via
+  //   GetDefaultNamespace, "*", "@attr", and QName) while keeping ChildIndex /
+  //   ChildIndexList intact.
+  // Deviation: Numeric spellings like "1.0", "0x10", "1e2" stay ChildResidue.
+  // -------------------------------------------------------------------------
+  datatype ChildOutcome =
+    | ChildNodes(items: XMLList)
+    | ChildTypeError
+    | ChildResidue
+
+  function ChildByName(x: XMLNode, v: NameInput, chain: ScopeChain := []): ChildOutcome
+    requires WellFormed(x)
+    requires NameInputWellFormed(v)
+    requires NameNeedsDefault(v, chain)
+    ensures ChildByName(x, v, chain).ChildNodes? ==>
+      WellFormedList(ChildByName(x, v, chain).items)
+    ensures v.StringName? && IsNonNegativeIntString(v.s) ==>
+      ChildByName(x, v, chain) == ChildNodes(ChildIndex(x, v.s))
+  {
+    if v.StringName? && IsNonNegativeIntString(v.s) then
+      ChildNodes(ChildIndex(x, v.s))
+    else
+      match ToXMLName(v, chain)
+      case XmlNameTypeError => ChildTypeError
+      case XmlNameResidue => ChildResidue
+      case XmlNameQName(q) => ChildNodes(Get(x, ChildQuery(q.localName, q.uri)))
+      case XmlNameAttribute(a) => ChildNodes(Get(x, AttrQuery(a.localName, a.uri)))
+  }
+
+  function ChildListByName(list: XMLList, v: NameInput, chain: ScopeChain := []): ChildOutcome
+    requires WellFormedList(list)
+    requires NameInputWellFormed(v)
+    requires NameNeedsDefault(v, chain)
+    ensures ChildListByName(list, v, chain).ChildNodes? ==>
+      WellFormedList(ChildListByName(list, v, chain).items)
+    ensures v.StringName? && IsNonNegativeIntString(v.s) ==>
+      ChildListByName(list, v, chain) == ChildNodes(ChildIndexList(list, v.s))
+  {
+    if v.StringName? && IsNonNegativeIntString(v.s) then
+      ChildNodes(ChildIndexList(list, v.s))
+    else
+      match ToXMLName(v, chain)
+      case XmlNameTypeError => ChildTypeError
+      case XmlNameResidue => ChildResidue
+      case XmlNameQName(q) =>
+        ChildNodes(E4XListPrototype.Get(list, ChildQuery(q.localName, q.uri)))
+      case XmlNameAttribute(a) =>
+        ChildNodes(E4XListPrototype.Get(list, AttrQuery(a.localName, a.uri)))
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.4.4.4 XML.prototype.attribute(attributeName) &
+  // §13.5.4.2 XMLList.prototype.attribute(attributeName) — full NameInput
+  //
+  // Spec: ECMA-357 2nd Edition §13.4.4.4 & §13.5.4.2.
+  // Step 1: Let name = ToAttributeName(attributeName) (via ToAttributeNameDispatch).
+  // Step 2: Return [[Get]](x, name).
+  // Rationale: Supports QName arguments (preserving concrete or null namespace
+  //   URI) in addition to strings, while keeping Prototype.attribute intact.
+  // Deviation: None for in-scope NameInput values.
+  // -------------------------------------------------------------------------
+  datatype AttrLookupOutcome =
+    | AttrLookupNodes(items: XMLList)
+    | AttrLookupTypeError
+
+  function AttributeByName(x: XMLNode, v: NameInput): AttrLookupOutcome
+    requires WellFormed(x)
+    requires NameInputWellFormed(v)
+    ensures AttributeByName(x, v).AttrLookupNodes? ==>
+      WellFormedList(AttributeByName(x, v).items) &&
+      (forall i | 0 <= i < |AttributeByName(x, v).items| ::
+        AttributeByName(x, v).items[i].kind == Attribute)
+    ensures v.QNameName? ==>
+      AttributeByName(x, v) ==
+        AttrLookupNodes(Get(x, AttrQuery(v.q.localName, v.q.uri)))
+  {
+    match ToAttributeNameDispatch(v)
+    case AttrTypeError => AttrLookupTypeError
+    case AttrValue(q) => AttrLookupNodes(Get(x, AttrQuery(q.localName, q.uri)))
+  }
+
+  function ListAttributeByName(list: XMLList, v: NameInput): AttrLookupOutcome
+    requires WellFormedList(list)
+    requires NameInputWellFormed(v)
+    ensures ListAttributeByName(list, v).AttrLookupNodes? ==>
+      WellFormedList(ListAttributeByName(list, v).items) &&
+      (forall i | 0 <= i < |ListAttributeByName(list, v).items| ::
+        ListAttributeByName(list, v).items[i].kind == Attribute)
+    ensures v.QNameName? ==>
+      ListAttributeByName(list, v) ==
+        AttrLookupNodes(E4XListPrototype.Get(list, AttrQuery(v.q.localName, v.q.uri)))
+  {
+    match ToAttributeNameDispatch(v)
+    case AttrTypeError => AttrLookupTypeError
+    case AttrValue(q) =>
+      AttrLookupNodes(E4XListPrototype.Get(list, AttrQuery(q.localName, q.uri)))
+  }
+
+  lemma ChildAndAttributeNameSpec(x: XMLNode, ns: Namespace)
+    requires WellFormed(x)
+    ensures ChildByName(x, StringName("0"), [CarriesDefault(ns)]) ==
+      ChildNodes(ChildIndex(x, "0"))
+    ensures ChildByName(x, StringName("*"), [CarriesDefault(ns)]) ==
+      ChildNodes(Get(x, ChildQuery("*", None)))
+    ensures ChildByName(x, StringName("item"), [CarriesDefault(ns)]) ==
+      ChildNodes(Get(x, ChildQuery("item", Some(ns.uri))))
+    ensures ChildByName(x, QNameName(QName(Some("urn:a"), "item")), []) ==
+      ChildNodes(Get(x, ChildQuery("item", Some("urn:a"))))
+    ensures AttributeByName(x, QNameName(QName(Some("urn:a"), "id"))) ==
+      AttrLookupNodes(Get(x, AttrQuery("id", Some("urn:a"))))
+    ensures AttributeByName(x, QNameName(QName(None, "id"))) ==
+      AttrLookupNodes(Get(x, AttrQuery("id", None)))
+  {
+    NameSpellingSplit();
+    assert IsNonNegativeIntString("0");
+    assert !IsNonNegativeIntString("*");
+    assert !IsNonNegativeIntString("item");
+    var chain := [CarriesDefault(ns)];
+    assert HasDefault(chain);
+    assert GetDefaultNamespace(chain) == GotDefault(ns);
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.4.4.13 XML.prototype.elements([name]) &
+  // §13.5.4.11 XMLList.prototype.elements([name]) — full ToXMLName + QName
+  //
+  // Spec: ECMA-357 2nd Edition §13.4.4.13 & §13.5.4.11.
+  // Step 1: Omitted name defaults to "*" (caller passes StringName("*")).
+  // Step 2: Let name = ToXMLName(name). Canonical uint32 strings throw
+  //   TypeError; AttributeName matches no elements (returns []).
+  // Step 4: Keep only Element children where (localName == "*" || localName ==
+  //   c.localName) && (uri == None || uri == c.uri).
+  // Rationale: Closes QName and default-namespace matching for elements() while
+  //   keeping Prototype.elements intact for legacy callers.
+  // Deviation: Numeric spellings like "1.0", "0x10", "1e2" stay ChildResidue.
+  // -------------------------------------------------------------------------
+  function FilterElementsByQName(
+    cs: seq<XMLNode>, localName: string, uri: Option<string>
+  ): XMLList
+    requires forall i | 0 <= i < |cs| :: WellFormed(cs[i])
+    ensures WellFormedList(FilterElementsByQName(cs, localName, uri))
+    ensures forall i | 0 <= i < |FilterElementsByQName(cs, localName, uri)| ::
+      FilterElementsByQName(cs, localName, uri)[i].kind == Element
+    ensures |FilterElementsByQName(cs, localName, uri)| <= |cs|
+    decreases cs
+  {
+    if |cs| == 0 then []
+    else
+      var c := cs[0];
+      var rest := FilterElementsByQName(cs[1..], localName, uri);
+      if c.kind == Element && c.name.Some? &&
+         (localName == "*" || c.name.value.localName == localName) &&
+         (uri.None? || c.name.value.uri == uri) then
+        [c] + rest
+      else rest
+  }
+
+  function ElementsByName(x: XMLNode, v: NameInput, chain: ScopeChain := []): ChildOutcome
+    requires WellFormed(x)
+    requires NameInputWellFormed(v)
+    requires NameNeedsDefault(v, chain)
+    ensures ElementsByName(x, v, chain).ChildNodes? ==>
+      WellFormedList(ElementsByName(x, v, chain).items) &&
+      (forall i | 0 <= i < |ElementsByName(x, v, chain).items| ::
+        ElementsByName(x, v, chain).items[i].kind == Element)
+  {
+    match ToXMLName(v, chain)
+    case XmlNameTypeError => ChildTypeError
+    case XmlNameResidue => ChildResidue
+    case XmlNameAttribute(_) => ChildNodes([])
+    case XmlNameQName(q) =>
+      if x.kind != Element then ChildNodes([])
+      else ChildNodes(FilterElementsByQName(x.children, q.localName, q.uri))
+  }
+
+  function ElementsListFromQName(list: XMLList, localName: string, uri: Option<string>): XMLList
+    requires WellFormedList(list)
+    ensures WellFormedList(ElementsListFromQName(list, localName, uri))
+    ensures forall i | 0 <= i < |ElementsListFromQName(list, localName, uri)| ::
+      ElementsListFromQName(list, localName, uri)[i].kind == Element
+    decreases |list|
+  {
+    if |list| == 0 then []
+    else
+      WellFormedListDrop(list);
+      var hd := if list[0].kind != Element then []
+                else FilterElementsByQName(list[0].children, localName, uri);
+      var tl := ElementsListFromQName(list[1..], localName, uri);
+      ConcatWellFormed(hd, tl);
+      hd + tl
+  }
+
+  function ListElementsByName(list: XMLList, v: NameInput, chain: ScopeChain := []): ChildOutcome
+    requires WellFormedList(list)
+    requires NameInputWellFormed(v)
+    requires NameNeedsDefault(v, chain)
+    ensures ListElementsByName(list, v, chain).ChildNodes? ==>
+      WellFormedList(ListElementsByName(list, v, chain).items) &&
+      (forall i | 0 <= i < |ListElementsByName(list, v, chain).items| ::
+        ListElementsByName(list, v, chain).items[i].kind == Element)
+  {
+    match ToXMLName(v, chain)
+    case XmlNameTypeError => ChildTypeError
+    case XmlNameResidue => ChildResidue
+    case XmlNameAttribute(_) => ChildNodes([])
+    case XmlNameQName(q) => ChildNodes(ElementsListFromQName(list, q.localName, q.uri))
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.4.4.28 XML.prototype.processingInstructions([name]) &
+  // §13.5.4.18 XMLList.prototype.processingInstructions([name]) — full ToXMLName
+  //
+  // Spec: ECMA-357 2nd Edition §13.4.4.28 & §13.5.4.18.
+  // Step 1: Omitted name defaults to "*".
+  // Step 2: Let name = ToXMLName(name). Canonical uint32 strings throw
+  //   TypeError; AttributeName matches no PIs (returns []).
+  // Step 4: Keep PI children where localName == "*" || localName == pi.localName.
+  // Rationale: Closes QName and ToXMLName validation on processingInstructions().
+  // Deviation: Numeric spellings like "1.0", "0x10", "1e2" stay ChildResidue.
+  // -------------------------------------------------------------------------
+  function PIsByName(x: XMLNode, v: NameInput, chain: ScopeChain := []): ChildOutcome
+    requires WellFormed(x)
+    requires NameInputWellFormed(v)
+    requires NameNeedsDefault(v, chain)
+    ensures PIsByName(x, v, chain).ChildNodes? ==>
+      WellFormedList(PIsByName(x, v, chain).items) &&
+      (forall i | 0 <= i < |PIsByName(x, v, chain).items| ::
+        PIsByName(x, v, chain).items[i].kind == ProcessingInstruction)
+  {
+    match ToXMLName(v, chain)
+    case XmlNameTypeError => ChildTypeError
+    case XmlNameResidue => ChildResidue
+    case XmlNameAttribute(_) => ChildNodes([])
+    case XmlNameQName(q) =>
+      ChildNodes(E4XPrototype.processingInstructions(x, q.localName))
+  }
+
+  function ListPIsByName(list: XMLList, v: NameInput, chain: ScopeChain := []): ChildOutcome
+    requires WellFormedList(list)
+    requires NameInputWellFormed(v)
+    requires NameNeedsDefault(v, chain)
+    ensures ListPIsByName(list, v, chain).ChildNodes? ==>
+      WellFormedList(ListPIsByName(list, v, chain).items) &&
+      (forall i | 0 <= i < |ListPIsByName(list, v, chain).items| ::
+        ListPIsByName(list, v, chain).items[i].kind == ProcessingInstruction)
+  {
+    match ToXMLName(v, chain)
+    case XmlNameTypeError => ChildTypeError
+    case XmlNameResidue => ChildResidue
+    case XmlNameAttribute(_) => ChildNodes([])
+    case XmlNameQName(q) =>
+      ChildNodes(E4XListPrototype.processingInstructions(list, q.localName))
+  }
+
+  // -------------------------------------------------------------------------
+  // §13.5.4 XMLList.prototype length-1 XML method forwarding
+  //
+  // Spec: ECMA-357 2nd Edition §13.5.4 (opening clause):
+  //   "All properties and methods of XML objects are also available on XMLList
+  //    objects containing only one XML object."
+  // Rationale: Models the length-1 dispatch guard: |list| == 1 forwards to
+  //   list[0]; any other length (0 or >= 2) returns SingleTypeError.
+  // Deviation: None.
+  // -------------------------------------------------------------------------
+  datatype SingleOutcome<T> =
+    | SingleValue(value: T)
+    | SingleTypeError
+
+  function SingleXmlItem(list: XMLList): SingleOutcome<XMLNode>
+    requires WellFormedList(list)
+    ensures |list| == 1 ==> SingleXmlItem(list) == SingleValue(list[0])
+    ensures |list| != 1 ==> SingleXmlItem(list) == SingleTypeError
+    ensures SingleXmlItem(list).SingleValue? ==> WellFormed(SingleXmlItem(list).value)
+  {
+    if |list| == 1 then SingleValue(list[0])
+    else SingleTypeError
+  }
+
+  function SingleLocalName(list: XMLList): SingleOutcome<Option<string>>
+    requires WellFormedList(list)
+  {
+    match SingleXmlItem(list)
+    case SingleTypeError => SingleTypeError
+    case SingleValue(x) => SingleValue(E4XPrototype.localName(x))
+  }
+
+  function SingleName(list: XMLList): SingleOutcome<Option<QName>>
+    requires WellFormedList(list)
+  {
+    match SingleXmlItem(list)
+    case SingleTypeError => SingleTypeError
+    case SingleValue(x) => SingleValue(E4XPrototype.name(x))
+  }
+
+  function SingleNodeKind(list: XMLList): SingleOutcome<string>
+    requires WellFormedList(list)
+  {
+    match SingleXmlItem(list)
+    case SingleTypeError => SingleTypeError
+    case SingleValue(x) => SingleValue(E4XPrototype.nodeKind(x))
+  }
+
+  lemma ElementsPIsAndSingleListSpec(x: XMLNode, ns: Namespace)
+    requires WellFormed(x)
+    ensures ElementsByName(x, StringName("0"), [CarriesDefault(ns)]) == ChildTypeError
+    ensures ElementsByName(x, StringName("@id"), [CarriesDefault(ns)]) == ChildNodes([])
+    ensures PIsByName(x, StringName("0"), [CarriesDefault(ns)]) == ChildTypeError
+    ensures PIsByName(x, StringName("@id"), [CarriesDefault(ns)]) == ChildNodes([])
+    ensures SingleXmlItem([x]) == SingleValue(x)
+    ensures SingleXmlItem([]) == SingleTypeError
+    ensures SingleXmlItem([x, x]) == SingleTypeError
+  {
+    NameSpellingSplit();
+    assert IsNonNegativeIntString("0");
+    assert StartsWithAt("@id") && !IsNonNegativeIntString("@id");
   }
 }

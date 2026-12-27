@@ -142,13 +142,20 @@ describe('assignment, deletion, and editors', () => {
     assert.strictEqual(textAt(host, 0), 't');
   });
 
-  it('replace accepts an index, "*", or a QName, and throws on any other string', () => {
+  it('replace accepts an index, "*", a plain string (§13.4.4.32 step 5), or a QName', () => {
     const host = xml`<host><item>old</item></host>`;
     assert.strictEqual(host.replace(0, 'z'), host);
     assert.strictEqual(textAt(host, 0), 'z');
 
+    const byName = xml`<host><item>old</item><keep/></host>`;
+    assert.strictEqual(byName.replace('item', 'fresh'), byName);
+    assert.strictEqual(textAt(byName, 0), 'fresh');
+    assert.strictEqual(byName.children().item(1).localName(), 'keep');
+
     const missed = xml`<host><item>old</item></host>`;
     assert.strictEqual(missed.replace(new QName(null, 'missing'), 'nope'), missed);
+    assert.strictEqual(missed.replace('nope', 'x'), missed);
+    assert.strictEqual(missed.replace('01', 'x'), missed);
     assert.strictEqual(missed.children().item(0).localName(), 'item');
     assert.strictEqual(missed.item.toString(), 'old');
 
@@ -163,8 +170,7 @@ describe('assignment, deletion, and editors', () => {
     assert.strictEqual(textAt(indexed, 0), 'n');
 
     const stable = xml`<host><item>old</item></host>`;
-    assert.throws(() => stable.replace('01', 'x'), TypeError);
-    assert.throws(() => stable.replace('nope', 'x'), TypeError);
+    assert.throws(() => stable.replace(-1, 'x'), TypeError);
     assert.throws(() => stable.replace(0, true), TypeError);
     assert.throws(() => stable.replace('nope', true), TypeError);
     assert.strictEqual(stable.item.toString(), 'old');
@@ -395,5 +401,15 @@ describe('assignment, deletion, and editors', () => {
     const root = xml`<root/>`;
     root.a.b.c.d.e.f = 'deep';
     assert.strictEqual(root.a.b.c.d.e.f.toString(), 'deep');
+  });
+
+  it('converts an attribute inside an XMLList into a text node on insert (§9.1.1.12 step 6)', () => {
+    const src = xml`<src id="42"/>`;
+    const dst = xml`<dst><keep/></dst>`;
+    dst.appendChild(src.attribute('id'));
+    assert.strictEqual(dst.attributes().length(), 0);
+    assert.strictEqual(dst.children().length(), 2);
+    assert.strictEqual(dst.children().item(1).nodeKind(), 'text');
+    assert.strictEqual(dst.children().item(1).toString(), '42');
   });
 });

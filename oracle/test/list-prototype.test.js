@@ -389,12 +389,32 @@ describe('XMLList.toString / valueOf — §10.1.2 / §13.5.4.21 / §13.5.4.23', 
     assert.strictEqual(domMixed.toString(), 'ab');
   });
 
-  it('Two elements use the subset serialiser of each item', () => {
-    const elems = Seq.of(dafnyEmpty, dafnyEmpty);
-    assert.strictEqual(h.dafnyStr(I.ToStringList(elems)), '<empty></empty><empty></empty>');
-    const domElems = new XMLList([new XML(domEmpty), new XML(domEmpty.cloneNode(true))]);
-    assert.strictEqual(domElems.toString(), '<empty></empty><empty></empty>');
-    assert.strictEqual(h.dafnyStr(I.ToStringList(elems)), domElems.toString());
+  it('Two elements use ToXMLStringList (§10.1.2 step 2 / ToStringListFull)', () => {
+    const { XML, xml: xmlTag } = require('../../packages/runtime/src/node');
+    const BigNumber = require('bignumber.js');
+    const St = oracle.E4XSettings.__default;
+    const X = oracle.E4XToXml.__default;
+    const saved = XML.settings();
+    try {
+      const dOne = X.ToXMLFromString(ds('<empty/>'), ds(''), St.DefaultSettings()).node;
+      const dElems = Seq.of(dOne, dOne);
+      const domElems = new XMLList([xmlTag`<empty/>`, xmlTag`<empty/>`]);
+
+      // Legacy subset ToStringList still yields '<empty></empty><empty></empty>'
+      assert.strictEqual(h.dafnyStr(I.ToStringList(Seq.of(dafnyEmpty, dafnyEmpty))), '<empty></empty><empty></empty>');
+
+      // Full §10.1.2 step 2: ToStringListFull matches XMLList.prototype.toString()
+      XML.setSettings({ prettyPrinting: false, prettyIndent: 2 });
+      const compactOpts = oracle.E4XSettings.XMLSettings.create_XMLSettings(true, true, true, false, new BigNumber(2));
+      assert.strictEqual(domElems.toString(), '<empty/><empty/>');
+      assert.strictEqual(domElems.toString(), h.dafnyStr(I.ToStringListFull(dElems, compactOpts)));
+
+      XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
+      assert.strictEqual(domElems.toString(), '<empty/>\n<empty/>');
+      assert.strictEqual(domElems.toString(), h.dafnyStr(I.ToStringListFull(dElems, St.DefaultSettings())));
+    } finally {
+      XML.setSettings(saved);
+    }
   });
 
   it('valueOf returns the list', () => {
@@ -493,4 +513,69 @@ describe('XMLList.[[HasProperty]] — L_XL9', () => {
     });
   }
 
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// §13.5.4 — Length-1 XMLList forwarding to XML.prototype methods
+// ═════════════════════════════════════════════════════════════════════════════
+describe('XMLList length-1 XML forwarding — Accessors.dfy#SingleXmlItem (§13.5.4)', () => {
+  const A = oracle.E4XAccessors.__default;
+
+  it('Refinement: delegates XML-only methods on length-1 XMLList and throws TypeError otherwise', () => {
+    const { xml: xmlTag, Namespace } = require('../../packages/runtime/src/node');
+    const dSingle = Seq.of(dafnyPerson);
+    const dEmpty = Seq.of();
+    const dTwo = Seq.of(dafnyPerson, dafnyEmpty);
+
+    const rSingle = new XMLList([xmlTag`<person id="1"><age>30</age></person>`]);
+    const rEmpty = new XMLList([]);
+    const rTwo = new XMLList([xmlTag`<a/>`, xmlTag`<b/>`]);
+
+    // SingleLocalName / SingleName / SingleNodeKind agreement
+    const dLn = A.SingleLocalName(dSingle);
+    assert.strictEqual(dLn.is_SingleValue, true);
+    assert.strictEqual(rSingle.localName(), h.dafnyStringOption(dLn.value));
+
+    const dName = A.SingleName(dSingle);
+    assert.strictEqual(dName.is_SingleValue, true);
+    assert.strictEqual(rSingle.name().localName, h.dafnyStr(dName.value.value.localName));
+
+    const dKind = A.SingleNodeKind(dSingle);
+    assert.strictEqual(dKind.is_SingleValue, true);
+    assert.strictEqual(rSingle.nodeKind(), h.dafnyStr(dKind.value));
+
+    // Additional forwarded metadata and edit methods on length-1 list
+    assert.strictEqual(rSingle.childIndex(), -1);
+    assert.deepStrictEqual(rSingle.namespaceDeclarations(), []);
+    rSingle.addNamespace(new Namespace('p', 'urn:p'));
+    assert.ok(rSingle.inScopeNamespaces().some(n => n.prefix === 'p' && n.uri === 'urn:p'));
+    assert.strictEqual(rSingle.namespace('p').uri, 'urn:p');
+    rSingle.removeNamespace(new Namespace('p', 'urn:p'));
+    rSingle.prependChild(xmlTag`<lead/>`);
+    assert.strictEqual(rSingle.children().item(0).localName(), 'lead');
+    rSingle.replace('lead', xmlTag`<head/>`);
+    assert.strictEqual(rSingle.children().item(0).localName(), 'head');
+    rSingle.setLocalName('member');
+    assert.strictEqual(rSingle.localName(), 'member');
+
+    // Empty and multi-item lists produce SingleTypeError / throw TypeError
+    assert.strictEqual(A.SingleXmlItem(dEmpty).is_SingleTypeError, true);
+    assert.strictEqual(A.SingleXmlItem(dTwo).is_SingleTypeError, true);
+    assert.strictEqual(A.SingleLocalName(dEmpty).is_SingleTypeError, true);
+    assert.strictEqual(A.SingleName(dTwo).is_SingleTypeError, true);
+    assert.strictEqual(A.SingleNodeKind(dTwo).is_SingleTypeError, true);
+    assert.throws(() => rEmpty.localName(), TypeError);
+    assert.throws(() => rTwo.localName(), TypeError);
+    assert.throws(() => rTwo.name(), TypeError);
+    assert.throws(() => rTwo.nodeKind(), TypeError);
+    assert.throws(() => rTwo.prependChild('x'), TypeError);
+    assert.throws(() => rEmpty.replace(0, 'x'), TypeError);
+    assert.throws(() => XMLList.prototype.localName.call(rEmpty), TypeError);
+    assert.throws(() => XMLList.prototype.name.call(rTwo), TypeError);
+
+    // Child-first lookup preserves [[Get]] when a child element shares a forwarded method name
+    const withNameChild = xmlTag`<employees><employee><name>Ada</name></employee></employees>`;
+    assert.strictEqual(withNameChild.employee.name.toString(), 'Ada');
+    assert.strictEqual(XMLList.prototype.name.call(withNameChild.employee).localName, 'employee');
+  });
 });

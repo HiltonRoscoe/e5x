@@ -295,5 +295,34 @@ describe('Refinement: Convert.dfy and valueOf against @e5x/runtime', () => {
       setDefaultNamespace('');
     }
   });
+
+  it('Refinement: uint32 index boundary (ECMA-357 §10.6.1 step 1 / ECMA-262 §7.1.7 ToUint32)', () => {
+    const chain = Stmt.InitialScopeChain();
+    const { parsePropertyKey } = require('../../packages/runtime/src/XML');
+    const T = E4XTypes.__default;
+
+    // 2^32 - 1 is a valid uint32 array index (rejected by ToXMLName, accepted as numeric key)
+    assert.strictEqual(T.IsNonNegativeIntString(ds('4294967295')), true);
+    assert.deepStrictEqual(parsePropertyKey('4294967295'), { kind: 'numeric', index: 4294967295 });
+    assert.strictEqual(C.ToXMLName(N.create_StringName(ds('4294967295')), chain).is_XmlNameTypeError, true);
+
+    // 2^32 is NOT a uint32 index (ToString(ToUint32("4294967296")) == "0" != "4294967296")
+    assert.strictEqual(T.IsNonNegativeIntString(ds('4294967296')), false);
+    assert.deepStrictEqual(parsePropertyKey('4294967296'), { kind: 'child', localName: '4294967296' });
+    const over = C.ToXMLName(N.create_StringName(ds('4294967296')), chain);
+    assert.strictEqual(over.is_XmlNameQName, true);
+    assert.strictEqual(qLocal(over.q), '4294967296');
+    assert.strictEqual(qUri(over.q), '');
+
+    // Runtime XML.prototype.replace rejects out-of-range uint32 number 4294967296,
+    // treats string "4294967296" as a non-matching QName per §13.4.4.32 step 5 (no-op),
+    // and accepts valid uint32 index 4294967295 (appending at length).
+    const root = xml`<root><a/></root>`;
+    assert.throws(() => root.replace(4294967296, 'x'), TypeError);
+    assert.strictEqual(root.replace('4294967296', 'x'), root);
+    assert.strictEqual(root.children().length(), 1);
+    assert.strictEqual(root.replace(4294967295, 'x'), root);
+    assert.strictEqual(root.children().length(), 2);
+  });
 });
 

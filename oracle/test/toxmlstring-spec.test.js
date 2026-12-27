@@ -164,7 +164,7 @@ describe('§10.2.1 steps 10–17, elements', () => {
     assert.strictEqual(xml(element('a', '', [], [attr('id', '', 'v')])), '<a id="v"/>');
   });
 
-  it('emits attributes in list order, then declarations from steps 10 and 11', () => {
+  it('emits attributes in list order with non-empty prefixes, then declarations from steps 10 and 11', () => {
     const node = element(
       'a',
       'http://p',
@@ -172,12 +172,17 @@ describe('§10.2.1 steps 10–17, elements', () => {
       [attr('b', 'http://q', 'v')],
       [namespace('http://p', 'p'), namespace('http://q', 'q')]
     );
-    assert.strictEqual(xml(node), '<p:a b="v" xmlns:p="http://p" xmlns:q="http://q"/>');
+    assert.strictEqual(xml(node), '<p:a q:b="v" xmlns:p="http://p" xmlns:q="http://q"/>');
   });
 
-  it('follows step 15 and looks up the attribute against ancestors only', () => {
+  it('never binds a namespaced attribute to the default empty prefix (Namespaces in XML 1.0 §6.2)', () => {
     const node = element('a', '', [], [attr('id', 'http://a', 'v')]);
-    assert.strictEqual(xml(node), '<a n0:id="v" xmlns="http://a"/>');
+    assert.strictEqual(xml(node), '<a n0:id="v" xmlns:n0="http://a"/>');
+
+    // Even when the element itself uses the default namespace with the same URI,
+    // the attribute must receive a non-empty prefix declaration.
+    const sameDefault = element('a', 'http://a', [], [attr('id', 'http://a', 'v')], [namespace('http://a', '')]);
+    assert.strictEqual(xml(sameDefault), '<a n0:id="v" xmlns="http://a" xmlns:n0="http://a"/>');
   });
 
   it('numbers a fresh prefix after the empty string and n0', () => {
@@ -367,6 +372,30 @@ describe('Refinement: ToXMLStringSpec, ToXMLStringList, escapes, and settings ag
       const rNs = xmlTag`<ex:item xmlns:ex="http://example.com/ns">ok</ex:item>`;
       XML.setSettings({ prettyPrinting: false });
       assert.strictEqual(rNs.toXMLString(), xml(dNs, { pretty: false }));
+
+      // Namespaces in XML 1.0 §6.2: namespaced attributes never use the default "" prefix
+      const dAttrNs = element(
+        'a',
+        'http://p',
+        [],
+        [attr('b', 'http://q', 'v')],
+        [namespace('http://p', 'p'), namespace('http://q', 'q')]
+      );
+      const rAttrNs = xmlTag`<p:a q:b="v" xmlns:p="http://p" xmlns:q="http://q"/>`;
+      assert.strictEqual(rAttrNs.toXMLString(), xml(dAttrNs, { pretty: false }));
+
+      const dAttrSameDefault = element(
+        'a',
+        'http://a',
+        [],
+        [attr('id', 'http://a', 'v')],
+        [namespace('http://a', '')]
+      );
+      const rAttrSameDefault = xmlTag`<a xmlns="http://a"/>`;
+      rAttrSameDefault.domNode.setAttribute('id', 'v');
+      const { setNameUri } = require('../../packages/runtime/src/nameuri');
+      setNameUri(rAttrSameDefault.domNode.getAttributeNode('id'), 'http://a');
+      assert.strictEqual(rAttrSameDefault.toXMLString(), xml(dAttrSameDefault, { pretty: false }));
     } finally {
       XML.setSettings(saved);
     }

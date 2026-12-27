@@ -119,6 +119,18 @@ const listItem: XML | null = list.item(0);
 const listParent: XML | null | undefined = list.parent();
 const listArr: XML[] = list.toArray();
 const listCopied: XMLList = list.copy();
+const docNorm: XML = doc.normalize();
+const listNorm: XMLList = list.normalize();
+const docChildByIndex: XMLList = doc.child(0);
+const docChildByQName: XMLList = doc.child(q2);
+const docElemsByQName: XMLList = doc.elements(q2);
+const listElemsByQName: XMLList = list.elements(q2);
+const docPis: XMLList = doc.processingInstructions('pi');
+const listPis: XMLList = list.processingInstructions(q2);
+const listLocalName: string | null = list.localName();
+const listName: QName | null = list.name();
+const listKind: XmlNodeKind = list.nodeKind();
+void [docNorm, listNorm, docChildByIndex, docChildByQName, docElemsByQName, listElemsByQName, docPis, listPis, listLocalName, listName, listKind];
 for (const node of list) {
   const _n: XML = node;
   void _n;
@@ -143,8 +155,8 @@ const _nodeXml: typeof XML = NodeXML;
 const _nodeDefaultXml: typeof XML = nodeRuntimeDefault.XML;
 
 // --- @e5x/runtime negative checks ---
-// @ts-expect-error child() expects a string property name
-doc.child(0);
+// @ts-expect-error child() expects a string, number, or QName property name
+doc.child(true);
 // @ts-expect-error XMLList constructor does not accept string[]
 new XMLList(['not-xml']);
 // @ts-expect-error invalid XmlFilter shape

@@ -13,11 +13,34 @@ const LIST_PROP = Symbol('e5x.listProp');
 const XMLLIST_MEMBERS = new Set([
   'length', 'item', 'children', 'attributes', 'elements', 'text', 'comments',
   'processingInstructions', 'hasComplexContent', 'hasSimpleContent',
-  'descendants', 'attribute', 'child', 'parent', 'contains', 'copy',
+  'descendants', 'attribute', 'child', 'parent', 'contains', 'copy', 'normalize',
   'hasOwnProperty', 'propertyIsEnumerable', 'filter', 'propertyNames',
   'appendChild',
   '_get', '_hasProperty', 'toString', 'toXMLString', 'valueOf', 'toArray', 'constructor'
 ]);
+
+/**
+ * XML.prototype-only methods forwarded on length-1 XMLList per ECMA-357 §13.5.4.
+ * Kept separate from XMLLIST_MEMBERS so [[Get]] for an existing child element
+ * (for example `employees.employee.name`) or any non-length-1 list is never
+ * shadowed by a forwarded XML-only method.
+ */
+const XMLLIST_SINGLE_XML_MEMBERS = new Set([
+  'localName', 'name', 'nodeKind', 'childIndex',
+  'inScopeNamespaces', 'namespace', 'namespaceDeclarations',
+  'addNamespace', 'removeNamespace', 'setLocalName', 'setName', 'setNamespace',
+  'prependChild', 'insertChildBefore', 'insertChildAfter', 'setChildren', 'replace'
+]);
+
+function singleItem(list, methodName) {
+  const items = list[LIST_ITEMS];
+  if (items.length !== 1) {
+    throw new TypeError(
+      `E5X: XMLList.${methodName}() requires a length-1 XMLList (§13.5.4); got length ${items.length}.`
+    );
+  }
+  return items[0];
+}
 
 /**
  * Property trap for XMLList. String keys are [[Get]], [[Put]], and [[Delete]].
@@ -34,6 +57,14 @@ const xmlListProxyHandler = {
     if (prop === Symbol.iterator) return target[Symbol.iterator].bind(receiver);
     if (typeof prop === 'symbol') return undefined;
     if (XMLLIST_MEMBERS.has(prop)) {
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(receiver) : value;
+    }
+    if (XMLLIST_SINGLE_XML_MEMBERS.has(prop) && target[LIST_ITEMS].length === 1) {
+      const matched = target._get.call(receiver, prop);
+      if (matched[LIST_ITEMS].length > 0) {
+        return matched;
+      }
       const value = Reflect.get(target, prop, receiver);
       return typeof value === 'function' ? value.bind(receiver) : value;
     }
@@ -194,19 +225,19 @@ class XMLList {
   // §13.5.4.6 — XMLList.prototype.elements([name])
   // ===========================================================================
   /**
-   * Returns an XMLList of matching element-children across all items.
-   * Every result node is an Element node (Lemma L_XL4).
+   * Returns an XMLList of matching element-children across all items via
+   * ToXMLName (omitted/"*", plain string via GetDefaultNamespace, or QName).
    *
-   * @ecma357 §13.5.4.6 XMLList.prototype.elements([name])
-   * @proof dafny/E4XListPrototype.dfy#elements
+   * @ecma357 §13.5.4.11 XMLList.prototype.elements([name])
+   * @proof dafny/Accessors.dfy#ListElementsByName
    * @proof-status proven
    * @lemmas L_XL4 (ListElementsAllElements)
-   * @oracle-test oracle/test/list-prototype.test.js
-   * @param {string} [name="*"]
+   * @oracle-test oracle/test/internal.test.js
+   * @param {string|import('./QName').QName} [name="*"]
    * @returns {XMLList}
    */
   elements(name = '*') {
-    return new XMLList(this[LIST_ITEMS].flatMap(x => x.elements(name).toArray()));
+    return require('./navigate').elementsList(this, name);
   }
 
   // ===========================================================================
@@ -245,21 +276,21 @@ class XMLList {
   }
 
   // ===========================================================================
-  // §13.5.4.17 — XMLList.prototype.processingInstructions([name])
+  // §13.5.4.18 — XMLList.prototype.processingInstructions([name])
   // ===========================================================================
   /**
-   * Returns an XMLList of PI children across all items.
+   * Returns an XMLList of PI children across all items via ToXMLName.
    *
-   * @ecma357 §13.5.4.17 XMLList.prototype.processingInstructions([name])
-   * @proof dafny/E4XListPrototype.dfy#processingInstructions
+   * @ecma357 §13.5.4.18 XMLList.prototype.processingInstructions([name])
+   * @proof dafny/Accessors.dfy#ListPIsByName
    * @proof-status proven
    * @lemmas L_XL7 (ListPIsAllPIs)
-   * @oracle-test oracle/test/list-prototype.test.js
-   * @param {string} [name="*"]
+   * @oracle-test oracle/test/internal.test.js
+   * @param {string|import('./QName').QName} [name="*"]
    * @returns {XMLList}
    */
   processingInstructions(name = '*') {
-    return new XMLList(this[LIST_ITEMS].flatMap(x => x.processingInstructions(name).toArray()));
+    return require('./navigate').processingInstructionsList(this, name);
   }
 
   // ===========================================================================
@@ -332,13 +363,13 @@ class XMLList {
   }
 
   /**
-   * Attributes of each item, looked up by ToAttributeName.
+   * Attributes of each item, looked up by ToAttributeName (string or QName).
    *
    * @ecma357 §13.5.4.2 XMLList.prototype.attribute (attributeName)
-   * @proof dafny/Internal.dfy#ListAttribute
+   * @proof dafny/Accessors.dfy#ListAttributeByName
    * @proof-status proven
    * @oracle-test oracle/test/internal.test.js
-   * @param {string} attributeName
+   * @param {string|import('./QName').QName} attributeName
    * @returns {XMLList}
    */
   attribute(attributeName) {
@@ -346,13 +377,14 @@ class XMLList {
   }
 
   /**
-   * child() of each item, appending only the non-empty results.
+   * child() of each item (uint32 index, "*", "@attr", plain name via
+   * GetDefaultNamespace, or QName), appending non-empty results.
    *
    * @ecma357 §13.5.4.4 XMLList.prototype.child (propertyName)
-   * @proof dafny/Internal.dfy#ChildIndexList
+   * @proof dafny/Accessors.dfy#ChildListByName
    * @proof-status proven
    * @oracle-test oracle/test/internal.test.js
-   * @param {string} propertyName
+   * @param {string|number|import('./QName').QName} propertyName
    * @returns {XMLList}
    */
   child(propertyName) {
@@ -527,14 +559,12 @@ class XMLList {
   [Symbol.iterator]() { return this[LIST_ITEMS][Symbol.iterator](); }
 
   /**
-   * @ecma357 §13.5.4.21 XMLList.prototype.toString()
+   * @ecma357 §13.5.4.21 XMLList.prototype.toString(), §10.1.2
    *   Returns ToString(list) (§10.1.2). Simple content concatenates ToString
    *   of each item whose [[Class]] is not comment or processing-instruction.
-   *   Otherwise each item is serialised with the subset ToXMLString and the
-   *   strings are concatenated. Step 2 names ToXMLString(list) (§10.2.2);
-   *   this method uses the same subset serialiser as XML toString.
-   *   The printed steps write `x` for the parameter `list`.
-   * @proof dafny/Internal.dfy#ToStringList
+   *   Otherwise delegates to ToXMLString(list) (§10.2.2), falling back to the
+   *   subset serialiser only for non-serializable prototype nodes.
+   * @proof dafny/Internal.dfy#ToStringListFull
    * @proof-status proven
    * @oracle-test oracle/test/list-prototype.test.js
    * @returns {string}
@@ -551,9 +581,13 @@ class XMLList {
       }
       return s;
     }
-    let s = '';
-    for (const item of items) s += serialiseNode(item.domNode);
-    return s;
+    try {
+      return this.toXMLString();
+    } catch {
+      let s = '';
+      for (const item of items) s += serialiseNode(item.domNode);
+      return s;
+    }
   }
 
   /**
@@ -580,6 +614,190 @@ class XMLList {
    */
   valueOf() {
     return this;
+  }
+
+  /**
+   * @ecma357 §13.5.4.16 XMLList.prototype.normalize()
+   * @proof dafny/Internal.dfy#NormalizeList
+   * @proof-status proven
+   * @oracle-test oracle/test/internal.test.js
+   * @returns {XMLList}
+   */
+  normalize() {
+    return require('./edit').normalizeList(this);
+  }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.21 XMLList length-1 localName()
+   * @proof dafny/Accessors.dfy#SingleLocalName
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @returns {string|null}
+   */
+  localName() { return singleItem(this, 'localName').localName(); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.22 XMLList length-1 name()
+   * @proof dafny/Accessors.dfy#SingleName
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @returns {import('./QName').QName|null}
+   */
+  name() { return singleItem(this, 'name').name(); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.25 XMLList length-1 nodeKind()
+   * @proof dafny/Accessors.dfy#SingleNodeKind
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @returns {string}
+   */
+  nodeKind() { return singleItem(this, 'nodeKind').nodeKind(); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.7 XMLList length-1 childIndex()
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @returns {number}
+   */
+  childIndex() { return singleItem(this, 'childIndex').childIndex(); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.17 XMLList length-1 inScopeNamespaces()
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @returns {import('./Namespace').Namespace[]}
+   */
+  inScopeNamespaces() { return singleItem(this, 'inScopeNamespaces').inScopeNamespaces(); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.23 XMLList length-1 namespace([prefix])
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {string} [prefix]
+   * @returns {import('./Namespace').Namespace|null|undefined}
+   */
+  namespace(prefix) { return singleItem(this, 'namespace').namespace(prefix); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.24 XMLList length-1 namespaceDeclarations()
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @returns {import('./Namespace').Namespace[]}
+   */
+  namespaceDeclarations() { return singleItem(this, 'namespaceDeclarations').namespaceDeclarations(); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.2 XMLList length-1 addNamespace(ns)
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {import('./Namespace').Namespace} ns
+   * @returns {import('./XML').XML}
+   */
+  addNamespace(ns) { return singleItem(this, 'addNamespace').addNamespace(ns); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.31 XMLList length-1 removeNamespace(ns)
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {import('./Namespace').Namespace|string|import('./QName').QName} ns
+   * @returns {import('./XML').XML}
+   */
+  removeNamespace(ns) { return singleItem(this, 'removeNamespace').removeNamespace(ns); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.34 XMLList length-1 setLocalName(name)
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {string|import('./QName').QName} name
+   * @returns {import('./XML').XML}
+   */
+  setLocalName(name) { return singleItem(this, 'setLocalName').setLocalName(name); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.35 XMLList length-1 setName(name)
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {string|import('./QName').QName} name
+   * @returns {import('./XML').XML}
+   */
+  setName(name) { return singleItem(this, 'setName').setName(name); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.36 XMLList length-1 setNamespace(ns)
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {import('./Namespace').Namespace|string|import('./QName').QName} ns
+   * @returns {import('./XML').XML}
+   */
+  setNamespace(ns) { return singleItem(this, 'setNamespace').setNamespace(ns); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.29 XMLList length-1 prependChild(value)
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {string|import('./XML').XML|XMLList} value
+   * @returns {import('./XML').XML}
+   */
+  prependChild(value) { return singleItem(this, 'prependChild').prependChild(value); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.19 XMLList length-1 insertChildBefore(child1, child2)
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {import('./XML').XML|null|undefined} child1
+   * @param {string|import('./XML').XML|XMLList} child2
+   * @returns {import('./XML').XML|undefined}
+   */
+  insertChildBefore(child1, child2) {
+    return singleItem(this, 'insertChildBefore').insertChildBefore(child1, child2);
+  }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.18 XMLList length-1 insertChildAfter(child1, child2)
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {import('./XML').XML|null|undefined} child1
+   * @param {string|import('./XML').XML|XMLList} child2
+   * @returns {import('./XML').XML|undefined}
+   */
+  insertChildAfter(child1, child2) {
+    return singleItem(this, 'insertChildAfter').insertChildAfter(child1, child2);
+  }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.33 XMLList length-1 setChildren(value)
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {string|import('./XML').XML|XMLList} value
+   * @returns {import('./XML').XML}
+   */
+  setChildren(value) { return singleItem(this, 'setChildren').setChildren(value); }
+
+  /**
+   * @ecma357 §13.5.4, §13.4.4.32 XMLList length-1 replace(propertyName, value)
+   * @proof dafny/Accessors.dfy#SingleXmlItem
+   * @proof-status proven
+   * @oracle-test oracle/test/list-prototype.test.js
+   * @param {string|number|import('./QName').QName} propertyName
+   * @param {string|import('./XML').XML|XMLList} value
+   * @returns {import('./XML').XML}
+   */
+  replace(propertyName, value) {
+    return singleItem(this, 'replace').replace(propertyName, value);
   }
 
   /**

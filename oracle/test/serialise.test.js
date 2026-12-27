@@ -354,4 +354,28 @@ describe('toString() — ECMA-357 §13.4.4.33', () => {
     assert.strictEqual(xml.toString(), '<!--note-->');
   });
 
+  it('Refinement: complex-content toString() delegates to ToXMLStringSpec (§10.1.1 step 3 / ToStringFull)', () => {
+    const { xml: xmlTag } = require('../../packages/runtime/src/node');
+    const BigNumber = require('bignumber.js');
+    const S = oracle.E4XSerialise.__default;
+    const St = oracle.E4XSettings.__default;
+    const X = oracle.E4XToXml.__default;
+    const ds = s => oracle._dafny.Seq.UnicodeFromString(s);
+    const saved = XML.settings();
+    try {
+      const dRoot = X.ToXMLFromString(ds('<root xmlns="urn:x"><child/></root>'), ds(''), St.DefaultSettings()).node;
+      const rRoot = xmlTag`<root xmlns="urn:x"><child/></root>`;
+
+      XML.setSettings({ prettyPrinting: false, prettyIndent: 2 });
+      const dCompactOpts = oracle.E4XSettings.XMLSettings.create_XMLSettings(true, true, true, false, new BigNumber(2));
+      assert.strictEqual(rRoot.toString(), h.dafnyStr(S.ToStringFull(dRoot, new BigNumber(4), dCompactOpts)));
+      assert.strictEqual(rRoot.toString(), '<root xmlns="urn:x"><child/></root>');
+
+      XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
+      assert.strictEqual(rRoot.toString(), h.dafnyStr(S.ToStringFull(dRoot, new BigNumber(4), St.DefaultSettings())));
+    } finally {
+      XML.setSettings(saved);
+    }
+  });
+
 });
