@@ -323,7 +323,12 @@ function renderReferencePanel() {
   note.className = 'ref-note';
   note.innerHTML = `
     <strong>Intentional ECMA-357 subset notes:</strong>
-    Arbitrary filter predicates such as <code>order.(x &gt; 1)</code> are a syntax error (use <code>for...of</code>).
+    Filter predicates support compositional paths, attributes, namespace qualifiers,
+    <code>==</code>/<code>!=</code>, signed integer comparisons, <code>length()</code>,
+    <code>hasOwnProperty()</code>, <code>localName</code>/<code>nodeKind</code>, and
+    <code>&amp;&amp;</code>/<code>||</code>/<code>!</code>; arbitrary JS predicates such as
+    <code>order.(fn(x))</code> or non-integer floats like <code>order.(price &gt; 1.5)</code>
+    are a syntax error (use <code>for...of</code>).
     Descendant walks (<code>order..item</code>) match against the current <code>default xml namespace</code>
     (which starts as the no-namespace URI <code>""</code>, matching unnamespaced elements).
     Template holes <code>{expr}</code> accept strings, <code>XML</code>, or <code>XMLList</code> values.
