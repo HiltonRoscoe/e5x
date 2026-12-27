@@ -725,4 +725,74 @@ module E4XAccessors {
     assert IsNonNegativeIntString("0");
     assert StartsWithAt("@id") && !IsNonNegativeIntString("@id");
   }
+
+  // -------------------------------------------------------------------------
+  // §13.4.4.14 XML.prototype.hasOwnProperty(P) &
+  // §13.5.4.12 XMLList.prototype.hasOwnProperty(P) — full ToXMLName
+  //
+  // Spec: ECMA-357 2nd Edition §13.4.4.14 & §13.5.4.12.
+  // Step 1: Canonical uint32 indices query [[HasProperty]](NumericKey(i)):
+  //   true iff i == 0 on XML (§9.1.1.6 step 1), or i < |list| on XMLList
+  //   (§9.2.1.5 step 1). Any other name converts via ToXMLName(P): "@attr"
+  //   queries AttrQuery; "*", plain strings (resolved through
+  //   GetDefaultNamespace), and QNames query ChildQuery.
+  // Step 2: Expando properties are outside the value model (false).
+  // Deviation: Non-canonical numeric spellings ("1.0", "0x10", "1e2") stay
+  //   HasOwnResidue.
+  // -------------------------------------------------------------------------
+  datatype HasOwnOutcome =
+    | HasOwnResult(ok: bool)
+    | HasOwnTypeError
+    | HasOwnResidue
+
+  function HasOwnPropertyByName(x: XMLNode, v: NameInput, chain: ScopeChain := []): HasOwnOutcome
+    requires WellFormed(x)
+    requires NameInputWellFormed(v)
+    requires NameNeedsDefault(v, chain)
+    ensures v.StringName? && IsNonNegativeIntString(v.s) ==>
+      HasOwnPropertyByName(x, v, chain) == HasOwnResult(ParseNat(v.s) == 0)
+  {
+    if v.StringName? && IsNonNegativeIntString(v.s) then
+      HasOwnResult(HasProperty(x, NumericKey(ParseNat(v.s))))
+    else
+      match ToXMLName(v, chain)
+      case XmlNameTypeError => HasOwnTypeError
+      case XmlNameResidue => HasOwnResidue
+      case XmlNameAttribute(q) =>
+        HasOwnResult(HasProperty(x, AttrQuery(q.localName, q.uri)))
+      case XmlNameQName(q) =>
+        HasOwnResult(HasProperty(x, ChildQuery(q.localName, q.uri)))
+  }
+
+  function HasOwnPropertyListByName(list: XMLList, v: NameInput, chain: ScopeChain := []): HasOwnOutcome
+    requires WellFormedList(list)
+    requires NameInputWellFormed(v)
+    requires NameNeedsDefault(v, chain)
+    ensures v.StringName? && IsNonNegativeIntString(v.s) ==>
+      HasOwnPropertyListByName(list, v, chain) == HasOwnResult(ParseNat(v.s) < |list|)
+  {
+    if v.StringName? && IsNonNegativeIntString(v.s) then
+      HasOwnResult(E4XListPrototype.HasProperty(list, NumericKey(ParseNat(v.s))))
+    else
+      match ToXMLName(v, chain)
+      case XmlNameTypeError => HasOwnTypeError
+      case XmlNameResidue => HasOwnResidue
+      case XmlNameAttribute(q) =>
+        HasOwnResult(E4XListPrototype.HasProperty(list, AttrQuery(q.localName, q.uri)))
+      case XmlNameQName(q) =>
+        HasOwnResult(E4XListPrototype.HasProperty(list, ChildQuery(q.localName, q.uri)))
+  }
+
+  lemma HasOwnAndEnumerableSpec(x: XMLNode, list: XMLList, ns: Namespace)
+    requires WellFormed(x) && WellFormedList(list)
+    ensures HasOwnPropertyByName(x, StringName("0"), [CarriesDefault(ns)]) == HasOwnResult(true)
+    ensures HasOwnPropertyByName(x, StringName("1"), [CarriesDefault(ns)]) == HasOwnResult(false)
+    ensures HasOwnPropertyListByName(list, StringName("0"), [CarriesDefault(ns)]) == HasOwnResult(|list| > 0)
+    ensures PropertyIsEnumerable(NumericKey(0))
+    ensures !PropertyIsEnumerable(NumericKey(1))
+    ensures PropertyIsEnumerableList(list, NumericKey(0)) == (|list| > 0)
+  {
+    assert IsNonNegativeIntString("0") && ParseNat("0") == 0;
+    assert IsNonNegativeIntString("1") && ParseNat("1") == 1;
+  }
 }

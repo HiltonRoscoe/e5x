@@ -274,4 +274,28 @@ describe('Refinement: nsbind, addNamespace, removeNamespace, setLocalName, setNa
     assert.strictEqual(nameuri.getNameUri(cloned), 'http://u');
     assert.strictEqual(new XML(cloned).name().uri, h.dafnyStringOption(dQ.uri));
   });
+
+  it('Refinement: addNamespace skips default-namespace binding on unnamespaced element (§9.1.1.13 step 2.a)', () => {
+    const { makeNamespace } = require('../../packages/runtime/src/Namespace');
+    let store = Hd.EmptyStore();
+    const alloc = Hd.AddElementSlot(store, qname('', 'bare'), _dafny.Seq.of());
+    store = alloc[0];
+    const id = alloc[1];
+    const dDefault = dNs('urn:ignored', '');
+    const dAfter = Hm.HeapAddInScope(store, id, dDefault);
+    assert.strictEqual(dAfter[id].inScopeNamespaces.length, 0);
+
+    const rBare = xml`<bare/>`;
+    rBare.addNamespace(makeNamespace('urn:ignored', ''));
+    assert.deepStrictEqual(rBare.inScopeNamespaces(), []);
+
+    // On a namespaced element, adding prefix "" is allowed
+    const allocNs = Hd.AddElementSlot(store, qname('urn:ok', 'named'), _dafny.Seq.of());
+    const dNamedAfter = Hm.HeapAddInScope(allocNs[0], allocNs[1], dNs('urn:ok', ''));
+    assert.strictEqual(dNamedAfter[allocNs[1]].inScopeNamespaces.length, 1);
+
+    const rNamed = xml`<p:named xmlns:p="urn:ok"/>`;
+    rNamed.addNamespace(makeNamespace('urn:ok', ''));
+    assert.ok(rNamed.inScopeNamespaces().some(n => n.prefix === '' && n.uri === 'urn:ok'));
+  });
 });

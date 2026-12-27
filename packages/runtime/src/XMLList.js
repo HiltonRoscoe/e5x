@@ -436,10 +436,10 @@ class XMLList {
    * True when [[HasProperty]](P) holds.
    *
    * @ecma357 §13.5.4.12 XMLList.prototype.hasOwnProperty (P)
-   * @proof dafny/Internal.dfy#HasOwnPropertyList
+   * @proof dafny/Accessors.dfy#HasOwnPropertyListByName
    * @proof-status proven
    * @oracle-test oracle/test/internal.test.js
-   * @param {string} propertyName
+   * @param {string|number|import('./QName').QName} propertyName
    * @returns {boolean}
    */
   hasOwnProperty(propertyName) {
@@ -453,7 +453,7 @@ class XMLList {
    * @proof dafny/Internal.dfy#PropertyIsEnumerableList
    * @proof-status proven
    * @oracle-test oracle/test/internal.test.js
-   * @param {string} propertyName
+   * @param {string|number} propertyName
    * @returns {boolean}
    */
   propertyIsEnumerable(propertyName) {

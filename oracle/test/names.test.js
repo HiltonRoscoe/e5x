@@ -638,4 +638,17 @@ describe('QName and Namespace refinement', () => {
     }
     assert.strictEqual(new QName('local').uri, '');
   });
+
+  it('Refinement: Namespace.prototype.toString() matches Names.dfy#NamespacePrototypeToString (§13.2.4.2)', () => {
+    const cases = [
+      [new Namespace(), N.NamespaceZero()],
+      [new Namespace('urn:example'), N.NamespaceFromUriString(ds('urn:example'))],
+      [new Namespace('p', 'urn:prefixed'), N.NamespaceTwo(some(ds('p')), ds('urn:prefixed'))],
+      [new Namespace('', ''), N.NamespaceTwo(some(ds('')), ds(''))]
+    ];
+    for (const [rNs, dNs] of cases) {
+      assert.strictEqual(rNs.toString(), h.dafnyStr(N.NamespacePrototypeToString(dNs)));
+      assert.strictEqual(String(rNs), rNs.uri);
+    }
+  });
 });

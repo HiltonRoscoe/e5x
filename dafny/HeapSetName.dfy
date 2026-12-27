@@ -360,4 +360,19 @@ module E4XHeapSetName {
     assert HeapAddInScope(s2, pId, unpref) == s2;
   }
 
+  // §9.1.1.13 step 2.a: adding any default namespace (prefix == "") onto an
+  // element whose own name has the empty URI ("") leaves inScopeNamespaces
+  // unchanged.
+  lemma HeapAddInScopeSkipsDefaultOnEmptyUri(store: seq<Slot>, id: Id, uri: string)
+    requires WellFormedStore(store) && id < |store|
+    requires store[id].kind == Element
+    requires store[id].name.Some? && store[id].name.value.uri == Some("")
+    ensures var ns := Namespace(uri, Some(""));
+      HeapAddInScope(store, id, ns)[id].inScopeNamespaces == store[id].inScopeNamespaces
+  {
+    var ns := Namespace(uri, Some(""));
+    var node := ShallowNode(store[id]);
+    assert AddInScopeNamespace(node, ns) == node;
+  }
+
 }

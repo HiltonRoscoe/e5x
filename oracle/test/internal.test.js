@@ -857,5 +857,53 @@ describe('Refinement: Internal.dfy, navigate.js, Accessors, Statements, and addX
       XML.setSettings(saved);
     }
   });
+
+  it('Refinement: hasOwnProperty and propertyIsEnumerable match Accessors.dfy#HasOwnPropertyByName / HasOwnPropertyListByName (§13.4.4.14 / §13.4.4.30 / §13.5.4.12 / §13.5.4.19)', () => {
+    const { XML, QName } = require('../../packages/runtime/src/node');
+    const A = oracle.E4XAccessors.__default;
+    const NI = oracle.E4XConvert.NameInput;
+    const Frame = oracle.E4XScope.ScopeFrame;
+    const X = oracle.E4XToXml.__default;
+    const compact = oracle.E4XSettings.XMLSettings.create_XMLSettings(true, true, true, false, new (require('bignumber.js'))(2));
+
+    const dEmptyChain = _dafny.Seq.of(
+      Frame.create_CarriesDefault(E4XTypes.Namespace.create_Namespace(ds(''), some(ds(''))))
+    );
+    const dNsChain = _dafny.Seq.of(
+      Frame.create_CarriesDefault(E4XTypes.Namespace.create_Namespace(ds('urn:a'), some(ds(''))))
+    );
+
+    const src = '<root id="1"><item xmlns="urn:a">A</item><plain>B</plain></root>';
+    const dRoot = X.ToXMLFromString(ds(src), ds(''), compact).node;
+    const rRoot = xml`<root id="1"><item xmlns="urn:a">A</item><plain>B</plain></root>`;
+    const dList = _dafny.Seq.of(dRoot);
+    const rList = new XMLList([rRoot]);
+
+    // Numeric indices (string and number)
+    assert.strictEqual(rRoot.hasOwnProperty(0), A.HasOwnPropertyByName(dRoot, NI.create_StringName(ds('0')), dEmptyChain).ok);
+    assert.strictEqual(rRoot.hasOwnProperty(1), A.HasOwnPropertyByName(dRoot, NI.create_StringName(ds('1')), dEmptyChain).ok);
+    assert.strictEqual(rList.hasOwnProperty(0), A.HasOwnPropertyListByName(dList, NI.create_StringName(ds('0')), dEmptyChain).ok);
+    assert.strictEqual(rList.hasOwnProperty(1), A.HasOwnPropertyListByName(dList, NI.create_StringName(ds('1')), dEmptyChain).ok);
+    assert.strictEqual(rRoot.propertyIsEnumerable(0), I.PropertyIsEnumerable(T.ParsePropertyKey(ds('0'))));
+    assert.strictEqual(rRoot.propertyIsEnumerable(1), I.PropertyIsEnumerable(T.ParsePropertyKey(ds('1'))));
+    assert.strictEqual(rList.propertyIsEnumerable(0), I.PropertyIsEnumerableList(dList, T.ParsePropertyKey(ds('0'))));
+    assert.strictEqual(rList.propertyIsEnumerable(1), I.PropertyIsEnumerableList(dList, T.ParsePropertyKey(ds('1'))));
+
+    // QName and @attr
+    assert.strictEqual(rRoot.hasOwnProperty(new QName('urn:a', 'item')), A.HasOwnPropertyByName(dRoot, NI.create_QNameName(qname('urn:a', 'item')), dEmptyChain).ok);
+    assert.strictEqual(rRoot.hasOwnProperty(new QName('urn:b', 'item')), A.HasOwnPropertyByName(dRoot, NI.create_QNameName(qname('urn:b', 'item')), dEmptyChain).ok);
+    assert.strictEqual(rRoot.hasOwnProperty('@id'), A.HasOwnPropertyByName(dRoot, NI.create_StringName(ds('@id')), dEmptyChain).ok);
+    assert.strictEqual(rList.hasOwnProperty(new QName('urn:a', 'item')), A.HasOwnPropertyListByName(dList, NI.create_QNameName(qname('urn:a', 'item')), dEmptyChain).ok);
+
+    // Plain string resolved through default xml namespace
+    XML.setDefaultNamespace('urn:a');
+    try {
+      assert.strictEqual(rRoot.hasOwnProperty('item'), A.HasOwnPropertyByName(dRoot, NI.create_StringName(ds('item')), dNsChain).ok);
+      assert.strictEqual(rRoot.hasOwnProperty('plain'), A.HasOwnPropertyByName(dRoot, NI.create_StringName(ds('plain')), dNsChain).ok);
+      assert.strictEqual(rList.hasOwnProperty('item'), A.HasOwnPropertyListByName(dList, NI.create_StringName(ds('item')), dNsChain).ok);
+    } finally {
+      XML.setDefaultNamespace('');
+    }
+  });
 });
 

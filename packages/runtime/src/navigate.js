@@ -532,30 +532,86 @@ function copyXmlList(list) {
   return new XMLList(list.toArray().map(item => copyXml(item)));
 }
 
+function hasOwnKey(propertyName) {
+  if (typeof propertyName === 'number') {
+    if (Number.isSafeInteger(propertyName) && propertyName >= 0 && propertyName < 4294967296) {
+      return { kind: 'numeric', index: propertyName };
+    }
+    throw new TypeError('E5X: hasOwnProperty expects a uint32 index, non-empty string, or QName.');
+  }
+  if (propertyName instanceof QName) {
+    return { kind: 'child', localName: propertyName.localName, uri: propertyName.uri, explicitQName: true };
+  }
+  const s = requireStringKey(propertyName);
+  if (isCanonicalDigits(s)) {
+    return { kind: 'numeric', index: Number(s) };
+  }
+  if (s.startsWith('@')) {
+    return { kind: 'attr', localName: s.slice(1), uri: '' };
+  }
+  if (s === '*') {
+    return { kind: 'child', localName: '*', uri: null, explicitQName: false };
+  }
+  if (otherNumericSpelling(s)) {
+    throw new TypeError(
+      'E5X: hasOwnProperty does not query a numeric spelling such as 1.0, 0x10, or 1e2.'
+    );
+  }
+  const walked = require('./settings').getDefaultNamespace();
+  return { kind: 'child', localName: s, uri: walked.uri, explicitQName: false };
+}
+
+function xmlHasKey(xml, key) {
+  if (key.kind === 'numeric') return key.index === 0;
+  if (key.kind === 'attr') {
+    return attributesNamed(xml, key.localName, key.uri).length() > 0;
+  }
+  const node = xml.domNode;
+  if (node.nodeType !== 1) return false;
+  for (const child of Array.from(node.childNodes)) {
+    if (key.localName === '*') {
+      if (key.uri === null) return true;
+      if (child.nodeType === 1 && elementUriMatches(child, key.uri, key.explicitQName)) return true;
+    } else if (
+      child.nodeType === 1 &&
+      child.localName === key.localName &&
+      elementUriMatches(child, key.uri, key.explicitQName)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * @ecma357 §13.4.4.14 XML.prototype.hasOwnProperty (P)
- * @proof dafny/Internal.dfy#HasOwnPropertyInstance
+ * @proof dafny/Accessors.dfy#HasOwnPropertyByName
  * @proof-status proven
  * @oracle-test oracle/test/internal.test.js
  * @param {import('./XML').XML} xml
- * @param {string} propertyName
+ * @param {string|number|QName} propertyName
  * @returns {boolean}
  */
 function hasOwnXml(xml, propertyName) {
-  return xml._hasProperty(requireStringKey(propertyName));
+  return xmlHasKey(xml, hasOwnKey(propertyName));
 }
 
 /**
  * @ecma357 §13.5.4.12 XMLList.prototype.hasOwnProperty (P)
- * @proof dafny/Internal.dfy#HasOwnPropertyList
+ * @proof dafny/Accessors.dfy#HasOwnPropertyListByName
  * @proof-status proven
  * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
- * @param {string} propertyName
+ * @param {string|number|QName} propertyName
  * @returns {boolean}
  */
 function hasOwnList(list, propertyName) {
-  return list._hasProperty(requireStringKey(propertyName));
+  const key = hasOwnKey(propertyName);
+  if (key.kind === 'numeric') return key.index < list.length();
+  for (const item of list.toArray()) {
+    if (xmlHasKey(item, key)) return true;
+  }
+  return false;
 }
 
 /**
@@ -563,10 +619,11 @@ function hasOwnList(list, propertyName) {
  * @proof dafny/Internal.dfy#PropertyIsEnumerable
  * @proof-status proven
  * @oracle-test oracle/test/internal.test.js
- * @param {string} propertyName
+ * @param {string|number} propertyName
  * @returns {boolean}
  */
 function enumerableXml(propertyName) {
+  if (typeof propertyName === 'number') return propertyName === 0;
   return requireStringKey(propertyName) === '0';
 }
 
@@ -576,10 +633,13 @@ function enumerableXml(propertyName) {
  * @proof-status proven
  * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
- * @param {string} propertyName
+ * @param {string|number} propertyName
  * @returns {boolean}
  */
 function enumerableList(list, propertyName) {
+  if (typeof propertyName === 'number') {
+    return Number.isSafeInteger(propertyName) && propertyName >= 0 && propertyName < list.length();
+  }
   requireStringKey(propertyName);
   return canonicalInRange(propertyName, list.length());
 }
