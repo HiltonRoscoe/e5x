@@ -130,7 +130,10 @@ const listPis: XMLList = list.processingInstructions(q2);
 const listLocalName: string | null = list.localName();
 const listName: QName | null = list.name();
 const listKind: XmlNodeKind = list.nodeKind();
-void [docNorm, listNorm, docChildByIndex, docChildByQName, docElemsByQName, listElemsByQName, docPis, listPis, listLocalName, listName, listKind];
+const nsStr: string = ns2.toString();
+const hasIdx: boolean = doc.hasOwnProperty(0) && doc.hasOwnProperty(q2) && list.hasOwnProperty(0) && list.hasOwnProperty(q2);
+const enumIdx: boolean = doc.propertyIsEnumerable(0) && list.propertyIsEnumerable(0);
+void [docNorm, listNorm, docChildByIndex, docChildByQName, docElemsByQName, listElemsByQName, docPis, listPis, listLocalName, listName, listKind, nsStr, hasIdx, enumIdx];
 for (const node of list) {
   const _n: XML = node;
   void _n;

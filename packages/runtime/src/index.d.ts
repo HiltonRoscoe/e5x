@@ -30,6 +30,7 @@ export class Namespace {
   constructor(prefix: string, uri: string);
   readonly uri: string;
   readonly prefix: string | null;
+  toString(): string;
 }
 
 export const NoNamespace: Namespace;
@@ -63,8 +64,8 @@ export class XMLList {
   contains(value: XML | XMLList | string): boolean;
   copy(): XMLList;
   normalize(): XMLList;
-  hasOwnProperty(propertyName: string): boolean;
-  propertyIsEnumerable(propertyName: string): boolean;
+  hasOwnProperty(propertyName: string | number | QName): boolean;
+  propertyIsEnumerable(propertyName: string | number): boolean;
   filter(test: XmlFilter): XMLList;
   propertyNames(): string[];
   toArray(): XML[];
@@ -121,8 +122,8 @@ export class XML {
   contains(value: XML | XMLList | string): boolean;
   copy(): XML;
   normalize(): XML;
-  hasOwnProperty(propertyName: string): boolean;
-  propertyIsEnumerable(propertyName: string): boolean;
+  hasOwnProperty(propertyName: string | number | QName): boolean;
+  propertyIsEnumerable(propertyName: string | number): boolean;
   filter(test: XmlFilter): XMLList;
   propertyNames(): string[];
   valueOf(): XML;

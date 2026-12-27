@@ -296,7 +296,10 @@ describe('navigation', () => {
     assert.strictEqual(new XMLList('<a/><b/>').propertyIsEnumerable('1'), true);
     assert.strictEqual(new XMLList('<a/><b/>').propertyIsEnumerable('2'), false);
     assert.strictEqual(new XMLList('<a/><b/>').propertyIsEnumerable('title'), false);
-    assert.throws(() => order.propertyIsEnumerable(0), TypeError, 'string');
+    assert.strictEqual(order.propertyIsEnumerable(0), true);
+    assert.strictEqual(order.propertyIsEnumerable(1), false);
+    assert.strictEqual(new XMLList('<a/><b/>').propertyIsEnumerable(1), true);
+    assert.throws(() => order.propertyIsEnumerable(true), TypeError);
   });
 
   it('enumerates for-each values, not children', () => {

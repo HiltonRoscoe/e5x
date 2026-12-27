@@ -9,8 +9,7 @@
  *   `null` prefix is `None`. A string prefix, including `""`, is `Some`.
  * @proof-status proven
  *   The datatype is the layout. The constructor below is the proved
- *   §13.2.2 dispatch. `toString` is NamespacePrototypeToString and is not
- *   a separate method here; callers read `uri`.
+ *   §13.2.2 dispatch and `toString()` refines `NamespacePrototypeToString` (§13.2.4.2).
  */
 class Namespace {
   /** @type {string} */
@@ -112,6 +111,17 @@ class Namespace {
    * @returns {string|null}
    */
   get prefix() { return this.#prefix; }
+
+  /**
+   * Return the namespace URI string.
+   *
+   * @ecma357 §13.2.4.2 Namespace.prototype.toString()
+   * @proof dafny/Names.dfy#NamespacePrototypeToString
+   * @proof-status proven
+   * @oracle-test oracle/test/names.test.js
+   * @returns {string}
+   */
+  toString() { return this.#uri; }
 
   /**
    * @proof dafny/Types.dfy#Namespace

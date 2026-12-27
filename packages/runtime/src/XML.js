@@ -750,10 +750,10 @@ class XML {
    * True when [[HasProperty]](P) holds. An XML value has no expando properties.
    *
    * @ecma357 §13.4.4.14 XML.prototype.hasOwnProperty (P)
-   * @proof dafny/Internal.dfy#HasOwnPropertyInstance
+   * @proof dafny/Accessors.dfy#HasOwnPropertyByName
    * @proof-status proven
    * @oracle-test oracle/test/internal.test.js
-   * @param {string} propertyName
+   * @param {string|number|import('./QName').QName} propertyName
    * @returns {boolean}
    */
   hasOwnProperty(propertyName) {
@@ -761,13 +761,13 @@ class XML {
   }
 
   /**
-   * True only for the property name "0".
+   * True only for the property name "0" (or numeric 0).
    *
    * @ecma357 §13.4.4.30 XML.prototype.propertyIsEnumerable (P)
    * @proof dafny/Internal.dfy#PropertyIsEnumerable
    * @proof-status proven
    * @oracle-test oracle/test/internal.test.js
-   * @param {string} propertyName
+   * @param {string|number} propertyName
    * @returns {boolean}
    */
   propertyIsEnumerable(propertyName) {
@@ -1009,6 +1009,7 @@ class XML {
   addNamespace(ns) {
     const { Namespace } = require('./Namespace');
     const { addBinding } = require('./nsbind');
+    const { elementUri } = require('./nameuri');
     if (this[DOM_NODE].nodeType !== 1) {
       throw new TypeError(
         'E5X: addNamespace requires an element (HeapAddInScope requires Element).'
@@ -1021,6 +1022,10 @@ class XML {
       throw new TypeError(
         'E5X: addNamespace requires a concrete prefix. Use "" for the default namespace.'
       );
+    }
+    // ECMA-357 §9.1.1.13 step 2.a: if N.prefix == "" and x.[[Name]].uri == "", return.
+    if (ns.prefix === '' && elementUri(this[DOM_NODE]) === '') {
+      return this;
     }
     addBinding(this[DOM_NODE], ns.prefix, ns.uri);
     return this;
