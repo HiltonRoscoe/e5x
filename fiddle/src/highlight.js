@@ -315,6 +315,13 @@ function highlightCodeRegion(s, start, isE5x, stopAtBrace) {
       continue;
     }
 
+    if (isE5x && ch === '@') {
+      out += span('e4x-punct', '@');
+      expectExpr = false;
+      i += 1;
+      continue;
+    }
+
     if (isE5x && s.startsWith('..', i) && s[i + 2] !== '.') {
       out += span('e4x-punct', '..');
       expectExpr = false;

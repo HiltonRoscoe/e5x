@@ -36,24 +36,41 @@ console.log(order);
   {
     id: 'filters-descendants',
     title: 'Filtering & Descendants',
-    summary: 'XMLList fragments (<>…</>), descendant walks (..), and closed filter predicates (.(…)).',
+    summary: 'Descendant walks (..), compositional filter predicates (&&, ||, !, @attr, integer comparisons, length(), hasOwnProperty), and XMLList fragments (<>…</>).',
     code: `default xml namespace = 'urn:example:catalog';
 
 const catalog = <catalog>
-  <section>
-    <product>
+  <section name="tea">
+    <product sku="T-01" inStock="yes">
       <name>Darjeeling</name>
       <origin>India</origin>
+      <price>18</price>
+      <meta grade="first-flush"/>
+      <tag>black</tag>
     </product>
-    <product>
+    <product sku="T-02" inStock="yes">
       <name>Sencha</name>
       <origin>Japan</origin>
+      <price>24</price>
+      <meta grade="ceremonial"/>
+      <tag>green</tag>
+      <tag>spring</tag>
+    </product>
+    <product sku="T-03" inStock="no" discontinued="true">
+      <name>Gyokuro</name>
+      <origin>Japan</origin>
+      <price>42</price>
+      <meta grade="ceremonial"/>
+      <tag>green</tag>
+      <tag>shade-grown</tag>
     </product>
   </section>
-  <section>
-    <product>
+  <section name="teaware">
+    <product sku="W-01" inStock="yes">
       <name>Kyusu Teapot</name>
       <origin>Japan</origin>
+      <price>38</price>
+      <meta grade="artisan"/>
     </product>
   </section>
 </catalog>;
@@ -61,12 +78,20 @@ const catalog = <catalog>
 // Descendant accessor (..) walks the current default xml namespace
 console.log('All names:', catalog..name);
 
-// Closed filter predicates supported by E5X
-const japanese = catalog..product.(origin == 'Japan');
-console.log('From Japan:', japanese);
+// Combine attribute checks, signed integer comparisons, and boolean logic (&&, ||, !)
+const affordableInStock = catalog..product.(@inStock == 'yes' && price <= 25);
+console.log('In stock <= 25:', affordableInStock.name);
 
-// Filter by localName or nodeKind
-const onlySections = catalog.children().(localName == 'section');
+// Path length() comparisons and negated hasOwnProperty() checks
+const multiTagActive = catalog..product.(tag.length() >= 2 && !hasOwnProperty('@discontinued'));
+console.log('Multi-tag active:', multiTagActive.name);
+
+// Nested path predicates with ||
+const ceremonialOrIndia = catalog..product.(meta.@grade == 'ceremonial' || origin == 'India');
+console.log('Ceremonial or India:', ceremonialOrIndia.name);
+
+// Filter by localName and nodeKind
+const onlySections = catalog.children().(localName == 'section' && nodeKind == 'element');
 console.log('Section count:', onlySections.length());
 
 // XMLList literal (<>...</>)
@@ -80,14 +105,25 @@ console.log('XMLList fragment:', pair);
   {
     id: 'namespaces',
     title: 'Namespaces & QName',
-    summary: 'default xml namespace with function-scoped restoration, ns::local, and *::local.',
+    summary: 'default xml namespace scoping, qualified accessors (.ns::, .@ns::, ..ns::, *::), qualified filters, null::, and QName constructors.',
     code: `import { Namespace, QName, XML } from '@e5x/runtime';
+
+const SHIP = 'urn:example:shipping';
+const shipNs = new Namespace('ship', SHIP);
 
 default xml namespace = 'urn:example:order';
 
-const order = <order>
+const order = <order xmlns:ship={SHIP}>
   <item>Oolong</item>
   <item>Matcha</item>
+  <ship:note ship:priority="express">
+    <ship:carrier>Post</ship:carrier>
+    <ship:eta>2</ship:eta>
+  </ship:note>
+  <ship:note ship:priority="standard">
+    <ship:carrier>Rail</ship:carrier>
+    <ship:eta>5</ship:eta>
+  </ship:note>
 </order>;
 
 console.log('Namespace URI:', order.namespace().uri);
@@ -95,19 +131,31 @@ console.log('Walked ..item:', order..item);
 
 // Nested functions that declare default xml namespace restore the outer URI on return
 function buildShippingNote() {
-  default xml namespace = 'urn:example:shipping';
-  return <note><carrier>Post</carrier></note>;
+  default xml namespace = SHIP;
+  return <note><carrier>Courier</carrier></note>;
 }
 
-const note = buildShippingNote();
-console.log('Inner namespace:', note.namespace().uri);
+const standalone = buildShippingNote();
+console.log('Inner namespace:', standalone.namespace().uri);
 console.log('Restored outer namespace:', XML.getDefaultNamespace().uri);
 
-// Qualified identifiers (::)
-const shipNs = new Namespace('ship', 'urn:example:shipping');
-console.log('Qualified lookup:', note.descendants(shipNs::carrier).toString());
-console.log('Wildcard namespace:', note.descendants(*::carrier).toString());
-console.log('Constructed QName:', new QName('item'));
+// Qualified child, attribute, and descendant accessors (.ns::, .@ns::, ..ns::, *::)
+console.log('Qualified child (.ns::):', standalone.shipNs::carrier.toString());
+console.log('Wildcard child (.*::):', standalone.*::carrier.toString());
+console.log('Qualified descendants (..ns::):', order..shipNs::carrier);
+console.log('Wildcard descendants (..*::):', order..*::eta);
+console.log('Qualified attributes (.@ns::):', order.shipNs::note.@shipNs::priority);
+console.log('Wildcard attributes (.@*::):', order.shipNs::note.@*::priority);
+
+// Qualified paths inside a filter predicate
+const express = order.shipNs::note.(@shipNs::priority == 'express' && shipNs::eta <= 3);
+console.log('Express note:', express.shipNs::carrier.toString());
+
+// Standalone qualifiers: null:: wildcard, QName::, and 2-arg new QName(qname, local)
+const itemQName = new QName('item');
+console.log('Wildcard null::carrier:', null::carrier);
+console.log('Qualified via new QName():', new QName('item')::sku);
+console.log('2-arg QName(qname, local):', new QName(itemQName, 'sku'));
 `
   },
   {
@@ -168,7 +216,7 @@ console.log(\`Total (\${invoice.@currency}): \${total.toFixed(2)}\`);
   {
     id: 'ubl-invoice',
     title: 'UBL 2.1 Order → Invoice',
-    summary: 'Illustrative UBL 2.1 Order → Invoice transform across four namespaces; not schema-valid (required currencyID attributes are omitted).',
+    summary: 'Illustrative UBL 2.1 Order → Invoice transform using qualified accessors (..cac::, .cbc::) and qualified filters across four namespaces; not schema-valid (required currencyID attributes are omitted).',
     code: `import { XML, Namespace } from '@e5x/runtime';
 
 const ORDER = 'urn:oasis:names:specification:ubl:schema:xsd:Order-2';
@@ -177,6 +225,7 @@ const CAC = 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateCompone
 const CBC = 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2';
 
 const cac = new Namespace('cac', CAC);
+const cbc = new Namespace('cbc', CBC);
 
 default xml namespace = ORDER;
 XML.setSettings({ prettyPrinting: true, prettyIndent: 2 });
@@ -210,17 +259,21 @@ const order = <Order xmlns:cac={CAC} xmlns:cbc={CBC}>
   </cac:OrderLine>
 </Order>;
 
+// Filter line items with a namespace-qualified integer predicate
+const bulkLines = order..cac::LineItem.(cbc::Quantity >= 5);
+console.log('Bulk items (qty >= 5):', bulkLines.cac::Item.cbc::Name.toString());
+
 const priced = [];
 let sum = 0;
 
-for each (const line in order.descendants(cac::LineItem)) {
-  const qty = Number(line.Quantity.toString());
-  const price = Number(line.Price.PriceAmount.toString());
+for each (const line in order..cac::LineItem) {
+  const qty = Number(line.cbc::Quantity.toString());
+  const price = Number(line.cac::Price.cbc::PriceAmount.toString());
   const ext = (qty * price).toFixed(2);
   sum += Number(ext);
   priced.push({
-    id: line.ID.toString(),
-    name: line.Item.Name.toString(),
+    id: line.cbc::ID.toString(),
+    name: line.cac::Item.cbc::Name.toString(),
     qty: String(qty),
     price: price.toFixed(2),
     ext
@@ -232,15 +285,15 @@ default xml namespace = INVOICE;
 
 const invoice = <Invoice xmlns:cac={CAC} xmlns:cbc={CBC}>
   <cbc:UBLVersionID>2.1</cbc:UBLVersionID>
-  <cbc:ID>{'INV-' + order.ID.toString().slice(3)}</cbc:ID>
-  <cbc:IssueDate>{order.IssueDate.toString()}</cbc:IssueDate>
+  <cbc:ID>{'INV-' + order.cbc::ID.toString().slice(3)}</cbc:ID>
+  <cbc:IssueDate>{order.cbc::IssueDate.toString()}</cbc:IssueDate>
   <cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>
-  <cbc:DocumentCurrencyCode>{order.DocumentCurrencyCode.toString()}</cbc:DocumentCurrencyCode>
+  <cbc:DocumentCurrencyCode>{order.cbc::DocumentCurrencyCode.toString()}</cbc:DocumentCurrencyCode>
   <cac:AccountingSupplierParty>
-    <cac:Party><cac:PartyName><cbc:Name>{order.SellerSupplierParty.Party.PartyName.Name.toString()}</cbc:Name></cac:PartyName></cac:Party>
+    <cac:Party><cac:PartyName><cbc:Name>{order.cac::SellerSupplierParty.cac::Party.cac::PartyName.cbc::Name.toString()}</cbc:Name></cac:PartyName></cac:Party>
   </cac:AccountingSupplierParty>
   <cac:AccountingCustomerParty>
-    <cac:Party><cac:PartyName><cbc:Name>{order.BuyerCustomerParty.Party.PartyName.Name.toString()}</cbc:Name></cac:PartyName></cac:Party>
+    <cac:Party><cac:PartyName><cbc:Name>{order.cac::BuyerCustomerParty.cac::Party.cac::PartyName.cbc::Name.toString()}</cbc:Name></cac:PartyName></cac:Party>
   </cac:AccountingCustomerParty>
 </Invoice>;
 
@@ -261,7 +314,7 @@ for (const line of priced) {
   </cac:InvoiceLine>);
 }
 
-console.log(\`Converted \${order.ID} → \${invoice.ID} (\${payable} \${invoice.DocumentCurrencyCode})\`);
+console.log(\`Converted \${order.cbc::ID} → \${invoice.cbc::ID} (\${payable} \${invoice.cbc::DocumentCurrencyCode})\`);
 console.log(invoice);
 `
   }
@@ -279,22 +332,27 @@ export const SYNTAX_REFERENCE = [
     category: 'Attributes & Descendants',
     items: [
       { form: 'order.@* / order.@id', desc: 'Read all attributes or a named attribute' },
-      { form: 'order..item / order..*', desc: 'Walk matching descendants (uses default xml namespace)' }
+      { form: 'order..item / order..*', desc: 'Walk matching descendants (uses default xml namespace)' },
+      { form: 'order.ns::item / order.*::item', desc: 'Qualified or wildcard-namespace child access' },
+      { form: 'order.@ns::id / order.@*::id', desc: 'Qualified or wildcard-namespace attribute access' },
+      { form: 'order..ns::item / order..*::item', desc: 'Qualified or wildcard-namespace descendant walk' }
     ]
   },
   {
     category: 'Namespaces',
     items: [
       { form: 'default xml namespace = "urn:order";', desc: 'Set default namespace (restored on nested function exit)' },
-      { form: 'ns::item / "urn:x"::item / *::item', desc: 'Qualified name expression (lowers to new QName)' }
+      { form: 'ns::item / "urn:x"::item / *::item / null::item', desc: 'Qualified name expression (lowers to new QName)' },
+      { form: 'new QName("item")::sku / new QName(qn, "sku")', desc: 'Derive a QName from another QName or default namespace' }
     ]
   },
   {
-    category: 'Closed Filters',
+    category: 'Filter Predicates',
     items: [
-      { form: 'list.(localName == "item")', desc: 'Filter by element/attribute localName' },
-      { form: 'list.(nodeKind == "element")', desc: 'Filter by nodeKind (element, text, attribute, comment, processing-instruction)' },
-      { form: 'list.(item == "Tea")', desc: 'Filter by single child value equality' },
+      { form: 'list.(@inStock == "yes" && price <= 25)', desc: 'Attribute/child string & signed integer comparisons with &&, ||, !' },
+      { form: 'list.(meta.@grade == "ceremonial" && ns::qty > 1)', desc: 'Nested and namespace-qualified filter paths' },
+      { form: 'list.(tag.length() >= 2 || !hasOwnProperty("@hidden"))', desc: 'Path length() comparisons and hasOwnProperty() checks' },
+      { form: 'list.(localName == "item" && nodeKind == "element")', desc: 'Filter by localName or nodeKind' },
       { form: 'list.(true) / list.(false)', desc: 'Constant boolean filter predicates' }
     ]
   },
