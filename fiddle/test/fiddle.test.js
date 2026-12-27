@@ -111,13 +111,14 @@ test('URL hash sharing round-trips ASCII, Unicode, and multiline E5X snippets', 
 });
 
 test('E5X, JS, and XML highlighters escape HTML and classify key E4X tokens', () => {
-  const e5x = `default xml namespace = 'urn:t';\nconst o = <order id="1">{name}</order>;\nfor each (const x in o..item) console.log(x.@*, ns::a);`;
+  const e5x = `default xml namespace = 'urn:t';\nconst o = <order id="1">{name}</order>;\nfor each (const x in o..ns::item.(@inStock == 'yes' && price <= 25)) console.log(x.@*, null::a);`;
   const html = highlightE5x(e5x);
   assert.ok(!html.includes('<order'), 'raw XML tags must be HTML-escaped');
   assert.ok(html.includes('tok-e4x-keyword'), 'highlights default xml namespace / for each');
   assert.ok(html.includes('tok-xml-tag'), 'highlights XML tag names');
   assert.ok(html.includes('tok-xml-attr'), 'highlights XML attribute names');
   assert.ok(html.includes('tok-e4x-punct'), 'highlights E4X punctuators');
+  assert.ok(html.includes('<span class="tok-e4x-punct">@</span>inStock'), 'highlights standalone @ inside filters');
 
   const jsHtml = highlightJs("import { xml } from '@e5x/runtime';\nconst n = 42;");
   assert.ok(jsHtml.includes('tok-keyword'));
@@ -160,6 +161,28 @@ test('all fiddle presets compile via @e5x/syntax and execute cleanly under @e5x/
         assert.ok(orderArg instanceof runtimeNode.XML, 'quick-start final log should be an XML value');
         const rendered = orderArg.toXMLString();
         assert.ok(rendered.includes('\n  <item>Assam Tea</item>\n'), `expected pretty-printed output, got:\n${rendered}`);
+      } else if (preset.id === 'filters-descendants') {
+        assert.equal(logs[1][1].length(), 2, 'in-stock <= 25 should match 2 products');
+        assert.equal(logs[2][1].length(), 1, 'multi-tag non-discontinued should match Sencha only');
+        assert.equal(logs[2][1].toString(), 'Sencha');
+        assert.equal(logs[3][1].length(), 3, 'ceremonial or India should match 3 products');
+        assert.deepEqual(logs[4], ['Section count:', 2]);
+      } else if (preset.id === 'namespaces') {
+        const byLabel = new Map(logs.map(([label, val]) => [label, val]));
+        assert.equal(byLabel.get('Qualified child (.ns::):'), 'Courier');
+        assert.equal(byLabel.get('Wildcard child (.*::):'), 'Courier');
+        assert.equal(byLabel.get('Qualified descendants (..ns::):').length(), 2);
+        assert.equal(byLabel.get('Wildcard descendants (..*::):').length(), 2);
+        assert.equal(byLabel.get('Qualified attributes (.@ns::):').length(), 2);
+        assert.equal(byLabel.get('Wildcard attributes (.@*::):').length(), 2);
+        assert.equal(byLabel.get('Express note:'), 'Post');
+        assert.equal(byLabel.get('Wildcard null::carrier:').uri, null);
+        assert.equal(byLabel.get('Qualified via new QName():').toString(), '{urn:example:order}sku');
+        assert.equal(byLabel.get('2-arg QName(qname, local):').toString(), '{urn:example:order}sku');
+      } else if (preset.id === 'ubl-invoice') {
+        assert.deepEqual(logs[0], ['Bulk items (qty >= 5):', 'Assam tea']);
+        assert.deepEqual(logs[1], ['Converted PO-2026-014 → INV-2026-014 (51.75 EUR)']);
+        assert.ok(logs[2][0] instanceof runtimeNode.XML, 'ubl-invoice final log should be an XML Invoice');
       }
     }
   } finally {
