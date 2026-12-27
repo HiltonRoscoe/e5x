@@ -483,6 +483,11 @@ describe('§11.1.2 qualified identifiers and §11.1.3 wildcard', () => {
       Ident.QualifiedIdentifier(QN.create_QualResidue(), ds('Body')).is_QualUnresolved,
       true
     );
+
+    const fromNullLit = Ident.QualifiedIdentifier(QN.create_QualNull(), ds('Body'));
+    assert.strictEqual(fromNullLit.is_QualValue, true);
+    assert.strictEqual(qUri(fromNullLit.q), null);
+    assert.strictEqual(qLocal(fromNullLit.q), 'Body');
   });
 });
 
@@ -543,8 +548,9 @@ describe('§11.2.3 descendant accessor', () => {
     assert.strictEqual(uriOf(viaOuter.items[0]), 'http://e');
 
     for (const spelling of ['1.0', '0x10', '1e2']) {
-      const residue = Acc.DescendantsByIdent(DX.create_DescXml(root), ds(spelling), empty);
-      assert.strictEqual(residue.is_DescResidue, true, spelling);
+      const resolved = Acc.DescendantsByIdent(DX.create_DescXml(root), ds(spelling), empty);
+      assert.strictEqual(resolved.is_DescNodes, true, spelling);
+      assert.strictEqual(resolved.items.length, 0, spelling);
     }
   });
 
@@ -625,12 +631,9 @@ describe('§11.2.3 descendant accessor', () => {
       assert.strictEqual(host.descendants('item').toString(), 'Tea');
       assert.strictEqual(host.descendants('item').item(0).name().uri, 'urn:order');
       for (const spelling of ['1.0', '0x10', '1e2']) {
-        assert.strictEqual(
-          Acc.DescendantsByIdent(DX.create_DescXml(parsed.node), ds(spelling), chain).is_DescResidue,
-          true,
-          spelling
-        );
-        assert.throws(() => host.descendants(spelling), TypeError);
+        const dRes = Acc.DescendantsByIdent(DX.create_DescXml(parsed.node), ds(spelling), chain);
+        assert.strictEqual(dRes.is_DescNodes, true, spelling);
+        assert.strictEqual(host.descendants(spelling).length(), dRes.items.length, spelling);
       }
       assert.strictEqual(
         Acc.DescendantsByIdent(DX.create_DescXml(parsed.node), ds('0'), chain).is_DescTypeError,

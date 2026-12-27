@@ -132,7 +132,7 @@ describe('navigation', () => {
     assert.strictEqual(order.child('1').length(), I.ChildIndex(node, ds('3')).length);
   });
 
-  it('resolves a plain name through the walked uri and rejects residue spellings', () => {
+  it('resolves plain names and non-canonical numeric spellings through the walked uri (§10.6.1)', () => {
     XML.setDefaultNamespace('');
     const order = new XML(SOURCE);
     assert.strictEqual(order.descendants('item').toString(), 'Tea');
@@ -141,16 +141,28 @@ describe('navigation', () => {
     assert.strictEqual(order.descendants('00').length(), 0);
     assert.strictEqual(order.descendants('').length(), 0);
     assert.throws(() => order.descendants('0'), TypeError, 'canonical integer');
-    assert.throws(() => order.descendants('1.0'), TypeError, 'numeric spelling');
-    assert.throws(() => order.descendants('0x10'), TypeError, 'numeric spelling');
-    assert.throws(() => order.descendants('1e2'), TypeError, 'numeric spelling');
+    assert.strictEqual(order.descendants('1.0').length(), 0);
+    assert.strictEqual(order.descendants('0x10').length(), 0);
+    assert.strictEqual(order.descendants('1e2').length(), 0);
     assert.throws(() => order.descendants(true), TypeError);
     assert.strictEqual(order.child('item').toString(), 'Tea');
     assert.strictEqual(order.child('*').length(), 1);
     assert.strictEqual(order.child('@id').toString(), '1');
     assert.strictEqual(order.child('01').length(), 0);
-    assert.throws(() => order.child('1.0'), TypeError, 'numeric spelling');
+    assert.strictEqual(order.child('1.0').length(), 0);
+    assert.strictEqual(order.elements('1.0').length(), 0);
+    assert.strictEqual(order.processingInstructions('1.0').length(), 0);
+    assert.strictEqual(order.hasOwnProperty('1.0'), false);
     assert.throws(() => order.attribute(1), TypeError, 'string or QName attribute name');
+
+    // §13.3.2 step 7.a: 2-arg QName accepts a QName as namespace operand
+    const qBase = new QName('urn:order', 'soap');
+    const qFromQ = new QName(qBase, 'Body');
+    assert.strictEqual(qFromQ.uri, 'urn:order');
+    assert.strictEqual(qFromQ.localName, 'Body');
+    const qFromNullQ = new QName(new QName(null, 'x'), 'y');
+    assert.strictEqual(qFromNullQ.uri, 'null');
+    assert.strictEqual(qFromNullQ.localName, 'y');
 
     XML.setDefaultNamespace('urn:order');
     try {
@@ -173,6 +185,10 @@ describe('navigation', () => {
     assert.strictEqual(order.filter({ localName: 'order' }).length(), 1);
     assert.strictEqual(order.children().filter({ kind: 'element' }).length(), 1);
     assert.strictEqual(order.children().filter({ true: true }).length(), 1);
+    assert.strictEqual(order.filter({ attr: 'id', equals: '1' }).length(), 1);
+    assert.strictEqual(order.filter({ not: { attr: 'id', equals: '2' } }).length(), 1);
+    assert.strictEqual(order.filter({ hasOwn: '@id' }).length(), 1);
+    assert.strictEqual(order.filter({ path: [{ child: 'item' }], lengthOp: '==', value: 1 }).length(), 1);
     assert.strictEqual(order.children().filter({ false: true }).length(), 0);
     assert.throws(() => order.filter((node) => node), TypeError, 'for...of');
     assert.strictEqual(order.filter({ child: 'item', equals: 'Tea' }).length(), 1);

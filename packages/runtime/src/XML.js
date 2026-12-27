@@ -781,10 +781,10 @@ class XML {
    * child equals the string. A general callback is rejected.
    *
    * @ecma357 §11.2.4 XML filtering predicate operator
-   * @proof dafny/Accessors.dfy#FilterAccessor
+   * @proof dafny/Accessors.dfy#FilterAccessorExpr
    * @proof-status proven
    * @oracle-test oracle/test/internal.test.js
-   * @param {{ true: true } | { false: true } | { kind: string } | { localName: string } | { child: string, equals: string }} test
+   * @param {import('./index').XmlFilter} test
    * @returns {import('./XMLList').XMLList}
    */
   filter(test) {

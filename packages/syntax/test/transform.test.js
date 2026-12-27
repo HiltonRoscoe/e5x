@@ -119,34 +119,57 @@ describe('§11.1.2 qualified identifier', () => {
     assert.doesNotMatch(out, /\*::/);
   });
 
-  it('does not rewrite null or new QName(name) other than "*"', () => {
-    assert.throws(() => code('const q = null::item;\n'), /not rewritten/);
-    assert.throws(() => code('const q = new QName()::y;\n'), /not rewritten/);
-    assert.throws(() => code('const q = new QName("local")::y;\n'), /not rewritten/);
+  it('rewrites null::local, new QName()::local, and new QName(name)::local, and rejects new QName(null)::local', () => {
+    assert.match(code('const q = null::item;\n'), /new QName\(null, "item"\)/);
+    assert.match(code('const q = (null)::x;\n'), /new QName\(\(null\), "x"\)/);
+    assert.match(code('const q = new QName()::y;\n'), /new QName\(new Namespace\(new QName\(\)\), "y"\)/);
+    assert.match(code('const q = new QName("local")::y;\n'), /new QName\(new Namespace\(new QName\("local"\)\), "y"\)/);
+    assert.throws(() => code('const q = new QName(null)::y;\n'), /not rewritten/);
   });
 
-  it('runs a string, a string variable, a null-uri QName, and *', () => {
+  it('lowers qualified descendant, attribute, and child accessors (..ns::name, .@ns::name, .ns::name, .*::name)', () => {
+    assert.match(code('const a = obj..ns::item;\n'), /obj\.descendants\(new QName\(ns, "item"\)\)/);
+    assert.match(code('const b = obj..*::item;\n'), /obj\.descendants\(new QName\(null, "item"\)\)/);
+    assert.match(code('const c = obj.@ns::id;\n'), /obj\.attribute\(new QName\(ns, "id"\)\)/);
+    assert.match(code('const d = obj.@*::id;\n'), /obj\.attribute\(new QName\(null, "id"\)\)/);
+    assert.match(code('const e = obj.ns::item;\n'), /obj\.child\(new QName\(ns, "item"\)\)/);
+    assert.match(code('const f = obj.*::item;\n'), /obj\.child\(new QName\(null, "item"\)\)/);
+  });
+
+  it('runs strings, variables, null::, new QName()::, qualified accessors, and *', () => {
     const dir = makeTempE5xDir('.e5x-qual-');
     const file = path.join(dir, 'qual.e5x.js');
     writeFileSync(file, [
       "import '@e5x/runtime/node';",
       'const ns = "urn:order";',
+      'const nsObj = new Namespace("urn:order");',
       'const fromLit = "urn:order"::item;',
       'const fromVar = ns::item;',
       'const fromEmpty = ""::item;',
       'const fromNull = new QName(null, "x")::y;',
+      'const fromNullLit = null::item;',
       'const fromStar = new QName("*")::y;',
       'const fromAny = *::local;',
       'const fromNamed = new QName("urn:order", "soap")::Body;',
+      'const fromDefaultEmpty = new QName()::y;',
+      'const fromDefaultLocal = new QName("local")::y;',
+      'const doc = <root xmlns:o="urn:order" o:code="42"><o:item>Tea</o:item><item>Plain</item></root>;',
       'const fields = (q) => [q.uri, q.localName];',
       'console.log(JSON.stringify({',
       '  lit: fields(fromLit),',
       '  variable: fields(fromVar),',
       '  empty: fields(fromEmpty),',
       '  nullQName: fields(fromNull),',
+      '  nullLit: fields(fromNullLit),',
       '  starQName: fields(fromStar),',
       '  any: fields(fromAny),',
-      '  named: fields(fromNamed)',
+      '  named: fields(fromNamed),',
+      '  defEmpty: fields(fromDefaultEmpty),',
+      '  defLocal: fields(fromDefaultLocal),',
+      '  qChild: doc.nsObj::item.toString(),',
+      '  anyChildCount: doc.*::item.length(),',
+      '  qDesc: doc..nsObj::item.toString(),',
+      '  qAttr: doc.@nsObj::code.toString()',
       '}));',
       ''
     ].join('\n'));
@@ -162,9 +185,16 @@ describe('§11.1.2 qualified identifier', () => {
         variable: ['urn:order', 'item'],
         empty: ['', 'item'],
         nullQName: ['null', 'y'],
+        nullLit: [null, 'item'],
         starQName: ['null', 'y'],
         any: [null, 'local'],
-        named: ['urn:order', 'Body']
+        named: ['urn:order', 'Body'],
+        defEmpty: ['', 'y'],
+        defLocal: ['', 'y'],
+        qChild: 'Tea',
+        anyChildCount: 2,
+        qDesc: 'Tea',
+        qAttr: '42'
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -195,27 +225,86 @@ describe('§11.2.4 filtering predicate', () => {
     assert.match(out, /base\.filter\(\{ false: true \}\)/);
   });
 
-  it('lowers a child key compared with a string', () => {
+  it('lowers child, attribute, nested path, numeric, length(), hasOwnProperty, and boolean filters', () => {
     const out = code([
       'order.(item == "Tea")',
       "list.(item == 'Tea')",
       'base.(* == "Tea")',
-      'order.( item == "Tea" )'
+      'order.( item == "Tea" )',
+      'order.("Tea" == item)',
+      'order.(@id == "1")',
+      'order.(@id != "1")',
+      'order.(price > 10)',
+      'order.(10 < price)',
+      'order.(meta.@code == "A" && !hasOwnProperty("@hidden"))',
+      'order.(tag.length() >= 2 || localName != "skip")',
+      'order.(@ns::id == "1" && ns::price <= 50)'
     ].join('\n'));
     assert.match(out, /order\.filter\(\{ child: "item", equals: "Tea" \}\)/);
     assert.match(out, /list\.filter\(\{ child: "item", equals: "Tea" \}\)/);
     assert.match(out, /base\.filter\(\{ child: "\*", equals: "Tea" \}\)/);
+    assert.match(out, /order\.filter\(\{ attr: "id", equals: "1" \}\)/);
+    assert.match(out, /order\.filter\(\{ path: \[\{ attr: "id" \}\], op: "!=", value: "1" \}\)/);
+    assert.match(out, /order\.filter\(\{ path: \[\{ child: "price" \}\], op: ">", value: 10 \}\)/);
+    assert.match(out, /and: \[\{ path: \[\{ child: "meta" \}, \{ attr: "code" \}\], op: "==", value: "A" \}, \{ not: \{ hasOwn: "@hidden" \} \}\]/);
+    assert.match(out, /or: \[\{ path: \[\{ child: "tag" \}\], lengthOp: ">=", value: 2 \}, \{ not: \{ localName: "skip" \} \}\]/);
+    assert.match(out, /attr: new QName\(ns, "id"\)/);
+    assert.match(out, /child: new QName\(ns, "price"\)/);
     assert.doesNotMatch(out, /\bwith\b/);
   });
 
-  it('rejects any other filter and points at for...of', () => {
+  it('runs compositional FilterExpr predicates end-to-end under the Node loader', () => {
+    const dir = makeTempE5xDir('.e5x-filter-');
+    const file = path.join(dir, 'filter.e5x.js');
+    writeFileSync(file, [
+      "import '@e5x/runtime/node';",
+      "import { Namespace } from '@e5x/runtime';",
+      'const p = new Namespace("urn:p");',
+      'const catalog = <catalog xmlns:p="urn:p">',
+      '  <item id="1" active="true" p:tier="gold"><name>Tea</name><price>15</price><meta code="A"/></item>',
+      '  <item id="2" active="false"><name>Coffee</name><price>8</price><meta code="B"/></item>',
+      '  <item id="3" active="true"><name>Juice</name><price>-2</price><tag>x</tag><tag>y</tag></item>',
+      '  <item id="4"><name>Gift</name><price>free</price></item>',
+      '</catalog>;',
+      'const items = catalog.children();',
+      'const ids = (l) => l.toArray().map(n => n.@id.toString());',
+      'console.log(JSON.stringify({',
+      '  byAttr: ids(items.(@id == "2")),',
+      '  byAnd: ids(items.(@active == "true" && price > 0)),',
+      '  byFlipped: ids(items.(10 > price)),',
+      '  byOrLen: ids(items.(meta.@code == "B" || tag.length() >= 2)),',
+      '  byNotHasOwn: ids(items.(!hasOwnProperty("@active"))),',
+      '  byQual: ids(items.(@p::tier == "gold"))',
+      '}));',
+      ''
+    ].join('\n'));
+    try {
+      const run = spawnSync(process.execPath, [
+        '--import',
+        './packages/syntax/src/register.js',
+        file
+      ], { encoding: 'utf8', cwd: repo });
+      assert.strictEqual(run.status, 0, run.stderr || run.stdout);
+      assert.deepStrictEqual(JSON.parse(run.stdout), {
+        byAttr: ['2'],
+        byAnd: ['1'],
+        byFlipped: ['2', '3'],
+        byOrLen: ['2', '3'],
+        byNotHasOwn: ['4'],
+        byQual: ['1']
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects unsupported filter expressions and points at for...of', () => {
     for (const src of [
-      'base.(x > 1)',
-      'order.(x > 1)',
       'order.(item > "Tea")',
       'order.(foo())',
-      'order.(@id == "1")',
-      'order.("Tea" == item)'
+      'order.(price > 1.5)',
+      'order.(a + b == 3)',
+      'order.(item === "Tea")'
     ]) {
       assert.throws(() => code(src), (err) => {
         assert.ok(err instanceof SyntaxError);
@@ -795,12 +884,13 @@ describe('ES2025 integration, import hygiene, and edge cases', () => {
     assert.throws(() => code('for each () {}'), /for each expects/);
     assert.throws(() => code('for each (const x in) {}'), /for each expects/);
     assert.throws(() => code('order.()'), /filter/);
-    assert.throws(() => code('order.(@* == "1")'), /filter/);
+    assert.match(code('order.(@* == "1")'), /order\.filter\(\{ attr: "\*", equals: "1" \}\)/);
     assert.throws(() => code('order.(item === "Tea")'), /filter/);
-    assert.throws(() => code('const q = (null)::x;'), /not rewritten/);
+    assert.match(code('const q = (null)::x;'), /new QName\(\(null\), "x"\)/);
     assert.throws(() => code('const q = new QName(null)::y;'), /not rewritten/);
-    assert.throws(() => code('obj..ns::item;'), /qualified descendant/);
-    assert.throws(() => code('obj.@ns::attr;'), /qualified attribute/);
+    assert.match(code('obj..ns::item;'), /obj\.descendants\(new QName\(ns, "item"\)\)/);
+    assert.match(code('obj.@ns::attr;'), /obj\.attribute\(new QName\(ns, "attr"\)\)/);
+    assert.throws(() => code('obj..@ns::attr;'), /qualified attribute descendant/);
   });
 
   it('handles parenthesized default xml namespace, commented runtime imports, StaticBlock, default-param shadowing, and for-each sequences', () => {
@@ -826,7 +916,7 @@ describe('ES2025 integration, import hygiene, and edge cases', () => {
     const nbspAttr = code('foo.\u00a0@id;\n');
     assert.match(nbspAttr, /foo\.attribute\("id"\)/);
 
-    assert.throws(() => code('order.(x > 1);'), (err) => {
+    assert.throws(() => code('order.(foo());'), (err) => {
       assert.ok(err.loc && typeof err.loc.line === 'number' && typeof err.loc.column === 'number');
       return true;
     });

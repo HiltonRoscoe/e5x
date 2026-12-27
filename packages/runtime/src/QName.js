@@ -82,13 +82,19 @@ class QName {
         this.#localName = local;
         return;
       }
+      if (a instanceof QName) {
+        // ECMA-357 §13.3.2 step 7.a + §13.2.2 step 3.b/3.c (NamespaceFromQName / NamespaceFromNullUriQName)
+        this.#uri = new Namespace(a).uri;
+        this.#localName = local;
+        return;
+      }
       if (typeof a === 'string') {
         this.#uri = new Namespace(a).uri;
         this.#localName = local;
         return;
       }
       throw new TypeError(
-        'E5X: QName namespace must be a string, null, or a Namespace.'
+        'E5X: QName namespace must be a string, null, a Namespace, or a QName.'
       );
     }
     throw new TypeError('E5X: QName accepts at most two arguments.');

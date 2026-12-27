@@ -465,10 +465,10 @@ class XMLList {
    * four closed tests, or { child, equals } on each item.
    *
    * @ecma357 §11.2.4 XML filtering predicate operator
-   * @proof dafny/Accessors.dfy#FilterAccessor
+   * @proof dafny/Accessors.dfy#FilterAccessorExpr
    * @proof-status proven
    * @oracle-test oracle/test/internal.test.js
-   * @param {{ true: true } | { false: true } | { kind: string } | { localName: string } | { child: string, equals: string }} test
+   * @param {import('./index').XmlFilter} test
    * @returns {XMLList}
    */
   filter(test) {
