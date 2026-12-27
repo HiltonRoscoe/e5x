@@ -20,20 +20,25 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Install Z3 solver
+      - name: Install Z3 4.12.1 (matching Dafny 4.11.0)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y z3
+          Z3_ZIP="z3-4.12.1-x64-glibc-2.35.zip"
+          Z3_SHA256="c5360fd157b0f861ec8780ba3e51e2197e9486798dc93cd878df69a4b0c2b7c5"
+          curl -fsSL "https://github.com/Z3Prover/z3/releases/download/z3-4.12.1/${Z3_ZIP}" -o "${RUNNER_TEMP}/${Z3_ZIP}"
+          echo "${Z3_SHA256}  ${RUNNER_TEMP}/${Z3_ZIP}" | sha256sum -c -
+          unzip -q -o "${RUNNER_TEMP}/${Z3_ZIP}" -d "${RUNNER_TEMP}/z3"
+          sudo install -m 0755 "${RUNNER_TEMP}/z3/z3-4.12.1-x64-glibc-2.35/bin/z3" /usr/local/bin/z3
+          /usr/local/bin/z3 --version
       - name: Restore dotnet local tools (Dafny 4.11.0)
         run: dotnet tool restore
       - name: Dafny verify
         run: npm run dafny:verify
         env:
-          DAFNY_SOLVER_PATH: /usr/bin/z3
+          DAFNY_SOLVER_PATH: /usr/local/bin/z3
       - name: Dafny build oracle
         run: npm run dafny:build:js
         env:
-          DAFNY_SOLVER_PATH: /usr/bin/z3
+          DAFNY_SOLVER_PATH: /usr/local/bin/z3
       - name: Dafny smoke test
         run: npm run dafny:smoke
       - name: Oracle conformance

@@ -603,7 +603,7 @@ module E4XHeapMut {
   // Allocate a fresh Text node and insert it into x.childIds at index i,
   // shifting existing children at i..len-1 right without detaching any child.
   // Spec: ECMA-357 2nd Ed. §9.1.1.11 steps 6–10 (string / attribute text case).
-  function InsertText(store: seq<Slot>, x: Id, i: nat, text: string): seq<Slot>
+  function {:opaque} InsertText(store: seq<Slot>, x: Id, i: nat, text: string): seq<Slot>
     requires WellFormedStore(store) && x < |store| && store[x].kind == Element
     requires i <= |store[x].childIds|
     ensures var s := InsertText(store, x, i, text);
@@ -833,7 +833,7 @@ module E4XHeapMut {
   // step 5.a, checks ancestor cycles per step 4, and inserts non-attributes
   // via PlaceOne; VList inserts all items via InsertItems.
   // Deviation: None for the in-scope HValue domain (string, XML, XMLList).
-  function XmlInsert(store: seq<Slot>, x: Id, i: nat, v: HValue, fuel: nat): InsertOutcome
+  function {:opaque} XmlInsert(store: seq<Slot>, x: Id, i: nat, v: HValue, fuel: nat): InsertOutcome
     requires WellFormedStore(store) && x < |store|
     requires ValueInStore(store, v)
     ensures var r := XmlInsert(store, x, i, v, fuel);
@@ -877,6 +877,7 @@ module E4XHeapMut {
       rv.store[x].childIds == InsertIds(store[x].childIds, i, [v]) &&
       |rv.store[x].childIds| == |store[x].childIds| + 1
   {
+    reveal XmlInsert();
   }
 
   function FromReplace(r: ReplaceOutcome): InsertOutcome
@@ -890,7 +891,7 @@ module E4XHeapMut {
     case ReplaceAncestorError => InsertAncestorError
   }
 
-  function XmlReplace(store: seq<Slot>, x: Id, i: nat, v: HValue, fuel: nat): ReplaceOutcome
+  function {:opaque} XmlReplace(store: seq<Slot>, x: Id, i: nat, v: HValue, fuel: nat): ReplaceOutcome
     requires WellFormedStore(store) && x < |store|
     requires ValueInStore(store, v)
     ensures var r := XmlReplace(store, x, i, v, fuel);
@@ -1077,7 +1078,7 @@ module E4XHeapMut {
       (acc2, nids)
   }
 
-  function PrepareContent(store: seq<Slot>, v: HValue): (seq<Slot>, HValue)
+  function {:opaque} PrepareContent(store: seq<Slot>, v: HValue): (seq<Slot>, HValue)
     requires WellFormedStore(store)
     requires ValueInStore(store, v)
     ensures var (store', c) := PrepareContent(store, v);
@@ -2679,6 +2680,7 @@ module E4XHeapMut {
     assert found.Some?;
     assert ListPut(store, list, NumericKey(0), VXml(anc), defaultNs, 4) ==
       WriteAt(store, list, 0, VXml(anc), defaultNs);
+    reveal XmlReplace();
     assert XmlReplace(store, p, found.value, VXml(anc), 2).ReplaceAncestorError?;
   }
 }
