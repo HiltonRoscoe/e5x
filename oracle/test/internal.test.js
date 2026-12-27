@@ -905,5 +905,151 @@ describe('Refinement: Internal.dfy, navigate.js, Accessors, Statements, and addX
       XML.setDefaultNamespace('');
     }
   });
+
+  it('Refinement: filter() matches Accessors.dfy#FilterAccessorExpr on compositional FilterExpr (§11.2.4)', () => {
+    const BigNumber = require('bignumber.js');
+    const { QName } = require('../../packages/runtime/src/node');
+    const A = oracle.E4XAccessors.__default;
+    const FB = oracle.E4XAccessors.FilterBase;
+    const FE = oracle.E4XAccessors.FilterExpr;
+    const FS = oracle.E4XAccessors.FilterStep;
+    const RO = oracle.E4XAccessors.RelOp;
+    const Frame = oracle.E4XScope.ScopeFrame;
+    const X = oracle.E4XToXml.__default;
+    const compact = oracle.E4XSettings.XMLSettings.create_XMLSettings(true, true, true, false, new BigNumber(2));
+    const dChain = _dafny.Seq.of(
+      Frame.create_CarriesDefault(E4XTypes.Namespace.create_Namespace(ds(''), some(ds(''))))
+    );
+
+    const src =
+      '<catalog>' +
+        '<item id="1" active="true"><name>Tea</name><price>15</price><meta code="A"/></item>' +
+        '<item id="2" active="false"><name>Coffee</name><price> 8 </price><meta code="B"/></item>' +
+        '<item id="3" active="true"><name>Juice</name><price>-2</price><tag>x</tag><tag>y</tag></item>' +
+        '<item id="4"><name>Gift</name><price>free</price></item>' +
+      '</catalog>';
+    const dRoot = X.ToXMLFromString(ds(src), ds(''), compact).node;
+    const rRoot = xml`<catalog><item id="1" active="true"><name>Tea</name><price>15</price><meta code="A"/></item><item id="2" active="false"><name>Coffee</name><price> 8 </price><meta code="B"/></item><item id="3" active="true"><name>Juice</name><price>-2</price><tag>x</tag><tag>y</tag></item><item id="4"><name>Gift</name><price>free</price></item></catalog>`;
+
+    const dItems = dRoot.children;
+    const rItems = rRoot.children();
+    const dBase = FB.create_FilterList(dItems);
+
+    const bn = n => new BigNumber(n);
+    const stepChild = (ln, uri = null) => FS.create_StepChild(ds(ln), uri === null ? none() : some(ds(uri)));
+    const stepAttr = (ln, uri = '') => FS.create_StepAttr(ds(ln), uri === null ? none() : some(ds(uri)));
+    const seq = (...xs) => _dafny.Seq.of(...xs);
+
+    const idsOfDafny = outcome => {
+      assert.strictEqual(outcome.is_FilterNodes, true);
+      const out = [];
+      for (let i = 0; i < outcome.items.length; i++) {
+        const n = outcome.items[i];
+        let id = '';
+        for (let j = 0; j < n.attributes.length; j++) {
+          if (h.dafnyStr(n.attributes[j].name.value.localName) === 'id') {
+            id = h.dafnyStr(n.attributes[j].value);
+          }
+        }
+        out.push(id);
+      }
+      return out;
+    };
+    const idsOfRuntime = list => list.toArray().map(it => it.attribute('id').toString());
+
+    const cases = [
+      [
+        '@id == "2"',
+        FE.create_FPathEqString(seq(stepAttr('id')), ds('2')),
+        { attr: 'id', equals: '2' }
+      ],
+      [
+        '@active == "true" && price > 0',
+        FE.create_FAnd(
+          FE.create_FPathEqString(seq(stepAttr('active')), ds('true')),
+          FE.create_FPathCmpInt(seq(stepChild('price')), RO.create_RelGt(), bn(0))
+        ),
+        {
+          and: [
+            { attr: 'active', equals: 'true' },
+            { path: [{ child: 'price' }], op: '>', value: 0 }
+          ]
+        }
+      ],
+      [
+        'price < 10 (whitespace, negative, non-numeric -> NaN false)',
+        FE.create_FPathCmpInt(seq(stepChild('price')), RO.create_RelLt(), bn(10)),
+        { path: [{ child: 'price' }], op: '<', value: 10 }
+      ],
+      [
+        'price == -2',
+        FE.create_FPathCmpInt(seq(stepChild('price')), RO.create_RelEq(), bn(-2)),
+        { path: [{ child: 'price' }], op: '==', value: -2 }
+      ],
+      [
+        'price != 15',
+        FE.create_FPathCmpInt(seq(stepChild('price')), RO.create_RelNe(), bn(15)),
+        { path: [{ child: 'price' }], op: '!=', value: 15 }
+      ],
+      [
+        'meta.@code == "B" || tag.length() >= 2',
+        FE.create_FOr(
+          FE.create_FPathEqString(seq(stepChild('meta'), stepAttr('code')), ds('B')),
+          FE.create_FPathLengthCmp(seq(stepChild('tag')), RO.create_RelGe(), bn(2))
+        ),
+        {
+          or: [
+            { path: [{ child: 'meta' }, { attr: 'code' }], op: '==', value: 'B' },
+            { path: [{ child: 'tag' }], lengthOp: '>=', value: 2 }
+          ]
+        }
+      ],
+      [
+        '!hasOwnProperty("@active")',
+        FE.create_FNot(FE.create_FHasOwn(E4XTypes.XMLPropertyKey.create_AttrQuery(ds('active'), some(ds(''))))),
+        { not: { hasOwn: '@active' } }
+      ],
+      [
+        'length() == 1 && localName == "item"',
+        FE.create_FAnd(
+          FE.create_FPathLengthCmp(seq(), RO.create_RelEq(), bn(1)),
+          FE.create_FLocalName(ds('item'))
+        ),
+        {
+          and: [
+            { path: [], lengthOp: '==', value: 1 },
+            { localName: 'item' }
+          ]
+        }
+      ]
+    ];
+
+    for (const [label, dExpr, rFilter] of cases) {
+      const dOut = A.FilterAccessorExpr(dChain, dBase, dExpr);
+      const rOut = rItems.filter(rFilter);
+      assert.deepStrictEqual(idsOfRuntime(rOut), idsOfDafny(dOut), `Refinement: ${label}`);
+    }
+
+    // Qualified path step refinement
+    const nsSrc = '<root xmlns:p="urn:p"><item p:k="1"><p:v>10</p:v></item><item p:k="2"><p:v>25</p:v></item></root>';
+    const dNsRoot = X.ToXMLFromString(ds(nsSrc), ds(''), compact).node;
+    const rNsRoot = xml`<root xmlns:p="urn:p"><item p:k="1"><p:v>10</p:v></item><item p:k="2"><p:v>25</p:v></item></root>`;
+    const dNsOut = A.FilterAccessorExpr(
+      dChain,
+      FB.create_FilterList(dNsRoot.children),
+      FE.create_FAnd(
+        FE.create_FPathEqString(seq(stepAttr('k', 'urn:p')), ds('2')),
+        FE.create_FPathCmpInt(seq(stepChild('v', 'urn:p')), RO.create_RelGe(), bn(20))
+      )
+    );
+    const rNsOut = rNsRoot.children().filter({
+      and: [
+        { attr: new QName('urn:p', 'k'), equals: '2' },
+        { path: [{ child: new QName('urn:p', 'v') }], op: '>=', value: 20 }
+      ]
+    });
+    assert.strictEqual(rNsOut.length(), dNsOut.items.length, 'Refinement: qualified path filter count');
+    assert.strictEqual(rNsOut.item(0).attribute(new QName('urn:p', 'k')).toString(), '2');
+  });
 });
 

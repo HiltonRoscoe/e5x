@@ -15,11 +15,11 @@ The Dafny checkpoint and the Phase 4 scoreboard are the current Dafny record. Th
 | Dafny — read-only E4X | Immutable tree, `[[Get]]`, `[[HasProperty]]`, prototype methods, XMLList aggregation, `ToXMLString`, `ToString`, `QNameToString`, `CreateElement` / `CreateList` | ✅ Verified with the `dafny:verify` gate |
 | Dafny — further internal methods | `[[DeepCopy]]`, `[[Descendants]]`, `[[Equals]]`, `[[DeleteByIndex]]`, `[[Append]]` item update, `[[ResolveValue]]` on XML, `[[DefaultValue]]`, `normalize` (with `NormalizedSeq` invariant) | ✅ `dafny/Internal.dfy`. See the clause table below |
 | Dafny — names, namespaces, settings | Spec escapes, settings record, Namespace and QName constructors for the cases whose callees exist, `Namespace.prototype.toString`, `[[GetNamespace]]`, `[[AddInScopeNamespace]]`, `removeNamespace`, `setLocalName`, `setNamespace`, `setName`, §10.2 `ToXMLString`, §10.1 `ToStringFull` / `ToStringListFull`, §10.3.1 / §10.4.1 string rows, in-scope rows of §10.3–§10.6 | ✅ `dafny/Serialise.dfy`, `dafny/Settings.dfy`, `dafny/Names.dfy`, `dafny/ToXml.dfy`, `dafny/Convert.dfy`. Boolean, Number, and Object `ToString` rows stay out |
-| Dafny — lexical forms, initialisers, identifiers, accessors, and statements | §8.1–§8.3, §11.1.1–§11.1.5, §11.2.3, §11.2.4, §12.1, §12.1.1, §12.2, §12.3, plus full `ToXMLName`/`QName` `child`, `attribute`, `elements`, `processingInstructions`, `hasOwnProperty`, and length-1 `XMLList` forwarding | ✅ `dafny/Lexical.dfy`, `dafny/Initialiser.dfy`, `dafny/Identifiers.dfy`, `dafny/Accessors.dfy`, `dafny/Statements.dfy`, `dafny/Scope.dfy`. `GetDefaultNamespace` walks the scope chain. The filter frame is pushed and popped. CallMethod, identifier resolution, and Boolean/Number/Object `ToString` stay out |
+| Dafny — lexical forms, initialisers, identifiers, accessors, and statements | §8.1–§8.3, §11.1.1–§11.1.5, §11.2.3, §11.2.4, §12.1, §12.1.1, §12.2, §12.3, canonical uint32 bijection (`NonCanonicalNeverMatchesUint32`), `QualNull`, compositional `FilterExpr` DSL, plus full `ToXMLName`/`QName` `child`, `attribute`, `elements`, `processingInstructions`, `hasOwnProperty`, and length-1 `XMLList` forwarding | ✅ `dafny/Lexical.dfy`, `dafny/Initialiser.dfy`, `dafny/Identifiers.dfy`, `dafny/Accessors.dfy`, `dafny/Statements.dfy`, `dafny/Scope.dfy`. `GetDefaultNamespace` walks the scope chain. The filter frame is pushed and popped for every `FilterExpr` item. CallMethod, identifier resolution, arbitrary JS filter expressions, and Boolean/Number/Object `ToString` stay out |
 | Dafny — Phase 3 parent and mutation | Id store, `[[Put]]`, `[[Delete]]`, `[[Insert]]`, `[[Replace]]`, list `[[ResolveValue]]`, parent-aware `setName` / `setNamespace`, and the parent walks | ✅ `dafny/Heap.dfy`, `dafny/HeapOps.dfy`, `dafny/HeapMut.dfy`, `dafny/HeapSetName.dfy`. Zero `assume {:axiom}` (replaces retired `Xdm.dfy` / `E4xMutations.dfy`). Boolean, Number, and Object values stay out. `[[Prefix]]` stays off `XMLNode` |
 | Babel plugin | E4X literal → `createElement` / `createList` from `@e5x/runtime` | ✅ |
-| `@e5x/syntax` | `*.e5x.js` Node loader and Vite plugin, one shared transform | ✅ Literals become `xml` / `xmlList` templates. `.@`, `..`, `.()`, `::`, `+=` of an XML/XMLList literal, `default xml namespace`, and `for each` lower to the proved calls. A plain `..name` is `descendants("name")`, and the runtime resolves it through the walked uri. A filter outside the closed tests and the child-key comparison is a syntax error that points at `filter` and `for...of`. `break`, `continue`, and completion records inside `for each` stay the host loop. `setName` is left as written and runs as `XML.prototype.setName` |
-| Runtime | DOM refinement of the proved surface in `packages/runtime` | ✅ Read path, serialisation, namespace bindings, child-list mutations, constructors, read-only property trap. XML and XMLList literals via `xml` / `xmlList` tagged templates and string constructors. Navigation: `descendants`, `attribute`, `child`, `elements`, `processingInstructions`, `childIndex`, `parent`, `contains`, `copy`, `normalize`, `hasOwnProperty`, `propertyIsEnumerable`, `filter`, `propertyNames`, `forEachValues`, and length-1 `XMLList` forwarding to XML-only methods. Settings, the default-namespace scope chain, `Namespace.prototype.toString()`, `new QName()` and `new QName("local")`, spec `toXMLString` and `toString`, `valueOf`, `namespace`, `namespaceDeclarations`, `addNamespace`, `removeNamespace`, `setLocalName`, `setNamespace`, `setName`. Assignment and deletion, `appendChild`, `prependChild`, `insertChildBefore`, `insertChildAfter`, `setChildren`, `replace`, and `addXml` |
+| `@e5x/syntax` | `*.e5x.js` Node loader and Vite plugin, one shared transform | ✅ Literals become `xml` / `xmlList` templates. `.@`, `..`, `.ns::name`, `.*::name`, `.@ns::name`, `..ns::name`, `.()`, `::` (including `null::`, `new QName()::`, `new QName(name)::`), `+=` of an XML/XMLList literal, `default xml namespace`, and `for each` lower to the proved calls. A plain `..name` is `descendants("name")`, and the runtime resolves it through the walked uri. Compositional filters (`!`, `&&`, `||`, `hasOwnProperty`, child/`@attr`/nested/qualified paths with `==`/`!=`/`<`/`<=`/`>`/`>=` and `length()`, `localName`, `nodeKind`, `true`, `false`) lower onto `FilterAccessorExpr`; predicates outside the verified DSL raise a syntax error pointing at `filter` and `for...of`. `break`, `continue`, and completion records inside `for each` stay the host loop. `setName` is left as written and runs as `XML.prototype.setName` |
+| Runtime | DOM refinement of the proved surface in `packages/runtime` | ✅ Read path, serialisation, namespace bindings, child-list mutations, constructors, read-only property trap. XML and XMLList literals via `xml` / `xmlList` tagged templates and string constructors. Navigation: `descendants`, `attribute`, `child`, `elements`, `processingInstructions`, `childIndex`, `parent`, `contains`, `copy`, `normalize`, `hasOwnProperty`, `propertyIsEnumerable`, compositional `filter`, `propertyNames`, `forEachValues`, and length-1 `XMLList` forwarding to XML-only methods. Settings, the default-namespace scope chain, `Namespace.prototype.toString()`, `new QName()`, `new QName("local")`, `new QName(qname, local)`, spec `toXMLString` and `toString`, `valueOf`, `namespace`, `namespaceDeclarations`, `addNamespace`, `removeNamespace`, `setLocalName`, `setNamespace`, `setName`. Assignment and deletion, `appendChild`, `prependChild`, `insertChildBefore`, `insertChildAfter`, `setChildren`, `replace`, and `addXml` |
 | Query backend (FontoXPath) | XPath 3.1 / XQuery 3.1 integration | 🔲 Deferred. Phase 6 is not in this tree. No Dafny proof. No FontoXPath dependency |
 | E5X query syntax | `query from … where … return` / `xquery` tagged template | 🔲 Deferred. Phase 6 is not in this tree. No Dafny proof |
 
@@ -32,11 +32,12 @@ ECMA-357 2nd Edition, December 2005 (`references/ECMA-357_2nd_edition_december_2
 | Source | Emitted call | Clause |
 |---|---|---|
 | `<order>…</order>` and `<>…</>` | `xml` / `xmlList` tagged templates. Holes stay holes | §11.1.4, §11.1.5 |
-| `base.@name`, `base.@*` | `base.attribute("name")`, `base.attributes()` | §11.1.1 |
-| `base..name`, `base..*` | `base.descendants("name")`, `base.descendants("*")` | §11.2.3. A plain name is `ToXMLNameString`: `ChildQuery(localName, walked uri)`. `Some("")` is not a null uri. `"*"` is the proved wildcard. A canonical integer throws. `1.0`, `0x10`, and `1e2` stay residue and throw |
-| `ns::local` | `new QName(...)` | §11.1.2. A Namespace, a QName with a uri, a string, a null-uri QName (`new QName(null, "x")` and `new QName("*")`), and `*::local` are rewritten. `null`, `new QName()`, and `new QName(name)` other than `"*"` stay a syntax error. A bracket operand that is not a string stays `QualResidue` |
-| `base.(localName == "item")`, `base.(nodeKind == "element")`, `base.(true)`, `base.(false)`, `base.(item == "Tea")` | `base.filter(...)` | §11.2.4. The child comparison is `[[Get]]` of that key equal to the string. Any other predicate is a syntax error. The message points at `filter`’s closed tests and at `for...of` |
-| `lhs += <item/>`, `lhs += <>…</>` | `lhs = addXml(lhs, xml\`…\` / xmlList\`…\`)` | §11.6.3, §11.4.1 step 5. Standalone XML/XMLList literals (including parenthesized literals) lower to `addXml`, matching `@e5x/babel-plugin`. Non-XML right-hand sides, compound expressions (`x += <a/> + <b/>`), and other compound operators stay ordinary JS. The syntactic `lhs` appears on both sides of `=`, so side-effecting base expressions should be bound first |
+| `base.@name`, `base.@*`, `base.@ns::name`, `base.@*::name` | `base.attribute("name")`, `base.attributes()`, `base.attribute(new QName(ns \| null, "name"))` | §11.1.1, §11.1.2 |
+| `base.ns::name`, `base.*::name` | `base.child(new QName(ns \| null, "name"))` | §11.2.1, §11.1.2 |
+| `base..name`, `base..*`, `base..ns::name`, `base..*::name` | `base.descendants("name")`, `base.descendants("*")`, `base.descendants(new QName(ns \| null, "name"))` | §11.2.3. A plain name is `ToXMLNameString`: `ChildQuery(localName, walked uri)`. `Some("")` is not a null uri. `"*"` is the proved wildcard. A canonical uint32 integer (`< 2^32`) throws; non-canonical numeric spellings (`"1.0"`, `"0x10"`, `"1e2"`, `"00"`) resolve as plain QNames via `NonCanonicalNeverMatchesUint32` |
+| `ns::local` | `new QName(...)` | §11.1.2. A Namespace, a QName (including `new QName()`, `new QName("local")`, `new QName(null, "x")`, and `new QName("*")`), a string, `null::local`, and `*::local` are rewritten. `new QName(null)::local` stays a syntax error; a bracket operand that is not a string stays `QualResidue` |
+| `base.(…)` | `base.filter(...)` | §11.2.4 (`FilterAccessorExpr`). Supports `localName ==/!= "…"`, `nodeKind ==/!= "…"`, `true`, `false`, `hasOwnProperty(…)`, `!`/`&&`/`||`, and child/`@attr`/nested/qualified paths with string `==`/`!=`, signed integer `==`/`!=`/`<`/`<=`/`>`/`>=`, and `length()` comparisons. Predicates outside this verified DSL are a syntax error pointing at `filter` and `for...of` |
+| `lhs += <item/>`, `lhs += <>…</>` | `lhs = addXml(lhs, xml\`…\` / xmlList\`…\`)` | §11.6.3, §11.4.1 step 5. Standalone XML/XMLList literals (including parenthesized literals) lower to `addXml`, matching `@e5x/babel-plugin`. Non-XML right-hand sides, compound expressions (`x += <a/> + <b/>`), and other compound operators stay ordinary JS. Side-effecting member LHS expressions are evaluated once |
 | `default xml namespace = "…"` | `XML.setDefaultNamespace("…")` | §12.1. The write lands on the innermost frame that carries `[[DefaultNamespace]]`. A nested function that contains the statement pushes a frame and pops it, so the outer uri returns |
 | `for each (lhs in expr)`, `for each (lhs of expr)` | `for (lhs of forEachValues(expr))` | §12.3. An XML value is that one node. An XMLList is its items. Any other base throws. Children are not enumerated. `break`, `continue`, labels, and completion records stay the host loop |
 
@@ -71,10 +72,10 @@ A paired test in `oracle/test/` runs one compiled Dafny declaration and the runt
 Recorded 2026-12-27, from `npm run build:dafny` (Dafny `4.11.0`, Z3 `4.12.1` pinned in CI). The in-scope ECMA-357 model is closed. Runtime work in `packages/runtime` refines this surface. It leaves the outside residue unmodeled.
 
 - **Ratio.** 138 units from §8 through §14, 135 covered. In-scope ratio 135/135. In-scope residue is empty. Clauses 1–7 are covered and are not rows. A unit is one numbered clause in that range with its own Syntax or Semantics.
-- **Outside residue units.** §11.1, §11.2.2, §11.2.2.1. The scoreboard quotes each one. Leftover steps inside covered units are in the scoreboard’s outside-residue table. Identifier resolution, an arbitrary `with` expression, `CallMethod`, `[[Prefix]]`, `ToString` and `ToPrimitive` of Boolean, Number, and ordinary Object, and non-integer `prettyIndent` stay in that table. `XmlPut`, `ToXml`, and the initialiser take the uri the walk already returned.
+- **Outside residue units.** §11.1, §11.2.2, §11.2.2.1. The scoreboard quotes each one. Leftover steps inside covered units are in the scoreboard’s outside-residue table. Identifier resolution, arbitrary JS `with` expressions, `CallMethod`, `[[Prefix]]`, `ToString` and `ToPrimitive` of Boolean, Number, and ordinary Object, and non-integer `prettyIndent` stay in that table. String `ToXMLName` numeric spellings (`"1.0"`, `"0x10"`, `"1e2"`) are eliminated from residue via `Convert.dfy#NonCanonicalNeverMatchesUint32`.
 - **Axioms.** **0.** The earlier Phase 1 `Xdm.dfy` / `E4xMutations.dfy` store (and its two `Acyclic` axioms) was retired; `Heap.dfy` / `HeapOps.dfy` / `HeapMut.dfy` / `HeapSetName.dfy` prove every mutation axiom-free.
-- **Gate.** `npm run build:dafny` verifies all 26 `.dfy` files with 0 errors and 0 warnings, builds the single gitignored oracle `oracle/e4x-core.js`, and passes smoke checks.
-- **Layout.** `Scope.dfy` (`E4XScope`, §12.1.1) is listed before `Names.dfy`. `Lexical.dfy` (`E4XLexical`, §8–§8.3), `Initialiser.dfy` (`E4XInitialiser`, §11.1.4–§11.1.5), `Identifiers.dfy` (`E4XIdentifiers`, §11.1.1–§11.1.3), `Accessors.dfy` (`E4XAccessors`, §11.2.3–§11.2.4 and `ToXMLName` prototype accessors), `Statements.dfy` (`E4XStatements`, §12.1–§12.3), `HeapSetName.dfy` (`E4XHeapSetName`, §13.4.4.35–§13.4.4.36). `Initialiser` imports `Lexical`. `NatToDigits` is in `Statements`. `scripts/dafny-utils.mjs` lists all 26 verification modules in dependency order.
+- **Gate.** `npm run build:dafny` verifies all 26 `.dfy` files (**780 verified, 0 errors, 0 warnings**), builds the single gitignored oracle `oracle/e4x-core.js` (**723 verified, 0 errors**), and passes smoke checks.
+- **Layout.** `Scope.dfy` (`E4XScope`, §12.1.1) is listed before `Names.dfy`. `Lexical.dfy` (`E4XLexical`, §8–§8.3), `Initialiser.dfy` (`E4XInitialiser`, §11.1.4–§11.1.5), `Identifiers.dfy` (`E4XIdentifiers`, §11.1.1–§11.1.3), `Accessors.dfy` (`E4XAccessors`, §11.2.3–§11.2.4, compositional `FilterExpr`, and `ToXMLName` prototype accessors), `Statements.dfy` (`E4XStatements`, §12.1–§12.3), `HeapSetName.dfy` (`E4XHeapSetName`, §13.4.4.35–§13.4.4.36). `Initialiser` imports `Lexical`. `NatToDigits` is in `Statements`. `scripts/dafny-utils.mjs` lists all 26 verification modules in dependency order.
 - **Runtime refinement.** A runtime function may implement a scoreboard row marked covered. `insertChildAt` (`HeapOps.dfy#Attach`) and `replaceChildAt` (`HeapMut.dfy#XmlReplace`) are `proven` and enforce acyclicity directly on DOM nodes. `Statements.dfy` `ForEach` verifies the ECMA-357 §12.3 value sequence. `@e5x/syntax` lowers `for each` onto that sequence. Break, continue, labels, and completion records stay residue. `Scope.dfy` `GetDefaultNamespace` is the §12.1.1 walk. `Names.dfy` `SetName` / `SetNamespace` and `HeapSetName.dfy` `HeapSetName` / `HeapSetNamespace` cover §13.4.4.35–§13.4.4.36. Annex A, FontoXPath, and the E5X query syntax stay outside ECMA-357.
 
 ---
@@ -119,7 +120,7 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §10.3 `ToXML`, §10.4 `ToXMLList` | String rows, XML and XMLList rows, and throws that happen before `ToString` | `ToXml.dfy` `ToXMLFromString` and `ToXMLListFromString`. `Infoset.dfy` `MapInfoItemToXML` (`MappedNamespaceUri` maps absent Infoset `[namespace name]` to `Some("")` per §10.3.2.1 steps 5.b and 6.b, proving `HasConcreteUris`). `Convert.dfy` `ToXMLDispatch` and `ToXMLListDispatch`. An XMLList of length 1 returns its item. XML becomes a one-item list; `[[TargetObject]]` and `[[TargetProperty]]` are not stored. Boolean, Number, and the String/Number/Boolean `[[Class]]` subrows stay out. |
 | §10.1.2 `ToString` on XMLList, §13.5.4.21 `toString`, §13.5.4.23 `valueOf` | Simple content concatenates `ToString` of each item that is not a comment or a processing instruction. Other lists delegate to `ToXMLStringList` (§10.2.2). `valueOf` returns the list. | `Internal.dfy` `ToStringListFull` (with legacy `ToStringList` fallback for non-serializable prototype nodes). `E4XListPrototype.dfy` `valueOf`. The printed steps write `x` where the parameter is `list`. |
 | §13.5.4.13 `hasComplexContent`, §13.5.4.14 `hasSimpleContent` | A longer list is complex when it contains an element, and simple when it contains none. Length 0 and length 1 follow the XML predicates. | `E4XListPrototype.dfy` |
-| §10.5 `ToAttributeName`, §10.6 `ToXMLName` | Name conversion. §10.6.1 step 1 uses `IsNonNegativeIntString` for `ToUint32` | `Names.dfy` `ToAttributeName` is the string row. `Convert.dfy` dispatches the other in-scope rows. A QName used as an AttributeName keeps its uri. `"*"` is `QName(None, "*")`. A string that starts with `@` uses §10.5.1 on the remainder, after the numeric test. `"@1"` is that attribute. A plain name, including `"foo"`, `""`, and `"00"`, is `new QName(s)` through `GetDefaultNamespace`. `Some("")` stays distinct from `None`. `1.0`, `0x10`, and `1e2` are `XmlNameResidue`. `attributes()` still returns every attribute (`AttrQuery("*", None)`). `ParsePropertyKey` remains the unqualified string subset. |
+| §10.5 `ToAttributeName`, §10.6 `ToXMLName` | Name conversion. §10.6.1 step 1 uses `IsNonNegativeIntString` + canonical uint32 bijection (`NonCanonicalNeverMatchesUint32`) | `Names.dfy` `ToAttributeName` is the string row. `Convert.dfy` dispatches the other in-scope rows. A QName used as an AttributeName keeps its uri. `"*"` is `QName(None, "*")`. A string that starts with `@` uses §10.5.1 on the remainder, after the numeric test. `"@1"` is that attribute. Every other string — including `"foo"`, `""`, `"00"`, `"1.0"`, `"0x10"`, `"1e2"`, and `"4294967296"` — cannot match `ToString(ToUint32(s))` and resolves as `new QName(s)` through `GetDefaultNamespace` with zero string residue. `Some("")` stays distinct from `None`. `attributes()` still returns every attribute (`AttrQuery("*", None)`). `ParsePropertyKey` remains the unqualified string subset. |
 | §12.1.1 `GetDefaultNamespace` | Walk from the innermost frame | `Scope.dfy` `GetDefaultNamespace`. A carrying frame returns that Namespace. A frame without the property is skipped. An empty chain is TypeError. The initial chain is one frame holding `NamespaceZero()` |
 | §13.4.4.35 `setName` | One-argument constructor, then `n.prefix` as `None` | `Names.dfy` `SetName` and `HeapSetName.dfy` `HeapSetName`. `XML.prototype.setName` calls that update. An attribute with a parent calls `[[AddInScopeNamespace]]` on that parent. `[[Prefix]]` is not stored. A free `setName()` call is a `ReferenceError` |
 | §11.3.2 `typeof` | XML and XMLList both yield `"xml"` | `Internal.dfy` `TypeofE4X`. The other rows are the ECMA-262 table. |
@@ -130,9 +131,9 @@ Source: `references/ECMA-357_2nd_edition_december_2005.pdf`. Clauses 1–7 are s
 | §13.5.4.16 `normalize` | Merge adjacent text in the list, drop empty text, and normalize element items | `Internal.dfy` `NormalizeList` (with `NormalizedSeq` invariant); runtime mutates in place via `edit.js#normalizeList`. |
 | §8.1 context keywords, §8.2 punctuators | `each`, `xml`, and `namespace` remain identifiers. `..`, `@`, and `::` use longest match | `Lexical.dfy`. The ECMA-262 IdentifierName, ReservedWord, and punctuator tables are not rebuilt |
 | §8.3 XML initialiser input elements | Tag and content goal symbols, markup, text, holes, and `XMLName` | `Lexical.dfy`. `XMLName` is the Fifth Edition `Name` in `XmlNames.dfy`. A backslash is not an escape. Brace matching does not treat quotes as string delimiters. `ParsePI` rejects an `xml` target |
-| §11.1.1 attribute identifier, §11.1.2 qualified identifier, §11.1.3 wildcard | `@` names, `ns::local`, and `anyname` | `Identifiers.dfy`. `@*` is `ToAttributeName("*")`. A qualified QName keeps its uri. `anyname` as a namespace is null. A raw string is `NamespaceFromUriString`. A null-uri QName is `ToString` of null, the string `"null"`. A non-string bracket value stays `QualResidue` |
+| §11.1.1 attribute identifier, §11.1.2 qualified identifier, §11.1.3 wildcard | `@` names, `ns::local`, and `anyname` | `Identifiers.dfy`. `@*` is `ToAttributeName("*")`. A qualified QName keeps its uri. `anyname` and `null` (`QualNull`) yield a null-uri QName. A raw string is `NamespaceFromUriString`. A null-uri QName is `ToString` of null, the string `"null"`. `new QName()::local` and `new QName(name)::local` carry the walked default namespace (`QualifiedIdentifierNullAndDefaultQName`). A non-string bracket value stays `QualResidue` |
 | §11.1.4 XML initialiser, §11.1.5 XMLList initialiser | Concatenate, then `ToXMLFromString` or `ToXMLListFromString` | `Initialiser.dfy`. The default namespace is the context string. Content holes use `SerialiseHoleNode` (`ToXMLStringSpec` under compact `CompactHoleSettings` for serializable nodes). An attribute-value hole is wrapped in double quotes. The end tag is `XMLTagName`. `{name}={value}` is not a production |
-| §11.2.3 descendant accessor, §11.2.4 filter | `[[Descendants]]` after `ToXMLName`, and `[[Append]]` of matches | `Accessors.dfy`. A plain name becomes `ChildQuery(localName, walked uri)`. `1.0`, `0x10`, and `1e2` do not. `@*` is `AttrQuery("*", Some(""))`. The filter predicate is `FilterTrue`, `FilterFalse`, `FilterKind`, `FilterLocalName`, or `FramedChildEquals`. Steps 6.a and 6.d push and pop a frame that does not carry `[[DefaultNamespace]]`. Steps 6.b and 6.c stay residue |
+| §11.2.3 descendant accessor, §11.2.4 filter | `[[Descendants]]` after `ToXMLName`, and `[[Append]]` of matches | `Accessors.dfy`. Every non-uint32 plain name (including `"1.0"`, `"0x10"`, `"1e2"`) becomes `ChildQuery(localName, walked uri)`. `@*` is `AttrQuery("*", Some(""))`. Filters support the verified compositional `FilterExpr` DSL (`FilterAccessorExpr`: `FTrue`, `FFalse`, `FKind`, `FLocalName`, `FNot`, `FAnd`, `FOr`, `FPathEqString`, `FPathCmpInt`, `FPathLengthCmp`, `FHasOwn`, with legacy `FilterTest` / `FramedChildEquals` proved equivalent). Steps 6.a and 6.d push and pop a `WithXml` frame that does not carry `[[DefaultNamespace]]`. Arbitrary JS expressions and `CallMethod` stay residue |
 | §12.1 `default xml namespace` | `new Namespace("", s)` on the innermost carrying frame | `Statements.dfy` `DefaultXmlNamespace`. An empty prefix is `NamespaceTwo(Some(""), s)`. `EnterFunctionContainingDefault` pushes a frame of `NamespaceZero()`. Popping it restores the outer uri |
 | §12.2 `for-in`, §12.3 `for-each-in` | Numeric names or values of an XML or XMLList | `Statements.dfy`. XML becomes a one-item list, so the name is `"0"` and the value is the node. Children are not enumerated. The host lowers `for each` onto that value sequence. The host loop is not a proof of step 6.b.vi. Completion records stay out |
 | §13.4.4.7 `childIndex`, §13.4.4.27 `parent`, §13.5.4.17 `parent` | Index in the parent, or the common parent | `Heap.dfy` `ChildIndex`, `ParentOf`, `ListParent`. An empty list and a disagreement are `ParentMissing`. Agreement on a null parent is `ParentIsNull`. |
@@ -193,18 +194,18 @@ A unit is `covered` when its ECMA-357 steps are verified Dafny and each outside 
 | §10.3.2.1 MapInfoItemToXML (i) | covered | `Infoset.dfy` `MapInfoItemToXML`. |
 | §10.4.1 ToXMLList Applied to the String Type | covered | `ToXml.dfy` `ToXMLListFromString`. |
 | §10.5.1 ToAttributeName Applied to the String Type | covered | `Names.dfy` `ToAttributeName`. |
-| §10.6.1 ToXMLName Applied to the String Type | covered | `Convert.dfy` `ToXMLNameString`. Steps 1 and 2 and `"*"` are this function. A plain name is step 3: `QNameConstruct` with the walked uri. `1.0`, `0x10`, and `1e2` stay `XmlNameResidue`. |
+| §10.6.1 ToXMLName Applied to the String Type | covered | `Convert.dfy` `ToXMLNameString` + `NonCanonicalNeverMatchesUint32`. Every non-uint32 string (including `"1.0"`, `"0x10"`, `"1e2"`, `"00"`, `"4294967296"`) resolves via `QNameConstruct` with the walked uri; zero string residue. |
 | §11.1 Primary Expressions | residue | Outside residue, not in the ratio. "While (true) a. If there are no more objects on the scope chain, i. Throw a ReferenceException b. Let o be the next object on the scope chain." The Syntax productions are evaluated by §11.1.1–§11.1.5. |
 | §11.1.1 Attribute Identifiers | covered | `Identifiers.dfy` `AttributeFromSelector`, `AttributeFromQualified`, and `AttributeFromExpression`. The operands are already evaluated. |
-| §11.1.2 Qualified Identifiers | covered | `Identifiers.dfy` `QualifiedIdentifier`. `anyname`, a Namespace, a QName with a uri, a raw string, and a null-uri QName. A bracket operand that is not a string is `QualResidue`. |
+| §11.1.2 Qualified Identifiers | covered | `Identifiers.dfy` `QualifiedIdentifier` + `QualifiedIdentifierNullAndDefaultQName`. `anyname`, `null` (`QualNull`), a Namespace, a QName (concrete or null-uri), and a raw string. A bracket operand that is not a string stays `QualResidue`. |
 | §11.1.3 Wildcard Identifiers | covered | `Identifiers.dfy` `WildcardIdentifier`. Step 1 returns `anyname`. |
 | §11.1.4 XML Initialiser | covered | `Initialiser.dfy`. A hole is already a string or an XML value. The end tag is `XMLTagName`. |
 | §11.1.5 XMLList Initialiser | covered | `Initialiser.dfy`. The result is `ToXMLListFromString` of the concatenated content. |
 | §11.2.1 Property Accessors | covered | `Heap.dfy` `HeapGet` and `ListGet`, and `HeapMut.dfy` `AssignXml` and `DeleteXmlRef`, when the base is already XML or XMLList and the name is already a key. `ToObject` and `ToString` of a general name are outside residue. |
 | §11.2.2 Function Calls | residue | Outside residue, not in the ratio. "Return the result of calling the operation CallMethod(r, args)" |
 | §11.2.2.1 CallMethod (r, args) | residue | Outside residue, not in the ratio. "Let r0 be a new Reference with base object = ToObject(ToString(base)) and property name = P" and "Return the result of calling the [[Call]] method of f providing base as the this value and the list args as the argument values" |
-| §11.2.3 XML Descendant Accessor | covered | `Accessors.dfy` `DescendantsByIdent`. The base is already XML or XMLList. A plain name is `ChildQuery(localName, walked uri)`. A residue spelling does not become a `ChildQuery`. |
-| §11.2.4 XML Filtering Predicate Operator | covered | `Accessors.dfy` `FilterAccessor` and `FramedChildEquals`. The predicate is `FilterTrue`, `FilterFalse`, `FilterKind`, `FilterLocalName`, or a child key compared with a string. Steps 6.a and 6.d push and pop the frame. Steps 6.b and 6.c stay residue. |
+| §11.2.3 XML Descendant Accessor | covered | `Accessors.dfy` `DescendantsByIdent` and `DescendantsByProperty`. The base is already XML or XMLList. Every non-uint32 plain name becomes `ChildQuery(localName, walked uri)`. |
+| §11.2.4 XML Filtering Predicate Operator | covered | `Accessors.dfy` `FilterAccessorExpr` (generalizing `FilterAccessor` and `FramedChildEquals`). Supports boolean connectives (`!`, `&&`, `||`), multi-step child/`@attr`/qualified paths, string `==`/`!=`, signed integer `==`/`!=`/`<`/`<=`/`>`/`>=`, `length()` comparisons, `hasOwnProperty`, `localName`, `nodeKind`, `true`, `false`. Steps 6.a and 6.d push and pop the `WithXml` frame; arbitrary JS expressions stay residue. |
 | §11.3.1 The delete Operator | covered | `HeapMut.dfy` `DeleteXmlRef` and `DeleteListRef`. The section adds no steps beyond `[[Delete]]`. |
 | §11.3.2 The typeof Operator | covered | `Internal.dfy` `TypeofE4X`. XML and XMLList return `"xml"`. The other rows of the table are ECMA-262. |
 | §11.4 Additive Operators | covered | The production is the one §11.4.1 evaluates. This section adds no other additive production. |
@@ -300,15 +301,14 @@ These items are not in the ratio. The three residue rows above are the units in 
 
 | Place | Quote | What remains |
 |---|---|---|
-| §10.6.1 step 3, numeric spellings | Return a QName object created as if by calling the constructor new QName(s) | A plain name is `ToXMLNameString` through `GetDefaultNamespace`. `1.0`, `0x10`, and `1e2` stay `XmlNameResidue`. |
 | §11.1 steps 3.a–3.b | While (true) a. If there are no more objects on the scope chain, i. Throw a ReferenceException b. Let o be the next object on the scope chain. | Identifier resolution is not the §12.1.1 walk. The identifier and initialiser productions are the child units. |
-| §11.1.2 step 4, non-string bracket | Return a new QName created as if by calling the constructor new QName(GetValue(ns), localName) | `anyname`, a Namespace, a QName, a raw string, and a null-uri QName are `QualifiedIdentifier`. `QualResidue` is a bracket operand that is not a string. The prefix note is not applied. |
+| §11.1.2 step 4, non-string bracket | Return a new QName created as if by calling the constructor new QName(GetValue(ns), localName) | `anyname`, `null` (`QualNull`), a Namespace, a QName (concrete or null-uri), and a raw string are `QualifiedIdentifier`. `QualResidue` is a bracket operand that is not a string or `new QName(null)`. The prefix note is not applied. |
 | §11.2.1 steps 2 and 6 | Let o = ToObject(GetValue(oRef)) | Step 6 returns a Reference whose property name is `ToString(p)`. When the base is already XML or XMLList and the name is already a key, the E4X operations are `[[Get]]`, `[[Put]]`, and `[[Delete]]`. |
 | §11.2.2 step 3 | Return the result of calling the operation CallMethod(r, args) | No function-call evaluator. |
 | §11.2.2.1 steps 3.f.i and 7 | Let r0 be a new Reference with base object = ToObject(ToString(base)) and property name = P | Step 7 calls `[[Call]]`. Method lookup is not modeled. |
-| §11.2.4 steps 6.b–6.c | Let ref be the result of evaluating Expression using the augmented scope chain of step 6a. Let match = ToBoolean(GetValue(ref)) | Steps 6.a and 6.d push and pop a frame that holds the item and does not carry `[[DefaultNamespace]]`. The predicate is the four tests or `FramedChildEquals`. An arbitrary expression and `ToBoolean` of a general value stay residue. |
+| §11.2.4 steps 6.b–6.c | Let ref be the result of evaluating Expression using the augmented scope chain of step 6a. Let match = ToBoolean(GetValue(ref)) | Steps 6.a and 6.d push and pop a `WithXml` frame that does not carry `[[DefaultNamespace]]`. Compositional `FilterExpr` (`FilterAccessorExpr`) covers boolean connectives, multi-step child/`@attr`/qualified paths, string `==`/`!=`, signed integer `==`/`!=`/`<`/`<=`/`>`/`>=`, `length()` comparisons, `hasOwnProperty`, `localName`, `nodeKind`, `true`, and `false`. Arbitrary JS expressions, non-integer floats, and `ToBoolean` of a general value stay residue. |
 | §11.4.1 steps 6–9 | Let pLeft = ToPrimitive(left). Let pRight = ToPrimitive(right). If Type(pLeft) is String or Type(pRight) is String, return the result of concatenating ToString(pLeft) and ToString(pRight). Else apply the addition operation to ToNumber(pLeft) and ToNumber(pRight) | Step 5, both operands XML or XMLList, is `XmlAddition`. |
-| §11.5.1 steps 3.d–3.i and 5–13 | If Type(x) is undefined, return true | Steps 3.e–3.i continue through the same-type cases, and steps 5–13 are the ECMA-262 conversions. Steps 3.a–3.c are verified. Step 4 stays for an operand that is already a string. |
+| §11.5.1 steps 3.d–3.i and 5–13 | If Type(x) is undefined, return true | Steps 3.e–3.i continue through the same-type cases, and steps 5–13 are the ECMA-262 conversions. Steps 3.a–3.c are verified. Step 4 stays for an operand that is already a string or signed integer (`FilterExpr`). |
 | §11.6.3, operators other than XML `+=` | E4X extends the semantics of the compound assignment operator by providing more elaborate [[Get]] and [[Put]] methods | The Syntax production in this section is `+=` only. `-=` and the other ECMA-262 compound operators are not transcribed. |
 | §12.2 step 6.b.vi and §12.3 step 6.b.vi | If s.type is break and s.target is in the current label set, return (normal, V, empty) | `ForIn` and `ForEach` yield the numeric names or the values of an XML or XMLList. The host may lower that sequence. Completion records are not modeled. A non-XML object stays out. |
 | §13.2.2 step 3.c, other than a null-uri QName | Else i. Let n.uri = ToString(uriValue) | `NamespaceFromNullUriQName` covers a QName whose uri is null. `ToString` of null is `"null"`. `ToString` of Boolean, Number, and Object is not this function. |
@@ -316,7 +316,6 @@ These items are not in the ratio. The three residue rows above are the units in 
 | §13.4.3.10 steps 5–6 | Let objProto = V.[[Prototype]]. while (objProto is not null) | `HasInstance` is true for XML and for XMLList. The ECMA-262 prototype walk is not re-encoded. |
 | §13.4.4.5 step 1 | Return the result of calling the [[Get]] method of x with argument ToAttributeName("*") | `ToAttributeName("*")` is `QName(Some(""), "*")`. `attributes()` passes `AttrQuery("*", None)` and returns every attribute. |
 | `[[Prefix]]` notes | NOTE implementations that preserve prefixes in qualified names may also set q.[[Prefix]] to undefined | `QName` stays `(uri: Option<string>, localName)`. The same note on §13.2.2 step 3.b, §13.3.2 step 7, §13.3.5.4 steps 3 and 4, and §9.1.1.13 steps 2.f and 2.g is not applied. |
-| Other numeric spellings | If ToString(ToUint32(s)) == ToString(s), throw a TypeError exception | The test is `IsNonNegativeIntString`: canonical non-negative decimal digits `< 2^32` (`< 4294967296`, matching ECMA-262 §7.1.7 `ToUint32`). `1.0`, `0x10`, `1e2`, and leading zeros stay residue for `ToXMLName`; `"4294967296"` and above are non-numeric QNames. |
 | ToString and ToPrimitive of Boolean, Number, and ordinary Object | Boolean Return ToString(input argument). Number Return ToString(input argument). Object Apply the following steps: 1. Let p be the result of calling ToPrimitive(input argument, hint String) | These rows sit on §10.2, §10.3, §10.4, §10.5, and §10.6, which are container headings and not units. The throw rows and the rows whose operand is already a string, XML, or XMLList are the covered reading. |
 | Annex A | The semantics of the domNode method are implementation dependent. | `domNodeList` is the same. `xpath` evaluates an XPath expression under the W3C XPath Recommendation. Annex A is not a unit. The FontoXPath query backend and the E5X query syntax are outside ECMA-357. |
 
@@ -404,147 +403,20 @@ All decisions are recorded in `DESIGN.md`. Summary:
 
 ---
 
-> **Historical notes.** From here through "How to verify everything", the text is the original roadmap. Where it disagrees with the overview, the Dafny checkpoint, or the Phase 4 scoreboard, those sections win. There is no `lib/` directory. The Babel plugin is `packages/babel-plugin`, it targets Babel 7, and it calls `@e5x/runtime` rather than `simple4x`. Phase 2 is done. `bignumber.js` is a root devDependency of the Dafny oracle, not a dependency of `@e5x/runtime`.
-
-## Phase 1 — Formal Specification (Dafny)
-
-### Read-only E4X prototype (`dafny/Types.dfy`, `Core.dfy`, `Prototype.dfy`, `Lemmas.dfy`)
-
-**71 checks, 0 errors.** Verify with:
-```
-dafny verify dafny/Types.dfy dafny/Core.dfy dafny/Prototype.dfy dafny/Lemmas.dfy
-```
-
-| File | ECMA-357 sections | Content |
-|---|---|---|
-| `Types.dfy` | §9.1, §9.2, §13.2, §13.3 | `XMLNode` datatype, `XMLList`, `Namespace`, `QName`, `WellFormed` |
-| `Core.dfy` | §9.1.1.1, §9.1.1.6 | `[[Get]](P)` (read path), `[[HasProperty]](P)` |
-| `Prototype.dfy` | §13.4.4 | `attributes()`, `children()`, `comments()`, `elements()`, `hasComplexContent()`, `hasSimpleContent()`, `length()`, `localName()`, `name()`, `nodeKind()`, `processingInstructions()`, `text()` |
-| `Lemmas.dfy` | — | 15 machine-checked invariants (L1–L15) |
-
-**Key design notes:**
-- Immutable `datatype` tree (no parent pointer; read-only subset does not require it)
-- `WellFormed` as a `requires` precondition; constructors carry `ensures WellFormed`
-- `XMLPropertyKey` discriminated union separates §10.6 `ToXMLName` parsing from `[[Get]]` logic
-- Correctly captures `children()` vs `elements("*")` distinction (L14/L15)
-
-**Out of scope** (left for Phase 2):
-- `[[Put]]`, `[[Delete]]`, `[[DeepCopy]]`, `[[Append]]`
-- `toString()` / `toXMLString()` serialisation
-- `XMLList.[[Get]]` / `[[Put]]`
-- XML constructor / parser
-- `for-each-in` (intentionally removed in E5X)
-
-### XDM reference model (`dafny/Xdm.dfy`)
-
-**32 checks, 0 errors.** Verify with:
-```
-dafny verify dafny/Xdm.dfy
-```
-
-This is the **XDM conceptual union layer** — the shared E4X/XDM node model
-that will underpin the mutable Phase 2 work. Separate from the existing
-prototype (different module, different design approach: map-based `NodeStore`
-instead of immutable `datatype`).
-
-| Element | Status |
-|---|---|
-| Types: `NodeId`, `QName`, `NamespaceBinding`, `XdmNodeData`, `NodeStore` | ✅ Proved |
-| `WellFormed` predicate: `RefsExist`, `ParentConsistency`, `ChildrenHaveCorrectParent`, `AttrsHaveCorrectParent`, `AttrsAreAttributes`, `ChildrenAreNonAttributes`, `UniqueAttrNames`, `UniqueChildIds`, `Acyclic` | ✅ Proved |
-| Helper lemmas: `AncestorCountStabilize`, `AncestorCountMonotone`, `DepthDecreases`, `NotOwnAncestor`, `SelfParentCycles`, `NoMutualAncestry`, `EmptyStoreIsWellFormed` | ✅ Proved |
-| Ghost accessors: `StringValue`, `NodeName`, `ComputedNsBindings`, `TypedValue` | ✅ Proved |
-| `DepthBound` lemma | ⏳ `assume {:axiom} false` — ancestor-set distinctness / pigeonhole proof pending |
-
-### E4X mutation layer (`dafny/E4xMutations.dfy`)
-
-**29 checks, 0 errors.** Verify with:
-```
-dafny verify dafny/E4xMutations.dfy
-```
-
-| Method | E4X internal method | Proof status |
-|---|---|---|
-| `AddNamespaceBinding` | `[[AddInScopeNamespace]]` | ✅ Fully proved |
-| `DeleteChild` | `[[DeleteByIndex]]` | ✅ Fully proved (WellFormed + Acyclic) |
-| `InsertChild` | `[[Insert]]` | ✅ `WellFormed_NoDepth` fully proved; `Acyclic` assumes `DepthBound` |
-| `ReplaceChild` | `[[Replace]]` | ✅ `WellFormed_NoDepth` fully proved; `Acyclic` assumes `DepthBound` |
-
-**Remaining proof gap — `DepthBound`:**
-The only open assumption is in `Xdm.dfy`'s `DepthBound` lemma (`assume {:axiom} false`).
-It states: `AncestorCount(store, id, |store|) < |store|` for any well-formed store and `id ∈ store`.
-Proof strategy: define `AncestorSeq`, show ancestor nodes are distinct and disjoint from `id`,
-then use pigeonhole over `store.Keys`. All supporting lemmas (`ChildrenHaveCorrectParent`,
-`UniqueChildIds`, `NotOwnAncestor`, `NoMutualAncestry`, etc.) are already in place.
-
-### Compiled output (`lib/node-model.js`)
-
-54 KB. Compiled from `E4xMutations.dfy` (which includes `Xdm.dfy`). **Sidecar test oracle — not the production runtime.** Conformance tests for the DOM adapter will be run against this file.
-
-Requires `bignumber.js` (now in `devDependencies`) for Dafny's arbitrary-precision integer runtime.
-
-```powershell
-dafny build --target js dafny/E4xMutations.dfy --output lib/node-model.js
-```
-
 ---
 
-## Phase 1 — Babel Plugin (existing, `lib/`)
+## Verification commands
 
-| File | Purpose | Status |
-|---|---|---|
-| `lib/index.js` | Babel plugin: transforms E4X XML literals → `simple4x` runtime calls | ✅ v1.2.2 |
-| `lib/jsxToE4xHelper.js` | JSX-to-E4X helper utilities | ✅ Existing |
+See [`DEVELOPMENT.md`](DEVELOPMENT.md) for toolchain setup and CI details. From the repository root:
 
-The plugin currently delegates all runtime semantics to the `simple4x` npm package.
-The E5X work will eventually replace this dependency with a new runtime backed by the
-DOM node model and FontoXPath.
-
----
-
-## Phase 2 — Roadmap (not started)
-
-### Dafny proofs to close
-
-1. **`DepthBound`** in `Xdm.dfy` — ancestor-set-distinctness + pigeonhole argument (see above)
-2. **`InsertChildWellFormed` `Acyclic`** — blocked on `DepthBound`
-3. **`ReplaceChildWellFormed` `Acyclic`** — blocked on `DepthBound`
-
-### E4X spec coverage to add (per `dafny/README.md` Phase 2 roadmap)
-
-1. `XMLList.[[Get]]` / `[[Put]]` (§9.2.1)
-2. `[[Put]]` / `[[Delete]]` — mutation operators (§9.1.1.2–5)
-3. `[[DeepCopy]]`, `[[Resolve]]`, `[[Append]]` (§9.1.1.7–8)
-4. `toXMLString()` / `toString()` serialisation (§10.1–10.2)
-5. `descendants()` deep traversal (§13.4.4.12)
-
-### Runtime layer
-
-6. DOM adapter: map DOM `Node` properties to E4X `[[Class]]`, `[[Name]]`, `[[Value]]`, `[[Attributes]]`, `[[InScopeNamespaces]]`
-7. `XML` JS class as thin mutable wrapper over DOM node
-8. `XMLList` JS class with `[[TargetObject]]` / `[[TargetProperty]]` write-through
-
-### Query backend
-
-9. FontoXPath integration: `xquery\`…\`` tagged template → FontoXPath evaluation
-10. `query from … where … return` syntactic sugar → XQuery 3.1 translation (Babel plugin extension)
-11. Optional XPath `xpath()` method (Annex A) delegating to FontoXPath
-
----
-
-## How to verify everything
-
-```powershell
-# Read-only E4X prototype (71 checks)
-& "C:\Users\John\dafny\Dafny.exe" verify dafny/Types.dfy dafny/Core.dfy dafny/Prototype.dfy dafny/Lemmas.dfy
-
-# XDM reference model (32 checks)
-& "C:\Users\John\dafny\Dafny.exe" verify dafny/Xdm.dfy
-
-# E4X mutation layer (29 checks)
-& "C:\Users\John\dafny\Dafny.exe" verify dafny/E4xMutations.dfy
-
-# Babel plugin tests
-npm test
+```sh
+npm run build:dafny        # toolchain:check + dafny:verify (26 .dfy files) + dafny:build:js + dafny:smoke
+npm run oracle:conformance # paired oracle refinement tests
+npm run traceability:check # AST traceability gate (0 unproven, 0 axiomatized)
+npm test                   # @e5x/runtime, @e5x/babel-plugin, @e5x/syntax, and CJS bundle tests
+npm run typecheck          # TypeScript consumer contract checks
+npm run lint               # ESLint across packages, fiddle, oracle/test, and scripts
+npm run fiddle:test        # E5X Fiddle unit, preset, hardening, and build tests
 ```
 
-Total Dafny verification: **132 checks, 0 errors** (excluding 1 `assume {:axiom} false` in `DepthBound` and 2 `assume {:axiom} Acyclic(store')` in `InsertChild`/`ReplaceChild` that depend on it).
+> **Historical note:** The original Phase 1/Phase 2 roadmap (including the retired `Xdm.dfy` / `E4xMutations.dfy` `DepthBound` axiom notes and legacy `lib/` Babel plugin notes) is complete and superseded by the Overview, Dafny checkpoint (**780 verified, 0 errors, 0 warnings, 0 axioms**), and Phase 4 scoreboard (**135/135** in-scope units) above. Only Phase 6 (the optional Annex A / FontoXPath / E5X query syntax annex) remains deferred.

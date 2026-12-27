@@ -132,10 +132,11 @@ node --import @e5x/syntax/register ./examples/node/ubl-order-invoice.e5x.js
 | Source | Result |
 |---|---|
 | `<order>…</order>` and `<>…</>` | `xml` / `xmlList` tagged templates |
-| `base.@name`, `base.@*` | `base.attribute("name")`, `base.attributes()` |
-| `base..name`, `base..*` | `base.descendants("name")`, `base.descendants("*")` |
-| `ns::local`, `"uri"::local`, `*::local`, and a null-uri `QName` qualifier | `new QName(...)` |
-| `base.(localName == "…")`, `base.(nodeKind == "…")`, `base.(true)`, `base.(false)`, `base.(item == "Tea")` | `base.filter(...)` |
+| `base.@name`, `base.@*`, `base.@ns::name`, `base.@*::name` | `base.attribute("name")`, `base.attributes()`, `base.attribute(new QName(...))` |
+| `base.ns::name`, `base.*::name` | `base.child(new QName(...))` |
+| `base..name`, `base..*`, `base..ns::name`, `base..*::name` | `base.descendants("name")`, `base.descendants("*")`, `base.descendants(new QName(...))` |
+| `ns::local`, `"uri"::local`, `*::local`, `null::local`, `new QName(...)::local` | `new QName(...)` |
+| `base.(…)` (`localName`, `nodeKind`, `true`, `false`, `hasOwnProperty`, `!`/`&&`/`||`, child/`@attr`/nested/qualified paths with `==`/`!=`/`<`/`<=`/`>`/`>=` and `length()`) | `base.filter(...)` |
 | `default xml namespace = "…"` | `XML.setDefaultNamespace("…")`. A nested function pushes a frame and pops it |
 | `for each (lhs in expr)` and `for each (lhs of expr)` | `for (lhs of forEachValues(expr))` |
 | `new QName()` and `new QName("local")` | Left as written. The constructor walks the default namespace |
@@ -143,11 +144,11 @@ node --import @e5x/syntax/register ./examples/node/ubl-order-invoice.e5x.js
 
 These forms do not run:
 
-- An arbitrary filter, including `order.(x > 1)`, is a syntax error. The message points at `filter` and `for...of`.
+- Arbitrary JS filter expressions outside the verified `FilterExpr` DSL (such as user function calls `order.(fn(x))`, arithmetic `order.(a + b == 3)`, or non-integer floats `order.(price > 1.5)`). The syntax error points at `filter` and `for...of`.
 - A `for each` body that depends on `break`, `continue`, a label, or a completion record. The host loop's own control flow is not that proof.
 - Prefix preservation. A `QName` stays a uri and a local name.
-- `::` with `null`, `new QName()`, or `new QName(name)` other than `"*"` is a syntax error.
-- A descendant name that is a canonical integer, or a spelling such as `1.0`, `0x10`, or `1e2`, throws. Boolean, Number, and Object names throw.
+- `::` with `new QName(null)` is a syntax error.
+- A descendant name that is a canonical uint32 integer (`0`..`4294967295`) throws; Boolean, Number, and Object names throw. Non-canonical numeric spellings such as `"1.0"`, `"0x10"`, or `"1e2"` resolve as plain QNames through the default namespace.
 
 `QName.prototype.toString` uses the brace form `{uri}local`. A null uri returns the local name. That is `QNameToString`, not ECMA-357 §13.3.4.2.
 

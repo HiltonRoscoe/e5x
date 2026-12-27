@@ -7,38 +7,38 @@
  * spans onto the proved runtime with `MagicString`. Nothing else is rewritten.
  *
  *   §11.1.4 / §11.1.5   <order>…</order> and <>…</>  → xml / xmlList templates
- *   §11.1.1             base.@name / base.@*         → attribute / attributes
- *   §11.2.3             base..name / base..*         → descendants("name") / descendants("*")
- *                       A plain name is a proved ToXMLNameString argument.
- *                       The runtime resolves it through the walked uri.
- *                       "*" is the proved wildcard. 1.0, 0x10, and 1e2 stay
- *                       residue and throw.
+ *   §11.1.1             base.@name / base.@* / base.@ns::name / base.@*::name
+ *                       → attribute / attributes / attribute(new QName(...))
+ *   §11.2.1             base.ns::name / base.*::name → child(new QName(...))
+ *   §11.2.3             base..name / base..* / base..ns::name / base..*::name
+ *                       → descendants("name" | "*" | new QName(...))
+ *                       A plain name (including non-canonical numeric spellings
+ *                       "1.0", "0x10", "1e2" per Convert.dfy#NonCanonicalNeverMatchesUint32)
+ *                       resolves through the walked default namespace.
  *   §11.1.2             ns::local                    → new QName
  *                       A string literal is new QName(new Namespace(s), local)
- *                       (QualString, NamespaceFromUriString). A string
- *                       variable is new QName(variable, local). A null-uri
- *                       QName, new QName(null, "x") and new QName("*"), is
- *                       new QName(new Namespace(qname), local): ToString of
- *                       that null is "null". *::local is new QName(null, local)
- *                       (QualAnyName). null, new QName(), and new QName(name)
- *                       other than "*" stay a syntax error. A bracket operand
- *                       that is not a string stays residue.
- *   §11.2.4             base.(localName == "…")      → filter({ localName })
- *                       base.(nodeKind == "…")       → filter({ kind })
- *                       base.(true) / base.(false)   → FilterTrue / FilterFalse
- *                       base.(item == "Tea")         → filter({ child, equals })
- *                       The name is a child key. [[Get]] must return one
- *                       child, and that child equals the string. The same
- *                       object is the test on a list. Any other predicate
- *                       is a syntax error. The message points at filter's
- *                       closed tests and at for...of.
+ *                       (QualString, NamespaceFromUriString). A string, QName, or
+ *                       Namespace variable is new QName(variable, local).
+ *                       null::local is new QName(null, local) (QualNull).
+ *                       new QName()::local, new QName("local")::local,
+ *                       new QName(null, "x")::local, and new QName("*")::local
+ *                       are new QName(new Namespace(qname), local).
+ *                       *::local is new QName(null, local) (QualAnyName).
+ *                       new QName(null)::local stays a syntax error; a bracket
+ *                       operand that is not a string stays QualResidue.
+ *   §11.2.4             base.(…)                     → filter(...) (FilterAccessorExpr)
+ *                       Supports localName ==/!= "…", nodeKind ==/!= "…",
+ *                       true, false, hasOwnProperty(…), !/&&/||, and child/@attr/
+ *                       nested/qualified paths with string ==/!=, signed integer
+ *                       ==/!=/</<=/>/>=, and length() comparisons. Any predicate
+ *                       outside this verified DSL is a syntax error pointing at
+ *                       filter and for...of.
  *   §11.6.3 / §11.4.1   lhs += <elem/> / <>…</>      → lhs = addXml(lhs, xml`…` / xmlList`…`)
  *                       Parentheses around the literal are unwrapped, matching
  *                       @e5x/babel-plugin. Non-XML right-hand sides, compound
  *                       expressions like `x += <a/> + <b/>`, and other compound
- *                       operators (`*=`, `-=`, …) stay ordinary JS. The
- *                       syntactic left-hand side appears on both sides of `=`,
- *                       so side-effecting base expressions should be bound first.
+ *                       operators (`*=`, `-=`, …) stay ordinary JS. Side-effecting
+ *                       member LHS expressions are evaluated once.
  *   §12.1               default xml namespace = "…"  → XML.setDefaultNamespace
  *                       A nested function that contains the statement pushes
  *                       a frame and pops it, so the outer uri returns.
@@ -50,11 +50,10 @@
  *                       enumerated. Break, continue, labels, and completion
  *                       records stay the host loop.
  *
- * A filter outside those tests is a syntax error. The message points
- * at filter's closed tests and at for...of. setName stays as written.
- * new QName("local") stays as written; the constructor walks the chain.
- * The Babel plugin is not used here. Plain .js activations the loader
- * never sees do not get a frame.
+ * A filter outside the verified DSL is a syntax error pointing at filter and
+ * for...of. setName stays as written. new QName("local") stays as written; the
+ * constructor walks the chain. The Babel plugin is not used here. Plain .js
+ * activations the loader never sees do not get a frame.
  */
 import MagicString from 'magic-string';
 import { CLOSED_FILTER_ERR, QUAL_ERR, parseE5x } from './parser.js';
@@ -91,14 +90,6 @@ function isStringLiteralNode(node) {
   return node && node.type === 'Literal' && typeof node.value === 'string';
 }
 
-function isStarStringNode(node) {
-  if (isStringLiteralNode(node)) return node.value === '*';
-  if (node && node.type === 'TemplateLiteral' && node.expressions.length === 0) {
-    return node.quasis[0].value.raw === '*';
-  }
-  return false;
-}
-
 function isFunctionNode(node) {
   return node.type === 'FunctionDeclaration' ||
     node.type === 'FunctionExpression' ||
@@ -118,6 +109,7 @@ function isSideEffectFreeLhs(node) {
   if (
     node.type === 'XMLDescendantExpression' ||
     node.type === 'XMLAttributeExpression' ||
+    node.type === 'XMLChildQualifiedExpression' ||
     node.type === 'XMLFilterExpression'
   ) {
     return isSideEffectFreeLhs(node.object);
@@ -147,22 +139,228 @@ function findTokenOutsideComments(source, token, from, to) {
   return -1;
 }
 
+const FILTER_REL_OPS = new Set(['==', '!=', '<', '<=', '>', '>=']);
+const RESERVED_FILTER_IDENTS = new Set([
+  'localName', 'nodeKind', 'true', 'false', 'null', 'undefined', 'NaN', 'Infinity'
+]);
+
+function flipRelOp(op) {
+  switch (op) {
+    case '<': return '>';
+    case '<=': return '>=';
+    case '>': return '<';
+    case '>=': return '<=';
+    default: return op;
+  }
+}
+
+function extractStringLiteral(node) {
+  if (isStringLiteralNode(node)) return node.value;
+  if (node && node.type === 'TemplateLiteral' && node.expressions.length === 0) {
+    return node.quasis[0].value.cooked;
+  }
+  return null;
+}
+
+function extractIntLiteral(node) {
+  if (!node) return null;
+  if (node.type === 'Literal' && typeof node.value === 'number' && Number.isSafeInteger(node.value)) {
+    return node.value;
+  }
+  if (
+    node.type === 'UnaryExpression' &&
+    (node.operator === '-' || node.operator === '+') &&
+    node.argument &&
+    node.argument.type === 'Literal' &&
+    typeof node.argument.value === 'number' &&
+    Number.isSafeInteger(node.argument.value)
+  ) {
+    const v = node.operator === '-' ? -node.argument.value : node.argument.value;
+    return Number.isSafeInteger(v) ? (v === 0 ? 0 : v) : null;
+  }
+  return null;
+}
+
+function emitQualifiedParts(namespaceName, local, helpers) {
+  const qn = helpers.use('QName');
+  const nsExpr = namespaceName === null ? 'null' : namespaceName;
+  return `new ${qn}(${nsExpr}, ${JSON.stringify(local)})`;
+}
+
+function emitQualifiedNode(node, source, errIndex, helpers) {
+  const localLit = JSON.stringify(node.local);
+  const qn = helpers.use('QName');
+  if (node.namespace === null) {
+    return `new ${qn}(null, ${localLit})`;
+  }
+  const mode = classifyQualNamespace(node.namespace, source, errIndex);
+  const nsCode = source.slice(node.namespace.start, node.namespace.end);
+  if (mode === 'namespace') {
+    const nsCls = helpers.use('Namespace');
+    return `new ${qn}(new ${nsCls}(${nsCode}), ${localLit})`;
+  }
+  return `new ${qn}(${nsCode}, ${localLit})`;
+}
+
 /**
- * §11.2.4 Validate and lower a filter predicate AST to its closed filter object.
+ * Extract a FilterStep[] sequence from a filter path AST node (e.g. `item`,
+ * `@id`, `a.b`, `a.@id`, `ns::price`, `@ns::id`, `a.ns::b`).
+ * Returns `null` if the node is not a valid filter path.
  */
-function lowerFilterPredicate(pred, source, errIndex) {
+function extractFilterPath(node, source, errIndex, helpers) {
+  if (!node) return null;
+  if (node.type === 'Identifier') {
+    if (RESERVED_FILTER_IDENTS.has(node.name)) return null;
+    return [{ kind: 'child', expr: JSON.stringify(node.name), plainName: node.name }];
+  }
+  if (node.type === 'XMLWildcard') {
+    return [{ kind: 'child', expr: '"*"', plainName: '*' }];
+  }
+  if (node.type === 'XMLAttributeIdentifier') {
+    if (node.qualified) {
+      return [{
+        kind: 'attr',
+        expr: emitQualifiedParts(node.qualified.namespace, node.qualified.local, helpers),
+        plainAttr: null
+      }];
+    }
+    return [{ kind: 'attr', expr: JSON.stringify(node.name), plainAttr: node.name }];
+  }
+  if (node.type === 'XMLQualifiedIdentifier') {
+    return [{
+      kind: 'child',
+      expr: emitQualifiedNode(node, source, errIndex, helpers),
+      plainName: null
+    }];
+  }
+  if (node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier') {
+    const base = extractFilterPath(node.object, source, errIndex, helpers);
+    if (!base) return null;
+    return [...base, { kind: 'child', expr: JSON.stringify(node.property.name), plainName: node.property.name }];
+  }
+  if (node.type === 'XMLAttributeExpression') {
+    const base = extractFilterPath(node.object, source, errIndex, helpers);
+    if (!base) return null;
+    if (node.qualified) {
+      return [...base, {
+        kind: 'attr',
+        expr: emitQualifiedParts(node.qualified.namespace, node.qualified.local, helpers),
+        plainAttr: null
+      }];
+    }
+    return [...base, { kind: 'attr', expr: JSON.stringify(node.property), plainAttr: node.property }];
+  }
+  if (node.type === 'XMLChildQualifiedExpression') {
+    const base = extractFilterPath(node.object, source, errIndex, helpers);
+    if (!base) return null;
+    return [...base, {
+      kind: 'child',
+      expr: emitQualifiedParts(node.namespace, node.local, helpers),
+      plainName: null
+    }];
+  }
+  return null;
+}
+
+function formatFilterPath(steps) {
+  return `[${steps.map(s => `{ ${s.kind}: ${s.expr} }`).join(', ')}]`;
+}
+
+function extractLengthPath(node, source, errIndex, helpers) {
+  if (!node || node.type !== 'CallExpression' || node.arguments.length !== 0) return null;
+  if (node.callee.type === 'Identifier' && node.callee.name === 'length') {
+    return [];
+  }
+  if (
+    node.callee.type === 'MemberExpression' &&
+    !node.callee.computed &&
+    node.callee.property.type === 'Identifier' &&
+    node.callee.property.name === 'length'
+  ) {
+    return extractFilterPath(node.callee.object, source, errIndex, helpers);
+  }
+  return null;
+}
+
+/**
+ * §11.2.4 Validate and lower a filter predicate AST to its verified FilterExpr object
+ * (refining dafny/Accessors.dfy#FilterAccessorExpr).
+ */
+function lowerFilterPredicate(pred, source, errIndex, helpers) {
   if (pred.type === 'Literal' && typeof pred.value === 'boolean') {
     return pred.value ? '{ true: true }' : '{ false: true }';
   }
-  if (pred.type === 'BinaryExpression' && pred.operator === '==' && isStringLiteralNode(pred.right)) {
-    const rhs = JSON.stringify(pred.right.value);
-    if (pred.left.type === 'Identifier') {
-      if (pred.left.name === 'localName') return `{ localName: ${rhs} }`;
-      if (pred.left.name === 'nodeKind') return `{ kind: ${rhs} }`;
-      return `{ child: ${JSON.stringify(pred.left.name)}, equals: ${rhs} }`;
+  if (pred.type === 'UnaryExpression' && pred.operator === '!') {
+    return `{ not: ${lowerFilterPredicate(pred.argument, source, errIndex, helpers)} }`;
+  }
+  if (pred.type === 'LogicalExpression' && (pred.operator === '&&' || pred.operator === '||')) {
+    const key = pred.operator === '&&' ? 'and' : 'or';
+    const left = lowerFilterPredicate(pred.left, source, errIndex, helpers);
+    const right = lowerFilterPredicate(pred.right, source, errIndex, helpers);
+    return `{ ${key}: [${left}, ${right}] }`;
+  }
+  if (
+    pred.type === 'CallExpression' &&
+    pred.callee.type === 'Identifier' &&
+    pred.callee.name === 'hasOwnProperty' &&
+    pred.arguments.length === 1
+  ) {
+    const arg = pred.arguments[0];
+    const strVal = extractStringLiteral(arg);
+    if (strVal !== null) return `{ hasOwn: ${JSON.stringify(strVal)} }`;
+    const intVal = extractIntLiteral(arg);
+    if (intVal !== null && intVal >= 0 && intVal < 4294967296) return `{ hasOwn: ${intVal} }`;
+    if (arg.type === 'XMLQualifiedIdentifier') {
+      return `{ hasOwn: ${emitQualifiedNode(arg, source, errIndex, helpers)} }`;
     }
-    if (pred.left.type === 'XMLWildcard') {
-      return `{ child: "*", equals: ${rhs} }`;
+    syntaxError(CLOSED_FILTER_ERR, source, errIndex);
+  }
+  if (pred.type === 'BinaryExpression' && FILTER_REL_OPS.has(pred.operator)) {
+    let lhs = pred.left;
+    let op = pred.operator;
+
+    let rhsStr = extractStringLiteral(pred.right);
+    let rhsInt = extractIntLiteral(pred.right);
+    if (rhsStr === null && rhsInt === null) {
+      const lhsStr = extractStringLiteral(lhs);
+      const lhsInt = extractIntLiteral(lhs);
+      if (lhsStr !== null || lhsInt !== null) {
+        rhsStr = lhsStr;
+        rhsInt = lhsInt;
+        lhs = pred.right;
+        op = flipRelOp(op);
+      }
+    }
+
+    if (rhsStr !== null && (op === '==' || op === '!=')) {
+      const lit = JSON.stringify(rhsStr);
+      if (lhs.type === 'Identifier' && lhs.name === 'localName') {
+        return op === '==' ? `{ localName: ${lit} }` : `{ not: { localName: ${lit} } }`;
+      }
+      if (lhs.type === 'Identifier' && lhs.name === 'nodeKind') {
+        return op === '==' ? `{ kind: ${lit} }` : `{ not: { kind: ${lit} } }`;
+      }
+      const path = extractFilterPath(lhs, source, errIndex, helpers);
+      if (path) {
+        if (op === '==' && path.length === 1 && path[0].kind === 'child' && path[0].plainName !== null) {
+          return `{ child: ${JSON.stringify(path[0].plainName)}, equals: ${lit} }`;
+        }
+        if (op === '==' && path.length === 1 && path[0].kind === 'attr' && path[0].plainAttr !== null) {
+          return `{ attr: ${JSON.stringify(path[0].plainAttr)}, equals: ${lit} }`;
+        }
+        return `{ path: ${formatFilterPath(path)}, op: ${JSON.stringify(op)}, value: ${lit} }`;
+      }
+    }
+
+    if (rhsInt !== null) {
+      const lenPath = extractLengthPath(lhs, source, errIndex, helpers);
+      if (lenPath !== null) {
+        return `{ path: ${formatFilterPath(lenPath)}, lengthOp: ${JSON.stringify(op)}, value: ${rhsInt} }`;
+      }
+      const path = extractFilterPath(lhs, source, errIndex, helpers);
+      if (path) {
+        return `{ path: ${formatFilterPath(path)}, op: ${JSON.stringify(op)}, value: ${rhsInt} }`;
+      }
     }
   }
   syntaxError(CLOSED_FILTER_ERR, source, errIndex);
@@ -172,24 +370,28 @@ function lowerFilterPredicate(pred, source, errIndex) {
  * §11.1.2 Classify a QualifiedIdentifier's namespace expression.
  * Returns `'namespace'` when it must be wrapped in `new Namespace(...)`,
  * `'direct'` when passed straight to `new QName(ns, local)`.
+ *
+ * Proved shapes (dafny/Identifiers.dfy#QualifiedIdentifier):
+ *   - `*::local` → QualAnyName (handled before this helper)
+ *   - `null::local` → QualNull ('direct' → new QName(null, local))
+ *   - `"uri"::local` → QualString ('namespace' → new QName(new Namespace(s), local))
+ *   - `new QName(...)::local` (0 args, string, "*", or 2 args) → QualQName ('namespace')
+ *   - `ns::local` (Namespace, QName, or string variable) → 'direct'
  */
 function classifyQualNamespace(nsNode, source, errIndex) {
   if (nsNode.type === 'Literal' && nsNode.value === null) {
-    syntaxError(QUAL_ERR, source, errIndex);
+    return 'direct';
   }
   if (isStringLiteralNode(nsNode) || nsNode.type === 'TemplateLiteral' || nsNode.type === 'XMLQualifiedIdentifier') {
     return 'namespace';
   }
   if (nsNode.type === 'NewExpression' && nsNode.callee.type === 'Identifier' && nsNode.callee.name === 'QName') {
     const args = nsNode.arguments;
-    if (args.length === 0) syntaxError(QUAL_ERR, source, errIndex);
     if (args.length === 1) {
       const first = args[0];
-      const isNull = first.type === 'Literal' && first.value === null;
-      const isNonStarString =
-        (isStringLiteralNode(first) || first.type === 'TemplateLiteral') &&
-        !isStarStringNode(first);
-      if (isNull || isNonStarString) syntaxError(QUAL_ERR, source, errIndex);
+      if (first.type === 'Literal' && first.value === null) {
+        syntaxError(QUAL_ERR, source, errIndex);
+      }
     }
     return 'namespace';
   }
@@ -303,6 +505,22 @@ function createHelperResolver(ast) {
       case 'XMLListLiteral':
         for (const part of node.parts) {
           if (part.type === 'hole') scanNode(part.expression);
+        }
+        return;
+      case 'XMLChildQualifiedExpression':
+        if (typeof node.namespace === 'string') allIdents.add(node.namespace);
+        scanNode(node.object);
+        return;
+      case 'XMLDescendantExpression':
+      case 'XMLAttributeExpression':
+        if (node.qualified && typeof node.qualified.namespace === 'string') {
+          allIdents.add(node.qualified.namespace);
+        }
+        scanNode(node.object);
+        return;
+      case 'XMLAttributeIdentifier':
+        if (node.qualified && typeof node.qualified.namespace === 'string') {
+          allIdents.add(node.qualified.namespace);
         }
         return;
       default:
@@ -464,22 +682,37 @@ function runTransform(source) {
 
       case 'XMLAttributeExpression': {
         visit(node.object);
-        const call = node.property === '*'
-          ? '.attributes()'
-          : `.attribute(${JSON.stringify(node.property)})`;
+        let call;
+        if (node.qualified) {
+          call = `.attribute(${emitQualifiedParts(node.qualified.namespace, node.qualified.local, helpers)})`;
+        } else {
+          call = node.property === '*'
+            ? '.attributes()'
+            : `.attribute(${JSON.stringify(node.property)})`;
+        }
         ms.overwrite(node.operatorStart, node.end, call, { contentOnly: true });
         return;
       }
 
       case 'XMLDescendantExpression': {
         visit(node.object);
-        ms.overwrite(node.operatorStart, node.end, `.descendants(${JSON.stringify(node.property)})`, { contentOnly: true });
+        const call = node.qualified
+          ? `.descendants(${emitQualifiedParts(node.qualified.namespace, node.qualified.local, helpers)})`
+          : `.descendants(${JSON.stringify(node.property)})`;
+        ms.overwrite(node.operatorStart, node.end, call, { contentOnly: true });
+        return;
+      }
+
+      case 'XMLChildQualifiedExpression': {
+        visit(node.object);
+        const call = `.child(${emitQualifiedParts(node.namespace, node.local, helpers)})`;
+        ms.overwrite(node.operatorStart, node.end, call, { contentOnly: true });
         return;
       }
 
       case 'XMLFilterExpression': {
         visit(node.object);
-        const lowered = lowerFilterPredicate(node.predicate, source, node.operatorStart);
+        const lowered = lowerFilterPredicate(node.predicate, source, node.operatorStart, helpers);
         ms.overwrite(node.operatorStart, node.end, `.filter(${lowered})`, { contentOnly: true });
         return;
       }

@@ -74,7 +74,7 @@ Prefixes are not preserved: an E5X `QName` is a uri and a local name.
 
 ## Filters (`.( )`)
 
-Only these filter forms run.
+Verified compositional `FilterExpr` forms:
 
 | E5X | XPath 3.1 |
 |---|---|
@@ -84,11 +84,13 @@ Only these filter forms run.
 | `list.(nodeKind == "attribute")` | `$list[self::attribute()]` |
 | `list.(nodeKind == "comment")` | `$list[self::comment()]` |
 | `list.(nodeKind == "processing-instruction")` | `$list[self::processing-instruction()]` |
-| `order.(item == "Tea")` | `$order[item = 'Tea']` |
+| `order.(item == "Tea")` / `order.(@id == "1")` | `$order[item = 'Tea']` / `$order[@id = '1']` |
+| `order.(meta.@code == "A" && price > 10)` | `$order[meta/@code = 'A' and xs:integer(price) > 10]` |
+| `order.(tag.length() >= 2 \|\| !hasOwnProperty("@hidden"))` | `$order[count(tag) >= 2 or not(@hidden)]` |
 | `list.(true)` | `$list` |
 | `list.(false)` | `()` |
 
-Arbitrary predicates such as `order.(x > 1)` are a syntax error.
+Arbitrary JS filter predicates outside this verified DSL (such as `order.(fn(x))`, `order.(a + b == 3)`, or non-integer floats `order.(price > 1.5)`) are a syntax error.
 
 ## Inspection
 
@@ -134,4 +136,4 @@ E4X edits the tree in place. XPath 3.1 is read-only; the closest equivalent is X
 
 ## Not supported
 
-Not part of E5X, so no mapping is given: arbitrary filter predicates, `for each` bodies relying on `break`, `continue`, or labels, prefix preservation, numeric-named descendant walks, and `::` with `null`.
+Not part of E5X, so no mapping is given: arbitrary JS filter expressions outside the verified `FilterExpr` DSL, `for each` bodies relying on `break`, `continue`, or labels, prefix preservation, canonical uint32 descendant walks, and `::` with `new QName(null)`.

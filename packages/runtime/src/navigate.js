@@ -1,75 +1,28 @@
 'use strict';
 
 // Navigation that refines the proved read surface.
-// A plain descendant name is ToXMLNameString: new QName(s) with the walked uri.
-// 1.0, 0x10, and 1e2 stay residue and are not turned into a child query.
-// child() accepts a canonical digit string only.
+// A plain name is ToXMLNameString (§10.6.1 step 3): new QName(s) with the walked uri.
+// Non-canonical numeric spellings ("1.0", "0x10", "1e2") cannot equal ToString(ToUint32(s))
+// (Convert.dfy#NonCanonicalNeverMatchesUint32) and resolve through getDefaultNamespace().
 
 const { QName } = require('./QName');
 const { hasNameUri, elementUri, attributeUri } = require('./nameuri');
 
 const FILTER_MSG =
   'E5X: filter accepts { true: true }, { false: true }, { kind }, { localName }, ' +
-  'or { child, equals }. Other tests use for...of or toArray().';
+  '{ child, equals }, { attr, equals }, { hasOwn }, { not }, { and }, { or }, ' +
+  'or { path, op|lengthOp, value }. Other tests use for...of or toArray().';
 
 const NODE_KINDS = new Set([
   'element', 'attribute', 'text', 'comment', 'processing-instruction'
 ]);
 
+const REL_OPS = new Set(['==', '!=', '<', '<=', '>', '>=']);
+
 // ECMA-357 §10.6.1 step 1, §13.4.4.6 step 1; ECMA-262 §7.1.7 ToUint32:
 // canonical decimal uint32 string in [0, 2^32 - 1].
 function isCanonicalDigits(s) {
   return typeof s === 'string' && /^(0|[1-9]\d*)$/.test(s) && Number(s) < 4294967296;
-}
-
-function isDigitChar(c) {
-  return c >= '0' && c <= '9';
-}
-
-function isHexChar(c) {
-  return isDigitChar(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-}
-
-function allDigits(s) {
-  for (let i = 0; i < s.length; i++) {
-    if (!isDigitChar(s[i])) return false;
-  }
-  return true;
-}
-
-function allHexDigits(s) {
-  for (let i = 0; i < s.length; i++) {
-    if (!isHexChar(s[i])) return false;
-  }
-  return true;
-}
-
-function digitRun(s) {
-  let n = 0;
-  while (n < s.length && isDigitChar(s[n])) n++;
-  return n;
-}
-
-function exponentTail(s) {
-  if (s.length < 2 || (s[0] !== 'e' && s[0] !== 'E')) return false;
-  if ((s[1] === '+' || s[1] === '-') && s.length >= 3 && allDigits(s.slice(2))) return true;
-  return isDigitChar(s[1]) && allDigits(s.slice(1));
-}
-
-// Convert.dfy OtherNumericSpelling. "00" and "element" are not this spelling.
-function otherNumericSpelling(s) {
-  if (s.length >= 3 && s[0] === '0' && (s[1] === 'x' || s[1] === 'X') && allHexDigits(s.slice(2))) {
-    return true;
-  }
-  const n = digitRun(s);
-  if (n === s.length) return false;
-  if (s[n] === '.') {
-    const after = s.slice(n + 1);
-    const m = digitRun(after);
-    return (n > 0 || m > 0) &&
-      (m === after.length || (m < after.length && exponentTail(after.slice(m))));
-  }
-  return n > 0 && exponentTail(s.slice(n));
 }
 
 function canonicalInRange(s, length) {
@@ -123,10 +76,9 @@ function descendantKey(name) {
   if (typeof name !== 'string') {
     throw new TypeError('E5X: descendants expects no name, a string, or a QName.');
   }
-  // ToXMLNameString. A canonical integer is step 1. "@..." is step 2.
-  // "*" is QName(None, "*"). A numeric spelling stays residue. Any other
-  // string is new QName(s): the uri is the walked namespace, and Some("")
-  // is not a null uri.
+  // ToXMLNameString (§10.6.1): canonical uint32 is step 1 TypeError; "@..." is
+  // step 2; "*" is QName(None, "*"); any other string (including "1.0", "0x10",
+  // "1e2") is step 3 new QName(s) with the walked default namespace uri.
   if (isCanonicalDigits(name)) {
     throw new TypeError('E5X: descendants rejects a canonical integer name.');
   }
@@ -134,11 +86,6 @@ function descendantKey(name) {
     return { kind: 'attr', localName: name.slice(1), uri: '' };
   }
   if (name === '*') return { kind: 'child', localName: '*', uri: null };
-  if (otherNumericSpelling(name)) {
-    throw new TypeError(
-      'E5X: descendants does not query a numeric spelling such as 1.0, 0x10, or 1e2.'
-    );
-  }
   const walked = require('./settings').getDefaultNamespace();
   return { kind: 'child', localName: name, uri: walked.uri };
 }
@@ -273,11 +220,6 @@ function childQueryKey(propertyName) {
   }
   if (propertyName === '*') {
     return { kind: 'child', localName: '*', uri: null };
-  }
-  if (otherNumericSpelling(propertyName)) {
-    throw new TypeError(
-      'E5X: child does not query a numeric spelling such as 1.0, 0x10, or 1e2.'
-    );
   }
   const walked = require('./settings').getDefaultNamespace();
   return { kind: 'child', localName: propertyName, uri: walked.uri };
@@ -552,11 +494,6 @@ function hasOwnKey(propertyName) {
   if (s === '*') {
     return { kind: 'child', localName: '*', uri: null, explicitQName: false };
   }
-  if (otherNumericSpelling(s)) {
-    throw new TypeError(
-      'E5X: hasOwnProperty does not query a numeric spelling such as 1.0, 0x10, or 1e2.'
-    );
-  }
   const walked = require('./settings').getDefaultNamespace();
   return { kind: 'child', localName: s, uri: walked.uri, explicitQName: false };
 }
@@ -651,6 +588,97 @@ function isChildQueryName(name) {
   return true;
 }
 
+// ECMA-262 §7.1.4.1.1 StringToNumber (signed decimal integer subset),
+// refining dafny/Accessors.dfy#ParseSignedInt.
+function parseSignedInt(s) {
+  const t = s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+  if (t === '') return 0n;
+  if (/^[+-]?\d+$/.test(t)) {
+    return BigInt(t[0] === '+' ? t.slice(1) : t);
+  }
+  return null;
+}
+
+function evalRelOp(op, a, b) {
+  switch (op) {
+    case '==': return a === b;
+    case '!=': return a !== b;
+    case '<': return a < b;
+    case '<=': return a <= b;
+    case '>': return a > b;
+    case '>=': return a >= b;
+    default: return false;
+  }
+}
+
+function parseFilterStep(step) {
+  if (step === null || typeof step !== 'object' || Array.isArray(step)) {
+    throw new TypeError(FILTER_MSG);
+  }
+  const keys = Object.keys(step);
+  if (keys.length !== 1) throw new TypeError(FILTER_MSG);
+  if (keys[0] === 'child') {
+    const c = step.child;
+    if (c instanceof QName) {
+      return { kind: 'child', localName: c.localName, uri: c.uri, explicitQName: true };
+    }
+    if (isChildQueryName(c)) {
+      return { kind: 'child', localName: c, uri: null, explicitQName: false };
+    }
+    throw new TypeError(FILTER_MSG);
+  }
+  if (keys[0] === 'attr') {
+    const a = step.attr;
+    if (a instanceof QName) {
+      return { kind: 'attr', localName: a.localName, uri: a.uri };
+    }
+    if (typeof a === 'string' && a !== '') {
+      return { kind: 'attr', localName: a, uri: '' };
+    }
+    throw new TypeError(FILTER_MSG);
+  }
+  throw new TypeError(FILTER_MSG);
+}
+
+function parseFilterPath(path) {
+  if (!Array.isArray(path)) throw new TypeError(FILTER_MSG);
+  return path.map(parseFilterStep);
+}
+
+function evalFilterPath(xml, steps) {
+  const { XMLList } = require('./XMLList');
+  let items = [xml];
+  for (const step of steps) {
+    const next = [];
+    for (const item of items) {
+      if (step.kind === 'attr') {
+        next.push(...attributesNamed(item, step.localName, step.uri).toArray());
+      } else {
+        const node = item.domNode;
+        if (node.nodeType !== 1) continue;
+        const { XML } = require('./XML');
+        for (const c of Array.from(node.childNodes)) {
+          if (step.localName === '*') {
+            if (step.uri === null) {
+              next.push(new XML(c));
+            } else if (c.nodeType === 1 && elementUriMatches(c, step.uri, step.explicitQName)) {
+              next.push(new XML(c));
+            }
+          } else if (
+            c.nodeType === 1 &&
+            c.localName === step.localName &&
+            elementUriMatches(c, step.uri, step.explicitQName)
+          ) {
+            next.push(new XML(c));
+          }
+        }
+      }
+    }
+    items = next;
+  }
+  return new XMLList(items);
+}
+
 function parseFilter(test) {
   if (test === null || typeof test !== 'object' || Array.isArray(test)) {
     throw new TypeError(FILTER_MSG);
@@ -661,6 +689,34 @@ function parseFilter(test) {
       throw new TypeError(FILTER_MSG);
     }
     return { type: 'childEquals', child: test.child, equals: test.equals };
+  }
+  if (keys.length === 2 && keys.includes('attr') && keys.includes('equals')) {
+    if (typeof test.equals !== 'string') throw new TypeError(FILTER_MSG);
+    const step = parseFilterStep({ attr: test.attr });
+    return { type: 'pathEqString', path: [step], value: test.equals };
+  }
+  if (keys.length === 3 && keys.includes('path') && keys.includes('op') && keys.includes('value')) {
+    const steps = parseFilterPath(test.path);
+    const op = test.op;
+    if (typeof op !== 'string' || !REL_OPS.has(op)) throw new TypeError(FILTER_MSG);
+    if (typeof test.value === 'string') {
+      if (op === '==') return { type: 'pathEqString', path: steps, value: test.value };
+      if (op === '!=') return { type: 'not', inner: { type: 'pathEqString', path: steps, value: test.value } };
+      throw new TypeError(FILTER_MSG);
+    }
+    if (typeof test.value === 'number' && Number.isSafeInteger(test.value)) {
+      return { type: 'pathCmpInt', path: steps, op, value: BigInt(test.value), valueStr: String(test.value) };
+    }
+    throw new TypeError(FILTER_MSG);
+  }
+  if (keys.length === 3 && keys.includes('path') && keys.includes('lengthOp') && keys.includes('value')) {
+    const steps = parseFilterPath(test.path);
+    const op = test.lengthOp;
+    if (typeof op !== 'string' || !REL_OPS.has(op)) throw new TypeError(FILTER_MSG);
+    if (typeof test.value !== 'number' || !Number.isSafeInteger(test.value)) {
+      throw new TypeError(FILTER_MSG);
+    }
+    return { type: 'pathLengthCmp', path: steps, op, value: BigInt(test.value) };
   }
   if (keys.length !== 1) throw new TypeError(FILTER_MSG);
   const key = keys[0];
@@ -677,27 +733,67 @@ function parseFilter(test) {
   if (key === 'localName' && typeof test.localName === 'string') {
     return { type: 'localName', localName: test.localName };
   }
+  if (key === 'not') {
+    return { type: 'not', inner: parseFilter(test.not) };
+  }
+  if (key === 'and') {
+    if (!Array.isArray(test.and) || test.and.length === 0) throw new TypeError(FILTER_MSG);
+    return { type: 'and', items: test.and.map(parseFilter) };
+  }
+  if (key === 'or') {
+    if (!Array.isArray(test.or) || test.or.length === 0) throw new TypeError(FILTER_MSG);
+    return { type: 'or', items: test.or.map(parseFilter) };
+  }
+  if (key === 'hasOwn') {
+    return { type: 'hasOwn', key: hasOwnKey(test.hasOwn) };
+  }
   throw new TypeError(FILTER_MSG);
 }
 
 function holds(test, xml) {
-  if (test.type === 'true') return true;
-  if (test.type === 'false') return false;
-  if (test.type === 'kind') return xml.nodeKind() === test.kind;
-  if (test.type === 'childEquals') {
-    const got = xml._get(test.child);
-    return got.length() === 1 && containsValue(got.item(0), test.equals);
+  switch (test.type) {
+    case 'true': return true;
+    case 'false': return false;
+    case 'kind': return xml.nodeKind() === test.kind;
+    case 'localName': return xml.nodeKind() === 'element' && xml.localName() === test.localName;
+    case 'childEquals': {
+      const got = xml._get(test.child);
+      return got.length() === 1 && containsValue(got.item(0), test.equals);
+    }
+    case 'not': return !holds(test.inner, xml);
+    case 'and': return test.items.every(sub => holds(sub, xml));
+    case 'or': return test.items.some(sub => holds(sub, xml));
+    case 'hasOwn': return xmlHasKey(xml, test.key);
+    case 'pathEqString': {
+      const got = evalFilterPath(xml, test.path);
+      return got.length() === 1 && containsValue(got.item(0), test.value);
+    }
+    case 'pathCmpInt': {
+      const got = evalFilterPath(xml, test.path);
+      if (test.op === '==') {
+        return got.length() === 1 && containsValue(got.item(0), test.valueStr);
+      }
+      if (test.op === '!=') {
+        return !(got.length() === 1 && containsValue(got.item(0), test.valueStr));
+      }
+      const parsed = parseSignedInt(got.toString());
+      return parsed !== null && evalRelOp(test.op, parsed, test.value);
+    }
+    case 'pathLengthCmp': {
+      const got = evalFilterPath(xml, test.path);
+      return evalRelOp(test.op, BigInt(got.length()), test.value);
+    }
+    default: return false;
   }
-  return xml.nodeKind() === 'element' && xml.localName() === test.localName;
 }
 
 /**
  * @ecma357 §11.2.4 XML filtering predicate operator
- * @proof dafny/Accessors.dfy#FilterAccessor
+ * @proof dafny/Accessors.dfy#FilterAccessorExpr
  * @proof-status proven
  * @oracle-test oracle/test/internal.test.js
  * @param {import('./XML').XML} xml
- * @param {object} test
+ * @param {import('./index').XmlFilter} test
  * @returns {import('./XMLList').XMLList}
  */
 function filterXml(xml, test) {
@@ -708,11 +804,11 @@ function filterXml(xml, test) {
 
 /**
  * @ecma357 §11.2.4 XML filtering predicate operator
- * @proof dafny/Accessors.dfy#FilterAccessor
+ * @proof dafny/Accessors.dfy#FilterAccessorExpr
  * @proof-status proven
  * @oracle-test oracle/test/internal.test.js
  * @param {import('./XMLList').XMLList} list
- * @param {object} test
+ * @param {import('./index').XmlFilter} test
  * @returns {import('./XMLList').XMLList}
  */
 function filterList(list, test) {
@@ -791,9 +887,6 @@ function elementsKey(name) {
   if (name.startsWith('@')) {
     return { kind: 'none' };
   }
-  if (otherNumericSpelling(name)) {
-    throw new TypeError('E5X: elements does not query a numeric spelling such as 1.0, 0x10, or 1e2.');
-  }
   const walked = require('./settings').getDefaultNamespace();
   return { kind: 'element', localName: name, uri: walked.uri, explicitQName: false };
 }
@@ -856,11 +949,6 @@ function piKey(name) {
     throw new TypeError('E5X: processingInstructions rejects a canonical uint32 integer name.');
   }
   if (name.startsWith('@')) return { kind: 'none' };
-  if (otherNumericSpelling(name)) {
-    throw new TypeError(
-      'E5X: processingInstructions does not query a numeric spelling such as 1.0, 0x10, or 1e2.'
-    );
-  }
   return { kind: 'pi', target: name };
 }
 

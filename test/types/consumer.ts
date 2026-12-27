@@ -62,6 +62,7 @@ const q1: QName = new QName('item');
 const q2: QName = new QName(ns2, 'item');
 const q3: QName = new QName(null, 'item');
 const q4: QName = new QName(q2);
+const q5: QName = new QName(q2, 'local');
 const qUri: string | null = q2.uri;
 const qLocal: string = q2.localName;
 const qStr: string = q2.toString();
@@ -94,8 +95,18 @@ const filter2: XmlFilter = { kind: 'element' };
 const filter3: XmlFilter = { true: true };
 const filter4: XmlFilter = { false: true };
 const filter5: XmlFilter = { child: 'name', equals: 'Tea' };
+const filter6: XmlFilter = {
+  and: [
+    { attr: 'id', equals: '1' },
+    { not: { hasOwn: '@hidden' } },
+    { path: [{ child: q2 }], op: '>=', value: 10 },
+    { path: [{ child: 'tag' }], lengthOp: '>', value: 0 }
+  ]
+};
 const filtered: XMLList = doc.filter(filter1);
 const filteredList: XMLList = list.filter(filter5);
+const filteredExpr: XMLList = list.filter(filter6);
+void [q5, filteredExpr];
 const propNames: string[] = doc.propertyNames();
 const xmlStr: string = doc.toXMLString();
 const plainStr: string = doc.toString();

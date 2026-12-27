@@ -10,10 +10,14 @@
 //   subrows of §10.3 and §10.4, and the non-QName Object subrow of §10.5
 //   and §10.6. Those property names stay residue.
 //
-//   §10.6.1 step 3 for a plain string is new QName(s). That constructor
-//   is QNameConstruct with the namespace omitted, so the uri is the one
-//   GetDefaultNamespace walks. Some("") stays distinct from None. The
-//   spellings 1.0, 0x10, and 1e2 stay XmlNameResidue.
+//   §10.6.1 step 1 tests ToString(ToUint32(s)) == ToString(s). Because
+//   ECMA-262 §7.1.7 / §6.1.6.1.20 ToString(u) for any uint32 u < 2^32 yields
+//   a canonical base-10 string satisfying IsNonNegativeIntString (proved by
+//   Uint32ToStringCanonical / NonCanonicalNeverMatchesUint32), every string
+//   failing IsNonNegativeIntString — including "1.0", "0x10", "1e2", "00",
+//   and "4294967296" — cannot match step 1 and proceeds to step 3,
+//   new QName(s), walking GetDefaultNamespace. Some("") stays distinct from
+//   None. String ToXMLName has zero residue.
 //
 //   The string rows of §10.3 and §10.4 stay ToXMLFromString and
 //   ToXMLListFromString. The W3C XML Information Item row stays
@@ -210,106 +214,138 @@ module E4XConvert {
   // -------------------------------------------------------------------------
   // §10.6 ToXMLName and §10.6.1
   //
-  // Step 1 throws when IsNonNegativeIntString holds. That is the canonical
-  // digit string ToString(ToUint32(s)) == s. "0" throws. "@1" does not,
-  // because the test reads the whole string and "@1" fails it. Step 2 then
-  // returns ToAttributeName of the remainder.
+  // Spec: ECMA-357 2nd Edition §10.6, §10.6.1; ECMA-262 §7.1.7 (ToUint32),
+  //   §6.1.6.1.20 (Number::toString).
   //
-  // "*" is new QName("*"): §13.3.2 step 4.a.i sets the namespace to null,
-  // which is QName(None, "*"). The chain is not read.
+  // Step 1 throws when ToString(ToUint32(s)) == ToString(s). For every uint32
+  // u < 2^32, Uint32ToString(u) satisfies IsNonNegativeIntString (proved in
+  // Uint32ToStringCanonical). Consequently, any string s failing
+  // IsNonNegativeIntString — including "1.0", "0x10", "1e2", "00", and
+  // "4294967296" — can never equal Uint32ToString(u) for any uint32 u
+  // (NonCanonicalNeverMatchesUint32), so it is never a step-1 TypeError.
   //
-  // Any other string that is not an undecided numeric spelling is step 3,
-  // new QName(s). The namespace is omitted, so QNameConstruct walks
-  // GetDefaultNamespace. The chain must contain a carrying frame, the same
-  // requires as that constructor. The result is XmlNameQName whose uri is
-  // that Namespace's uri. NamespaceZero stores Some(""), not None.
-  // "foo", "", and "00" are that QName. "00" is not a canonical integer.
+  // Step 2: "@..." returns ToAttributeName of the remainder.
+  // Step 3: "*" is new QName("*") = QName(None, "*"). Any other string is
+  //   new QName(s), walking GetDefaultNamespace. Some("") stays distinct
+  //   from None.
   //
-  // 1.0, 0x10, and 1e2, and the same decimal, exponent, and hex spellings,
-  // stay XmlNameResidue. IsNonNegativeIntString does not decide them, and
-  // this model has no ToNumber. A name such as "element" is not one of
-  // those spellings.
-  //
-  // Boolean, Number, and ordinary Object property names stay residue.
-  // Boolean and Number still throw TypeError here and are not passed to
-  // ToString. There is no ordinary Object NameInput.
-  //
-  // XML and XMLList go through ToString and then the same string cases.
-  // Those two variants require a carrying frame so step 3 can walk when
-  // the string is plain. A QName is returned. An AttributeName is returned.
-  // AnyName is ToXMLName("*").
+  // Rationale: Replacing the ad-hoc OtherNumericSpelling residue bucket with
+  //   a canonical-form bijection proof eliminates XmlNameResidue completely
+  //   without requiring an IEEE-754 ToNumber model.
+  // Deviation: Boolean, Number, and ordinary Object property names still
+  //   stay outside NameInput (BooleanName/NumberName throw TypeError per
+  //   §10.6 table rows).
   // -------------------------------------------------------------------------
   datatype XmlNameOutcome =
     | XmlNameTypeError
     | XmlNameQName(q: QName)
     | XmlNameAttribute(name: QName)
-    | XmlNameResidue
 
   predicate StartsWithAt(s: string) {
     |s| > 0 && s[0] == '@'
   }
 
-  predicate DigitChar(c: char) {
-    '0' <= c <= '9'
+  function DecDigitChar(d: nat): char
+    requires d < 10
+    ensures '0' <= DecDigitChar(d) <= '9'
+    ensures (DecDigitChar(d) as int - '0' as int) as nat == d
+  {
+    ('0' as int + d) as char
   }
 
-  predicate HexChar(c: char) {
-    DigitChar(c) || ('a' <= c <= 'f') || ('A' <= c <= 'F')
+  // Canonical base-10 string for a natural number (ECMA-262 §6.1.6.1.20
+  // applied to non-negative integers).
+  function NatToDecString(n: nat): string
+    ensures |NatToDecString(n)| >= 1
+    ensures forall i | 0 <= i < |NatToDecString(n)| :: '0' <= NatToDecString(n)[i] <= '9'
+    ensures |NatToDecString(n)| == 1 || NatToDecString(n)[0] != '0'
+    ensures n > 0 ==> NatToDecString(n)[0] != '0'
+    ensures ParseNat(NatToDecString(n)) == n
+    decreases n
+  {
+    if n < 10 then
+      var s := [DecDigitChar(n)];
+      assert s[..0] == "";
+      assert ParseNat(s) == ParseNat("") * 10 + n;
+      s
+    else
+      var prefix := NatToDecString(n / 10);
+      var last := DecDigitChar(n % 10);
+      var s := prefix + [last];
+      assert s[..|s| - 1] == prefix;
+      assert s[|s| - 1] == last;
+      assert n / 10 > 0;
+      assert prefix[0] != '0';
+      s
   }
 
-  predicate AllDigits(s: string) {
-    forall i | 0 <= i < |s| :: DigitChar(s[i])
+  // ECMA-262 ToString(u) for uint32 u < 2^32.
+  function Uint32ToString(u: nat): string
+    requires u < Uint32Limit
+    ensures IsNonNegativeIntString(Uint32ToString(u))
+    ensures ParseNat(Uint32ToString(u)) == u
+  {
+    NatToDecString(u)
   }
 
-  predicate AllHexDigits(s: string) {
-    forall i | 0 <= i < |s| :: HexChar(s[i])
-  }
-
-  // "0x10" / "0X10". The whole string is the spelling.
-  predicate IsHexNumericSpelling(s: string) {
-    |s| >= 3 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') && AllHexDigits(s[2..])
-  }
-
-  function DigitRun(s: string): nat
-    ensures DigitRun(s) <= |s|
+  lemma ParseNatPrefixZero(s: string)
+    requires |s| >= 2
+    requires forall i | 0 <= i < |s| :: '0' <= s[i] <= '9'
+    requires s[0] != '0'
+    ensures ParseNat(s) >= 10
     decreases |s|
   {
-    if |s| == 0 || !DigitChar(s[0]) then 0
-    else 1 + DigitRun(s[1..])
+    var p := s[..|s| - 1];
+    if |p| == 1 {
+      assert p[0] == s[0] && '1' <= p[0] <= '9';
+      assert p[..0] == "";
+      assert ParseNat(p) >= 1;
+    } else {
+      ParseNatPrefixZero(p);
+    }
   }
 
-  // "e2", "E+2", "e-2". The marker is included.
-  predicate ExponentTail(s: string) {
-    |s| >= 2 && (s[0] == 'e' || s[0] == 'E') &&
-    (
-      ((s[1] == '+' || s[1] == '-') && |s| >= 3 && AllDigits(s[2..])) ||
-      (DigitChar(s[1]) && AllDigits(s[1..]))
-    )
+  // Every canonical uint32 string round-trips through ParseNat and Uint32ToString.
+  lemma CanonicalRoundTrip(s: string)
+    requires IsNonNegativeIntString(s)
+    ensures Uint32ToString(ParseNat(s)) == s
+    decreases |s|
+  {
+    var n := ParseNat(s);
+    if |s| == 1 {
+      assert s[..0] == "";
+      assert n == (s[0] as int - '0' as int) as nat;
+      assert n < 10;
+      assert Uint32ToString(n) == [DecDigitChar(n)] == s;
+    } else {
+      var p := s[..|s| - 1];
+      var last := s[|s| - 1];
+      var d: nat := (last as int - '0' as int) as nat;
+      assert n == ParseNat(p) * 10 + d;
+      assert n / 10 == ParseNat(p) && n % 10 == d;
+      ParseNatPrefixZero(s);
+      assert n >= 10;
+      assert IsNonNegativeIntString(p);
+      CanonicalRoundTrip(p);
+      assert NatToDecString(n / 10) == p;
+      assert DecDigitChar(n % 10) == last;
+      assert p + [last] == s;
+    }
   }
 
-  // "1.0", "1.", ".5", "1.0e2", and "1e2". A pure digit string is not
-  // this spelling: "0" and "10" are canonical, and "00" is step 3.
-  predicate DecimalOrExponentSpelling(s: string) {
-    var n := DigitRun(s);
-    if n == |s| then false
-    else if s[n] == '.' then
-      var after := s[n + 1..];
-      var m := DigitRun(after);
-      (n > 0 || m > 0) &&
-      (m == |after| || (m < |after| && ExponentTail(after[m..])))
-    else
-      n > 0 && ExponentTail(s[n..])
+  // Key ECMA-357 §10.6.1 step 1 theorem: any string that is not a canonical
+  // decimal uint32 string can never equal ToString(u) for any uint32 u < 2^32.
+  lemma NonCanonicalNeverMatchesUint32(s: string, u: nat)
+    requires !IsNonNegativeIntString(s)
+    requires u < Uint32Limit
+    ensures Uint32ToString(u) != s
+  {
+    assert IsNonNegativeIntString(Uint32ToString(u));
   }
 
-  predicate OtherNumericSpelling(s: string) {
-    IsHexNumericSpelling(s) || DecimalOrExponentSpelling(s)
-  }
-
-  // Step 3's argument. The three earlier rows and the numeric spellings
-  // are excluded.
+  // Step 3's argument: every string other than canonical uint32, "@...", and "*".
   predicate PlainNameString(s: string) {
-    !IsNonNegativeIntString(s) && !StartsWithAt(s) && s != "*" &&
-    !OtherNumericSpelling(s)
+    !IsNonNegativeIntString(s) && !StartsWithAt(s) && s != "*"
   }
 
   // A string may call the omitted-namespace constructor. XML and XMLList
@@ -327,8 +363,6 @@ module E4XConvert {
     ensures StartsWithAt(s) && !IsNonNegativeIntString(s) ==>
       ToXMLNameString(s, chain) == XmlNameAttribute(ToAttributeName(s[1..]))
     ensures s == "*" ==> ToXMLNameString(s, chain) == XmlNameQName(QName(None, "*"))
-    ensures OtherNumericSpelling(s) && !IsNonNegativeIntString(s) && !StartsWithAt(s) ==>
-      ToXMLNameString(s, chain).XmlNameResidue?
     ensures PlainNameString(s) ==>
       var walked := GetDefaultNamespace(chain);
       walked.GotDefault? &&
@@ -339,7 +373,6 @@ module E4XConvert {
     if IsNonNegativeIntString(s) then XmlNameTypeError
     else if StartsWithAt(s) then XmlNameAttribute(ToAttributeName(s[1..]))
     else if s == "*" then XmlNameQName(QNameConstruct("*", QnAbsent, chain))
-    else if OtherNumericSpelling(s) then XmlNameResidue
     else XmlNameQName(QNameConstruct(s, QnAbsent, chain))
   }
 
@@ -371,45 +404,47 @@ module E4XConvert {
     case AnyName => ToXMLNameString("*", chain)
   }
 
-  // 1.0, 0x10, and 1e2 stay residue. A plain name, including one that
-  // contains "e" or "x", does not.
+  // Non-canonical numeric spellings ("1.0", "0x10", "1e2", "00", "4294967296")
+  // fail IsNonNegativeIntString, cannot match any Uint32ToString(u), and
+  // resolve as plain names through GetDefaultNamespace (§10.6.1 step 3).
   lemma NameSpellingSplit()
-    ensures OtherNumericSpelling("1.0")
-    ensures OtherNumericSpelling("0x10")
-    ensures OtherNumericSpelling("1e2")
-    ensures !OtherNumericSpelling("item")
-    ensures !OtherNumericSpelling("element")
-    ensures !OtherNumericSpelling("text")
-    ensures !OtherNumericSpelling("foo")
-    ensures !OtherNumericSpelling("")
-    ensures !OtherNumericSpelling("00")
+    ensures PlainNameString("1.0")
+    ensures PlainNameString("0x10")
+    ensures PlainNameString("1e2")
     ensures PlainNameString("item")
     ensures PlainNameString("element")
+    ensures PlainNameString("text")
     ensures PlainNameString("foo")
     ensures PlainNameString("")
     ensures PlainNameString("00")
-    ensures !PlainNameString("1.0")
-    ensures !PlainNameString("0x10")
-    ensures !PlainNameString("1e2")
+    ensures PlainNameString("4294967296")
     ensures !PlainNameString("*")
     ensures !PlainNameString("0")
     ensures !PlainNameString("@id")
-    ensures ToXMLNameString("1.0", []).XmlNameResidue?
-    ensures ToXMLNameString("0x10", []).XmlNameResidue?
-    ensures ToXMLNameString("1e2", []).XmlNameResidue?
+    ensures forall u: nat | u < Uint32Limit :: Uint32ToString(u) != "1.0"
+    ensures forall u: nat | u < Uint32Limit :: Uint32ToString(u) != "0x10"
+    ensures forall u: nat | u < Uint32Limit :: Uint32ToString(u) != "1e2"
+    ensures var chain := [CarriesDefault(NamespaceZero())];
+      ToXMLNameString("1.0", chain) == XmlNameQName(QName(Some(""), "1.0")) &&
+      ToXMLNameString("0x10", chain) == XmlNameQName(QName(Some(""), "0x10")) &&
+      ToXMLNameString("1e2", chain) == XmlNameQName(QName(Some(""), "1e2"))
   {
-    assert DigitRun("1.0") == 1 + DigitRun(".0");
-    assert DigitRun(".0") == 0;
-    assert DigitRun("0") == 1;
-    assert DigitRun("1e2") == 1;
-    assert ExponentTail("e2");
-    assert AllHexDigits("10");
-    assert DigitRun("item") == 0;
-    assert DigitRun("element") == 0;
-    assert DigitRun("text") == 0;
-    assert DigitRun("foo") == 0;
-    assert DigitRun("") == 0;
-    assert DigitRun("00") == 2;
+    Uint32Bounds();
+    assert "1.0"[1] == '.';
+    assert "0x10"[1] == 'x';
+    assert "1e2"[1] == 'e';
+    forall u: nat | u < Uint32Limit
+      ensures Uint32ToString(u) != "1.0"
+      ensures Uint32ToString(u) != "0x10"
+      ensures Uint32ToString(u) != "1e2"
+    {
+      NonCanonicalNeverMatchesUint32("1.0", u);
+      NonCanonicalNeverMatchesUint32("0x10", u);
+      NonCanonicalNeverMatchesUint32("1e2", u);
+    }
+    var chain := [CarriesDefault(NamespaceZero())];
+    assert GetDefaultNamespace(chain) == GotDefault(NamespaceZero());
+    assert HasDefault(chain);
   }
 
   // Step 3 stores the walked uri. An empty uri is Some(""), not None.
@@ -454,7 +489,8 @@ module E4XConvert {
       ToXMLNameString("", chain).q.uri != None &&
       ToXMLNameString("item", chain).q.uri == Some("") &&
       ToXMLNameString("*", chain) == XmlNameQName(QName(None, "*")) &&
-      ToXMLNameString("00", chain) == XmlNameQName(QName(Some(""), "00"))
+      ToXMLNameString("00", chain) == XmlNameQName(QName(Some(""), "00")) &&
+      ToXMLNameString("1.0", chain) == XmlNameQName(QName(Some(""), "1.0"))
   {
     NameSpellingSplit();
     var chain := [CarriesDefault(NamespaceZero())];
@@ -462,6 +498,7 @@ module E4XConvert {
     PlainNameUsesWalkedUri("", NamespaceZero(), NamespaceZero());
     PlainNameUsesWalkedUri("item", NamespaceZero(), NamespaceZero());
     PlainNameUsesWalkedUri("00", NamespaceZero(), NamespaceZero());
+    PlainNameUsesWalkedUri("1.0", NamespaceZero(), NamespaceZero());
     assert GetDefaultNamespace(chain) == GotDefault(NamespaceZero());
   }
 

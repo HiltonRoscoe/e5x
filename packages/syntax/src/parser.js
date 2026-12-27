@@ -17,13 +17,13 @@
 import { Parser, TokenType, tokContexts, tokTypes as tt, lineBreak, isIdentifierChar } from 'acorn';
 
 export const CLOSED_FILTER_ERR =
-  "E5X: this syntax is outside filter's closed tests (localName, nodeKind, true, false, and a child key compared with a string). Use for...of.";
+  "E5X: this syntax is outside filter's verified predicate DSL (localName, nodeKind, true, false, hasOwnProperty, !/&&/||, child/@attr paths with ==/!=/</<=/>/>= and length()). Use for...of.";
 
 export const FOR_EACH_ERR =
   'E5X: for each expects (lhs in expr) or (lhs of expr).';
 
 export const QUAL_ERR =
-  'E5X: :: with null, new QName(), or new QName(name) other than "*" is not rewritten. A string, *, and a QName use new QName.';
+  'E5X: :: with new QName(null) is not rewritten. Use null::local, *::local, a string, a Namespace, or a QName.';
 
 const e5xTokTypes = {
   descendant: new TokenType('..'),
@@ -372,15 +372,25 @@ export function e5xPlugin(BaseParser) {
       }
       if (this.type === e5xTokTypes.at && this._inXmlFilter > 0) {
         const node = this.startNode();
+        const opPos = this.start;
         this.next(); // consume '@'
-        node.name = this.parseXmlIdentOrStar('E5X: attribute identifier expects a name or "*".');
+        const ident = this.parseXmlIdentOrStar('E5X: attribute identifier expects a name or "*".', opPos);
+        if (this.type === e5xTokTypes.doubleColon) {
+          this.next(); // consume '::'
+          const local = this.parseXmlIdentOrStar('E5X: qualified identifier expects a local name.', opPos);
+          node.name = null;
+          node.qualified = { namespace: ident === '*' ? null : ident, local };
+        } else {
+          node.name = ident;
+          node.qualified = null;
+        }
         return this.finishNode(node, 'XMLAttributeIdentifier');
       }
       return super.parseExprAtom(refDestructuringErrors, forInit, forNew);
     }
 
     parseSubscript(base, startPos, startLoc, noCalls, maybeAsyncArrow, optionalChained, forInit) {
-      // §11.2.3 base..name / base..* / base..@attr / base..@*
+      // §11.2.3 base..name / base..* / base..ns::name / base..*::name / base..@attr / base..@*
       if (this.type === e5xTokTypes.descendant) {
         const opPos = this.start;
         const node = this.startNodeAt(startPos, startLoc);
@@ -390,31 +400,52 @@ export function e5xPlugin(BaseParser) {
         if (this.type === e5xTokTypes.at) {
           this.next(); // consume '@'
           const attr = this.parseXmlIdentOrStar('E5X: descendant accessor expects a name or "*".', opPos);
+          if (this.type === e5xTokTypes.doubleColon) {
+            this.e5xRaise(
+              this.start,
+              'E5X: qualified attribute descendant access (..@ns::name) is not supported; filter descendants or call attribute(new QName(...)).'
+            );
+          }
           node.property = '@' + attr;
+          node.qualified = null;
         } else {
-          node.property = this.parseXmlIdentOrStar('E5X: descendant accessor expects a name or "*".', opPos);
-        }
-        if (this.type === e5xTokTypes.doubleColon) {
-          this.e5xRaise(
-            this.start,
-            'E5X: qualified descendant access (..ns::name) is not supported; pass new QName(...) to descendants().'
-          );
+          const ident = this.parseXmlIdentOrStar('E5X: descendant accessor expects a name or "*".', opPos);
+          if (this.type === e5xTokTypes.doubleColon) {
+            this.next(); // consume '::'
+            const local = this.parseXmlIdentOrStar('E5X: qualified identifier expects a local name.', opPos);
+            node.property = null;
+            node.qualified = { namespace: ident === '*' ? null : ident, local };
+          } else {
+            node.property = ident;
+            node.qualified = null;
+          }
         }
         return this.finishNode(node, 'XMLDescendantExpression');
       }
 
-      // §11.1.2 expr::local / expr::*
+      // §11.1.2 expr::local / expr::* and §11.2.1 base.ns::local / base.ns::*
       if (this.type === e5xTokTypes.doubleColon) {
-        if (base.type === 'MemberExpression' && !base.computed && base.start === startPos) {
-          this.e5xRaise(
-            this.start,
-            'E5X: qualified property access (.ns::name) is not supported; pass new QName(...) to child() or parenthesize (obj.ns)::name.'
-          );
+        if (base.type === 'MemberExpression' && !base.computed && base.start === startPos &&
+            base.property.type === 'Identifier') {
+          const opPos = this.start;
+          const node = this.startNodeAt(startPos, startLoc);
+          node.object = base.object;
+          let dotPos = base.object.end;
+          while (dotPos < base.property.start) {
+            dotPos = this._skipSpaceAndComments(dotPos);
+            if (this.input.charCodeAt(dotPos) === 46) break; // '.'
+            dotPos++;
+          }
+          node.operatorStart = dotPos;
+          node.namespace = base.property.name;
+          this.next(); // consume '::'
+          node.local = this.parseXmlIdentOrStar('E5X: qualified identifier expects a local name.', opPos);
+          return this.finishNode(node, 'XMLChildQualifiedExpression');
         }
         return this.parseQualifiedIdentifier(base, startPos, startLoc);
       }
 
-      // Peek after '.' for .@ (attribute), .( (filter), and .*:: (rejected qualified property)
+      // Peek after '.' for .@ (attribute), .( (filter), and .*:: (wildcard qualified child)
       if (this.type === tt.dot) {
         const dotPos = this.start;
         const afterIdx = this._skipSpaceAndComments(this.end);
@@ -422,10 +453,16 @@ export function e5xPlugin(BaseParser) {
         if (afterDot === 42) { // '*'
           const afterStar = this._skipSpaceAndComments(afterIdx + 1);
           if (this.input.charCodeAt(afterStar) === 58 && this.input.charCodeAt(afterStar + 1) === 58) {
-            this.e5xRaise(
-              afterStar,
-              'E5X: qualified property access (.*::name) is not supported; pass new QName(...) to child().'
-            );
+            this.next(); // consume '.'
+            this.next(); // consume '*'
+            const opPos = this.start;
+            this.next(); // consume '::'
+            const node = this.startNodeAt(startPos, startLoc);
+            node.object = base;
+            node.operatorStart = dotPos;
+            node.namespace = null;
+            node.local = this.parseXmlIdentOrStar('E5X: qualified identifier expects a local name.', opPos);
+            return this.finishNode(node, 'XMLChildQualifiedExpression');
           }
         }
         if (afterDot === 64 || afterDot === 40) { // '@' or '('
@@ -435,12 +472,15 @@ export function e5xPlugin(BaseParser) {
             node.object = base;
             node.operatorStart = dotPos;
             this.next(); // consume '@'
-            node.property = this.parseXmlIdentOrStar('E5X: attribute identifier expects a name or "*".', dotPos);
+            const ident = this.parseXmlIdentOrStar('E5X: attribute identifier expects a name or "*".', dotPos);
             if (this.type === e5xTokTypes.doubleColon) {
-              this.e5xRaise(
-                this.start,
-                'E5X: qualified attribute access (.@ns::name) is not supported; pass new QName(...) to attribute().'
-              );
+              this.next(); // consume '::'
+              const local = this.parseXmlIdentOrStar('E5X: qualified identifier expects a local name.', dotPos);
+              node.property = null;
+              node.qualified = { namespace: ident === '*' ? null : ident, local };
+            } else {
+              node.property = ident;
+              node.qualified = null;
             }
             return this.finishNode(node, 'XMLAttributeExpression');
           }

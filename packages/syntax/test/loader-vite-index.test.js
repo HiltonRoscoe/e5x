@@ -145,22 +145,14 @@ describe('@e5x/syntax Node loader', () => {
   });
 });
 
-describe('@e5x/syntax qualified property access rejection', () => {
-  it('rejects unparenthesized .ns::name and .*::name instead of miscompiling', () => {
-    for (const src of [
-      'const x = obj.ns::item;',
-      'const x = obj.ns::*;',
-      'const x = a.b.ns::item;',
-      'const x = (obj).ns::item;',
-      'const x = obj.*::item;',
-      'const x = obj.*::*;'
-    ]) {
-      assert.throws(() => transform(src), (err) => {
-        assert.ok(err instanceof SyntaxError, `expected SyntaxError for ${src}`);
-        assert.match(err.message, /qualified property access/);
-        return true;
-      });
-    }
+describe('@e5x/syntax qualified property access (§11.2.1 / §11.1.2)', () => {
+  it('lowers unparenthesized .ns::name and .*::name to .child(new QName(...))', () => {
+    assert.match(transform('const x = obj.ns::item;'), /obj\.child\(new QName\(ns, "item"\)\)/);
+    assert.match(transform('const x = obj.ns::*;'), /obj\.child\(new QName\(ns, "\*"\)\)/);
+    assert.match(transform('const x = a.b.ns::item;'), /a\.b\.child\(new QName\(ns, "item"\)\)/);
+    assert.match(transform('const x = (obj).ns::item;'), /\(obj\)\.child\(new QName\(ns, "item"\)\)/);
+    assert.match(transform('const x = obj.*::item;'), /obj\.child\(new QName\(null, "item"\)\)/);
+    assert.match(transform('const x = obj.*::*;'), /obj\.child\(new QName\(null, "\*"\)\)/);
   });
 
   it('still allows parenthesized (obj.ns)::item and computed obj[k]::item as QName expressions', () => {

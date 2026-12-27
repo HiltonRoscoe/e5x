@@ -165,7 +165,7 @@ describe('§10.6 ToXMLName', () => {
     assert.strictEqual(qUri(atIndex.name), '');
   });
 
-  it('builds new QName(s) from the walked uri, and leaves numeric spellings as residue', () => {
+  it('builds new QName(s) from the walked uri, including non-canonical numeric spellings (§10.6.1)', () => {
     const initial = Stmt.InitialScopeChain();
     const foo = fromString('foo', initial);
     assert.strictEqual(foo.is_XmlNameQName, true);
@@ -195,9 +195,12 @@ describe('§10.6 ToXMLName', () => {
     ));
     assert.strictEqual(qUri(skipped.q), 'http://outer');
 
-    assert.strictEqual(fromString('1.0', initial).is_XmlNameResidue, true);
-    assert.strictEqual(fromString('0x10', initial).is_XmlNameResidue, true);
-    assert.strictEqual(fromString('1e2', initial).is_XmlNameResidue, true);
+    for (const spelling of ['1.0', '0x10', '1e2', '4294967296']) {
+      const resolved = fromString(spelling, chainWith('http://e'));
+      assert.strictEqual(resolved.is_XmlNameQName, true, spelling);
+      assert.strictEqual(qLocal(resolved.q), spelling, spelling);
+      assert.strictEqual(qUri(resolved.q), 'http://e', spelling);
+    }
     assert.strictEqual(qUri(fromString('element', chainWith('http://e')).q), 'http://e');
   });
 

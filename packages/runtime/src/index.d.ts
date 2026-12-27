@@ -15,12 +15,26 @@ export type XmlNodeKind =
 
 export type XmlHole = string | XML | XMLList;
 
+export type XmlFilterRelOp = '==' | '!=' | '<' | '<=' | '>' | '>=';
+
+export type XmlFilterStep =
+  | { child: string | QName }
+  | { attr: string | QName };
+
 export type XmlFilter =
   | { localName: string }
   | { kind: XmlNodeKind }
   | { true: true }
   | { false: true }
-  | { child: string; equals: string };
+  | { child: string; equals: string }
+  | { attr: string | QName; equals: string }
+  | { not: XmlFilter }
+  | { and: XmlFilter[] }
+  | { or: XmlFilter[] }
+  | { hasOwn: string | number | QName }
+  | { path: XmlFilterStep[]; op: '==' | '!='; value: string }
+  | { path: XmlFilterStep[]; op: XmlFilterRelOp; value: number }
+  | { path: XmlFilterStep[]; lengthOp: XmlFilterRelOp; value: number };
 
 export class Namespace {
   constructor();
@@ -39,7 +53,7 @@ export class QName {
   constructor();
   constructor(localName: string);
   constructor(other: QName);
-  constructor(namespace: Namespace | string | null, localName: string | QName);
+  constructor(namespace: Namespace | QName | string | null, localName: string | QName);
   readonly uri: string | null;
   readonly localName: string;
   toString(): string;
