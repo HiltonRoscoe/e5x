@@ -11,6 +11,7 @@ module E4XIdentifiers {
   import opened E4XTypes
   import opened E4XNames
   import opened E4XConvert
+  import E4XScope
 
   // -------------------------------------------------------------------------
   // §11.1.1 Attribute identifiers
@@ -63,8 +64,16 @@ module E4XIdentifiers {
   // Boolean, Number, and Object ToString stay QualResidue. The
   // prefix-preserving NOTE is not applied.
   // -------------------------------------------------------------------------
+  // Spec: ECMA-357 2nd Edition §11.1.2 (Qualified Identifiers), §13.3.2 step 6–7.
+  // Rationale: QualNull covers `null::local` directly via QNameConstruct(local, QnNull)
+  //   (§13.3.2 step 6 sets q.uri = null). QualQName covers both concrete-URI QNames
+  //   (including those constructed via new QName() / new QName(name) through
+  //   GetDefaultNamespace) and null-URI QNames (via NamespaceFromNullUriQName).
+  // Deviation: Non-string bracket operands and Boolean/Number/Object ToString
+  //   remain QualResidue. The prefix-preserving NOTE is not applied.
   datatype QualNs =
     | QualAnyName
+    | QualNull
     | QualNamespace(ns: Namespace)
     | QualQName(q: QName)
     | QualString(s: string)
@@ -76,6 +85,8 @@ module E4XIdentifiers {
 
   function QualifiedIdentifier(ns: QualNs, localName: string): QualOutcome
     ensures ns.QualAnyName? ==>
+      QualifiedIdentifier(ns, localName) == QualValue(QName(None, localName))
+    ensures ns.QualNull? ==>
       QualifiedIdentifier(ns, localName) == QualValue(QName(None, localName))
     ensures ns.QualNamespace? ==>
       QualifiedIdentifier(ns, localName) ==
@@ -98,6 +109,7 @@ module E4XIdentifiers {
   {
     match ns
     case QualAnyName => QualValue(QNameConstruct(localName, QnNull))
+    case QualNull => QualValue(QNameConstruct(localName, QnNull))
     case QualNamespace(n) => QualValue(QNameConstruct(localName, QnNamespace(n)))
     case QualQName(q) =>
       if q.uri.None? then
@@ -106,6 +118,28 @@ module E4XIdentifiers {
     case QualString(s) =>
       QualValue(QNameConstruct(localName, QnNamespace(NamespaceFromUriString(s))))
     case QualResidue => QualUnresolved
+  }
+
+  // §11.1.2 + §13.3.2: null::local yields QName(None, local); new QName()::local
+  // and new QName(name)::local (name != "*") carry the walked default namespace URI.
+  lemma QualifiedIdentifierNullAndDefaultQName(
+    ns: Namespace,
+    name: string,
+    localName: string
+  )
+    requires name != "*"
+    ensures QualifiedIdentifier(QualNull, localName) == QualValue(QName(None, localName))
+    ensures var chain := [E4XScope.CarriesDefault(ns)];
+      var qEmpty := QNameConstruct("", QnAbsent, chain);
+      var qNamed := QNameConstruct(name, QnAbsent, chain);
+      QualifiedIdentifier(QualQName(qEmpty), localName) ==
+        QualValue(QName(Some(ns.uri), localName)) &&
+      QualifiedIdentifier(QualQName(qNamed), localName) ==
+        QualValue(QName(Some(ns.uri), localName))
+  {
+    var chain := [E4XScope.CarriesDefault(ns)];
+    assert E4XScope.GetDefaultNamespace(chain) == E4XScope.GotDefault(ns);
+    assert E4XScope.HasDefault(chain);
   }
 
   // -------------------------------------------------------------------------

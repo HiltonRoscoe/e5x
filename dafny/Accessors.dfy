@@ -3,15 +3,23 @@
 // Normative text: references/ECMA-357_2nd_edition_december_2005.pdf
 //
 // The base is already XML or XMLList. A plain name is §10.6.1 step 3,
-// new QName(s), and the walk uses that constructor's uri. 1.0, 0x10,
-// and 1e2 stay residue and do not become a ChildQuery. Boolean, Number,
-// and Object property names stay residue. The filter tests are
-// FilterTrue, FilterFalse, FilterKind, and FilterLocalName. §11.2.4
-// steps 6.a and 6.d push and pop a frame that holds the item and does
-// not carry [[DefaultNamespace]]. Steps 6.b and 6.c stay residue.
-// FramedChildEquals is one further shape on that frame: [[Get]] of a
-// child key compared with a string by §11.5.1 step 4. It is not one of
-// the four tests. Relational operators and calls stay residue.
+// new QName(s), and the walk uses that constructor's uri. Because
+// Convert.dfy proves non-canonical numeric spellings ("1.0", "0x10", "1e2")
+// can never equal ToString(ToUint32(s)), they resolve cleanly as plain names
+// with zero string residue. Boolean, Number, and Object property names stay
+// outside NameInput (Boolean/Number throw TypeError).
+//
+// For §11.2.4 filtering predicates:
+// - FilterTest / FilterAccessor / FramedChildEquals preserve the legacy
+//   four-test + child-equals surface.
+// - FilterExpr / EvalFilterExpr / FilterAccessorExpr generalize this to a
+//   verified compositional predicate AST supporting boolean connectives
+//   (!, &&, ||), multi-step child/attribute paths (including qualified steps),
+//   string equality/inequality (§11.5.1 step 4), signed integer equality and
+//   relational comparisons (<, <=, >, >= per ECMA-262 §11.8.5 / §7.1.4.1.1),
+//   path length() comparisons, hasOwnProperty, localName, and nodeKind,
+//   while pushing/popping the §11.2.4 step 6.a/6.d WithXml frame on every item.
+// Arbitrary ECMAScript expressions and CallMethod stay outside this model.
 
 module E4XAccessors {
 
@@ -29,19 +37,10 @@ module E4XAccessors {
   // The base is XML or XMLList. Any other type throws before the name is
   // read. [[Descendants]] step 1 is ToXMLName(P). The identifier production
   // passes the character string. "*" is QName(None, "*"), which is
-  // ChildQuery("*", None). "@..." is an attribute name. A canonical integer
-  // is TypeError. A plain name is new QName(s): KeyFromName yields
-  // ChildQuery(localName, walked uri) and QueryDescendants runs. 1.0,
-  // 0x10, and 1e2 stay XmlNameResidue and the walk is not called.
-  // Boolean, Number, and Object property names stay residue.
-  // A PropertyIdentifier uses ToXMLName on that value. A string uses the
-  // same constructor. XmlNameQName(q) is ChildQuery(q.localName, q.uri).
-  // XmlNameAttribute(name) is AttrQuery(name.localName, name.uri). uri None
-  // matches any namespace. ToAttributeName("*") is QName(Some(""), "*"),
-  // so @* matches attributes whose uri is Some("") and does not match a
-  // null uri. attributes() stays AttrQuery("*", None). ListDescendants
-  // queries element items only and does not append the items themselves.
-  // The existing walk is called.
+  // ChildQuery("*", None). "@..." is an attribute name. A canonical uint32
+  // integer is TypeError. Any other string (including "1.0", "0x10", "1e2")
+  // is new QName(s): KeyFromName yields ChildQuery(localName, walked uri)
+  // and QueryDescendants runs.
   // -------------------------------------------------------------------------
   datatype DescBase =
     | DescXml(node: XMLNode)
@@ -57,12 +56,10 @@ module E4XAccessors {
   datatype DescKeyResult =
     | DescKeyOk(key: XMLPropertyKey)
     | DescKeyTypeError
-    | DescKeyResidue
 
   datatype DescOutcome =
     | DescNodes(items: XMLList)
     | DescTypeError
-    | DescResidue
 
   function KeyFromName(o: XmlNameOutcome): DescKeyResult
     ensures o.XmlNameQName? ==>
@@ -70,13 +67,11 @@ module E4XAccessors {
     ensures o.XmlNameAttribute? ==>
       KeyFromName(o) == DescKeyOk(AttrQuery(o.name.localName, o.name.uri))
     ensures o.XmlNameTypeError? ==> KeyFromName(o).DescKeyTypeError?
-    ensures o.XmlNameResidue? ==> KeyFromName(o).DescKeyResidue?
     ensures KeyFromName(o).DescKeyOk? ==>
       (KeyFromName(o).key.ChildQuery? || KeyFromName(o).key.AttrQuery?)
   {
     match o
     case XmlNameTypeError => DescKeyTypeError
-    case XmlNameResidue => DescKeyResidue
     case XmlNameQName(q) => DescKeyOk(ChildQuery(q.localName, q.uri))
     case XmlNameAttribute(name) => DescKeyOk(AttrQuery(name.localName, name.uri))
   }
@@ -101,7 +96,6 @@ module E4XAccessors {
   {
     match resolved
     case DescKeyTypeError => DescTypeError
-    case DescKeyResidue => DescResidue
     case DescKeyOk(key) => DescNodes(QueryDescendants(base, key))
   }
 
@@ -121,9 +115,6 @@ module E4XAccessors {
       named.XmlNameAttribute? &&
       DescendantsByIdent(base, ident, chain) ==
         DescNodes(QueryDescendants(base, AttrQuery(named.name.localName, named.name.uri)))
-    ensures (!base.DescOther? && OtherNumericSpelling(ident) &&
-        !IsNonNegativeIntString(ident) && !StartsWithAt(ident)) ==>
-      DescendantsByIdent(base, ident, chain).DescResidue?
     ensures !base.DescOther? && PlainNameString(ident) ==>
       var walked := GetDefaultNamespace(chain);
       walked.GotDefault? &&
@@ -158,8 +149,9 @@ module E4XAccessors {
 
   // A plain identifier walks with the uri step 3 stored. Some("") is not
   // None, so the key is not the null-uri wildcard. A skipped frame uses
-  // the outer uri. "*" ignores the chain. The numeric spellings do not
-  // walk. "0" stays TypeError.
+  // the outer uri. "*" ignores the chain. Non-canonical numeric spellings
+  // ("1.0", "0x10", "1e2") resolve as plain names through the walked uri.
+  // "0" stays TypeError.
   lemma PlainIdentUsesConstructorUri(base: DescBase, ns: Namespace)
     requires DescWellFormed(base)
     requires !base.DescOther?
@@ -174,9 +166,12 @@ module E4XAccessors {
         DescNodes(QueryDescendants(base, ChildQuery("item", Some("")))) &&
       DescendantsByIdent(base, "*", chain) ==
         DescNodes(QueryDescendants(base, ChildQuery("*", None)))
-    ensures DescendantsByIdent(base, "1.0", [CarriesDefault(ns)]).DescResidue?
-    ensures DescendantsByIdent(base, "0x10", [CarriesDefault(ns)]).DescResidue?
-    ensures DescendantsByIdent(base, "1e2", [CarriesDefault(ns)]).DescResidue?
+    ensures DescendantsByIdent(base, "1.0", [CarriesDefault(ns)]) ==
+      DescNodes(QueryDescendants(base, ChildQuery("1.0", Some(ns.uri))))
+    ensures DescendantsByIdent(base, "0x10", [CarriesDefault(ns)]) ==
+      DescNodes(QueryDescendants(base, ChildQuery("0x10", Some(ns.uri))))
+    ensures DescendantsByIdent(base, "1e2", [CarriesDefault(ns)]) ==
+      DescNodes(QueryDescendants(base, ChildQuery("1e2", Some(ns.uri))))
     ensures DescendantsByIdent(base, "0", [CarriesDefault(ns)]).DescTypeError?
   {
     NameSpellingSplit();
@@ -401,6 +396,354 @@ module E4XAccessors {
   }
 
   // -------------------------------------------------------------------------
+  // §11.2.4 Compositional verified filtering predicate DSL (FilterExpr)
+  //
+  // Spec: ECMA-357 2nd Edition §11.2.4 (XML Filtering Predicate Operator),
+  //   §11.5.1 step 4 (Abstract Equality for XML/XMLList with String/Number),
+  //   §9.1.1.1 / §9.2.1.1 ([[Get]]), §9.1.1.6 ([[HasProperty]]),
+  //   §10.1.2 (ToString on XMLList);
+  //   ECMA-262 §11.8.5 (Abstract Relational Comparison),
+  //   §11.9.2 (!=), §7.1.4.1.1 (StringToNumber).
+  //
+  // Rationale: Generalizes FilterTest + FramedChildEquals to an inductive AST
+  //   closed over boolean connectives (!, &&, ||), multi-step child/attribute
+  //   paths (including qualified steps), string equality/inequality, signed
+  //   integer equality and relational comparisons, path length() comparisons,
+  //   hasOwnProperty, nodeKind, and localName. Each item evaluation pushes
+  //   WithXml(item) on the scope chain (§11.2.4 step 6.a) and pops it on exit
+  //   (§11.2.4 step 6.d) without perturbing GetDefaultNamespace.
+  //
+  // Deviation: Relational comparisons parse signed decimal integers (plus
+  //   empty/whitespace -> 0 per ECMA-262 §7.1.4.1.1); non-integer floats and
+  //   arbitrary ECMAScript expressions / CallMethod remain outside the DSL.
+  // -------------------------------------------------------------------------
+  datatype FilterStep =
+    | StepChild(localName: string, uri: Option<string>)
+    | StepAttr(localName: string, uri: Option<string>)
+
+  function FilterStepKey(step: FilterStep): XMLPropertyKey
+    ensures FilterStepKey(step).ChildQuery? || FilterStepKey(step).AttrQuery?
+  {
+    match step
+    case StepChild(ln, uri) => ChildQuery(ln, uri)
+    case StepAttr(ln, uri) => AttrQuery(ln, uri)
+  }
+
+  function EvalFilterPath(items: XMLList, path: seq<FilterStep>): XMLList
+    requires WellFormedList(items)
+    ensures WellFormedList(EvalFilterPath(items, path))
+    ensures |path| == 0 ==> EvalFilterPath(items, path) == items
+    decreases |path|
+  {
+    if |path| == 0 then items
+    else
+      var next := E4XListPrototype.Get(items, FilterStepKey(path[0]));
+      EvalFilterPath(next, path[1..])
+  }
+
+  datatype RelOp =
+    | RelEq
+    | RelNe
+    | RelLt
+    | RelLe
+    | RelGt
+    | RelGe
+
+  function EvalRelOp(op: RelOp, a: int, b: int): bool {
+    match op
+    case RelEq => a == b
+    case RelNe => a != b
+    case RelLt => a < b
+    case RelLe => a <= b
+    case RelGt => a > b
+    case RelGe => a >= b
+  }
+
+  predicate IsXmlSpace(c: char) {
+    c == ' ' || c == '\t' || c == '\r' || c == '\n'
+  }
+
+  function TrimLeftSpace(s: string): string
+    ensures |TrimLeftSpace(s)| <= |s|
+    decreases |s|
+  {
+    if |s| == 0 then ""
+    else if IsXmlSpace(s[0]) then TrimLeftSpace(s[1..])
+    else s
+  }
+
+  function TrimRightSpace(s: string): string
+    ensures |TrimRightSpace(s)| <= |s|
+    decreases |s|
+  {
+    if |s| == 0 then ""
+    else if IsXmlSpace(s[|s| - 1]) then TrimRightSpace(s[..|s| - 1])
+    else s
+  }
+
+  function TrimXmlSpace(s: string): string
+    ensures |TrimXmlSpace(s)| <= |s|
+  {
+    TrimRightSpace(TrimLeftSpace(s))
+  }
+
+  predicate AllDecDigits(s: string) {
+    |s| > 0 && forall i | 0 <= i < |s| :: '0' <= s[i] <= '9'
+  }
+
+  datatype IntParse =
+    | IntNone
+    | IntSome(n: int)
+
+  // ECMA-262 §7.1.4.1.1 StringToNumber (signed decimal integer subset).
+  // Empty / whitespace-only string parses as 0; optional '+'/'-' followed by
+  // one or more ASCII digits parses to its exact integer value; all other
+  // strings yield IntNone (analogous to NaN).
+  function ParseSignedInt(s: string): IntParse {
+    var t := TrimXmlSpace(s);
+    if |t| == 0 then IntSome(0)
+    else if t[0] == '-' then
+      if AllDecDigits(t[1..]) then IntSome(-(ParseNat(t[1..]) as int))
+      else IntNone
+    else if t[0] == '+' then
+      if AllDecDigits(t[1..]) then IntSome(ParseNat(t[1..]) as int)
+      else IntNone
+    else if AllDecDigits(t) then
+      IntSome(ParseNat(t) as int)
+    else
+      IntNone
+  }
+
+  function IntToString(n: int): string
+    ensures |IntToString(n)| >= 1
+  {
+    if n < 0 then "-" + NatToDecString((-n) as nat)
+    else NatToDecString(n as nat)
+  }
+
+  datatype FilterExpr =
+    | FTrue
+    | FFalse
+    | FKind(k: NodeKind)
+    | FLocalName(localName: string)
+    | FNot(inner: FilterExpr)
+    | FAnd(left: FilterExpr, right: FilterExpr)
+    | FOr(left: FilterExpr, right: FilterExpr)
+    | FPathEqString(path: seq<FilterStep>, s: string)
+    | FPathCmpInt(path: seq<FilterStep>, op: RelOp, n: int)
+    | FPathLengthCmp(path: seq<FilterStep>, op: RelOp, n: int)
+    | FHasOwn(key: XMLPropertyKey)
+
+  predicate EvalFilterExpr(chain: ScopeChain, expr: FilterExpr)
+    requires |chain| >= 1 && chain[0].WithXml?
+    requires WellFormed(chain[0].node)
+    decreases expr
+  {
+    var node := chain[0].node;
+    match expr
+    case FTrue => true
+    case FFalse => false
+    case FKind(k) => node.kind == k
+    case FLocalName(localName) => ElementNamed(node, localName)
+    case FNot(inner) => !EvalFilterExpr(chain, inner)
+    case FAnd(left, right) =>
+      EvalFilterExpr(chain, left) && EvalFilterExpr(chain, right)
+    case FOr(left, right) =>
+      EvalFilterExpr(chain, left) || EvalFilterExpr(chain, right)
+    case FPathEqString(path, s) =>
+      var got := EvalFilterPath([node], path);
+      |got| == 1 && Contains(got[0], ArgString(s))
+    case FPathCmpInt(path, op, n) =>
+      var got := EvalFilterPath([node], path);
+      if op.RelEq? then
+        |got| == 1 && Contains(got[0], ArgString(IntToString(n)))
+      else if op.RelNe? then
+        !(|got| == 1 && Contains(got[0], ArgString(IntToString(n))))
+      else
+        var parsed := ParseSignedInt(ToStringList(got));
+        parsed.IntSome? && EvalRelOp(op, parsed.n, n)
+    case FPathLengthCmp(path, op, n) =>
+      var got := EvalFilterPath([node], path);
+      EvalRelOp(op, |got|, n)
+    case FHasOwn(key) =>
+      HasProperty(node, key)
+  }
+
+  function FilterItemsByExpr(chain: ScopeChain, items: XMLList, expr: FilterExpr): XMLList
+    requires WellFormedList(items)
+    ensures WellFormedList(FilterItemsByExpr(chain, items, expr))
+    ensures |items| == 0 ==> FilterItemsByExpr(chain, items, expr) == []
+    decreases |items|
+  {
+    if |items| == 0 then []
+    else
+      WellFormedListDrop(items);
+      assert WellFormed(items[0]);
+      assert WellFormedList([items[0]]);
+      var pushed := PushWithFrame(chain, items[0]);
+      var kept := EvalFilterExpr(pushed, expr);
+      var restored := PopScopeFrame(pushed);
+      assert restored == chain;
+      assert GetDefaultNamespace(pushed) == GetDefaultNamespace(chain);
+      var rest := FilterItemsByExpr(chain, items[1..], expr);
+      if kept then
+        ConcatWellFormed([items[0]], rest);
+        [items[0]] + rest
+      else rest
+  }
+
+  function FilterAccessorExpr(
+    chain: ScopeChain,
+    base: FilterBase,
+    expr: FilterExpr
+  ): FilterOutcome
+    requires FilterWellFormed(base)
+    ensures base.FilterOther? ==>
+      FilterAccessorExpr(chain, base, expr) == FilterTypeError
+    ensures FilterAccessorExpr(chain, base, expr).FilterNodes? ==>
+      WellFormedList(FilterAccessorExpr(chain, base, expr).items)
+    ensures !base.FilterOther? && base.FilterXml? ==>
+      FilterAccessorExpr(chain, base, expr) ==
+        FilterNodes(FilterItemsByExpr(chain, [base.node], expr))
+    ensures !base.FilterOther? && base.FilterList? ==>
+      FilterAccessorExpr(chain, base, expr) ==
+        FilterNodes(FilterItemsByExpr(chain, base.items, expr))
+  {
+    if base.FilterOther? then FilterTypeError
+    else if base.FilterXml? then
+      var listed := ToXMLListDispatch(ToXmlListXml(base.node));
+      assert listed == ToXmlListValue([base.node]);
+      FilterNodes(FilterItemsByExpr(chain, listed.items, expr))
+    else
+      var listed := ToXMLListDispatch(ToXmlListItems(base.items));
+      assert listed == ToXmlListValue(base.items);
+      FilterNodes(FilterItemsByExpr(chain, listed.items, expr))
+  }
+
+  function LiftFilterTest(test: FilterTest): FilterExpr {
+    match test
+    case FilterTrue => FTrue
+    case FilterFalse => FFalse
+    case FilterKind(k) => FKind(k)
+    case FilterLocalName(ln) => FLocalName(ln)
+  }
+
+  // FilterExpr strictly generalizes FilterTest on every well-formed node.
+  lemma FilterExprMatchesFilterTest(chain: ScopeChain, items: XMLList, test: FilterTest)
+    requires WellFormedList(items)
+    ensures FilterItemsByExpr(chain, items, LiftFilterTest(test)) ==
+      FilterItems(chain, items, test)
+    decreases |items|
+  {
+    if |items| >= 1 {
+      WellFormedListDrop(items);
+      var pushed := PushWithFrame(chain, items[0]);
+      assert EvalFilterExpr(pushed, LiftFilterTest(test)) == Holds(test, items[0]);
+      FilterExprMatchesFilterTest(chain, items[1..], test);
+    }
+  }
+
+  // Single-step FPathEqString agrees identically with FramedChildEquals.
+  lemma FilterExprMatchesFramedChildEquals(
+    chain: ScopeChain,
+    key: XMLPropertyKey,
+    s: string
+  )
+    requires |chain| >= 1 && chain[0].WithXml?
+    requires WellFormed(chain[0].node)
+    requires key.ChildQuery?
+    ensures EvalFilterExpr(chain, FPathEqString([StepChild(key.localName, key.uri)], s)) ==
+      FramedChildEquals(chain, key, s)
+  {
+    var node := chain[0].node;
+    var step := StepChild(key.localName, key.uri);
+    assert FilterStepKey(step) == key;
+    assert [node][1..] == [];
+    assert E4XListPrototype.Get([], key) == [];
+    assert E4XListPrototype.Get([node], key) == Get(node, key) + E4XListPrototype.Get([], key);
+    assert E4XListPrototype.Get([node], key) == Get(node, key);
+    assert [step][1..] == [];
+    assert EvalFilterPath([node], [step]) == Get(node, key);
+  }
+
+  // Boolean algebra laws for FilterExpr (De Morgan, double negation, constants).
+  lemma FilterExprBooleanAlgebra(chain: ScopeChain, a: FilterExpr, b: FilterExpr)
+    requires |chain| >= 1 && chain[0].WithXml?
+    requires WellFormed(chain[0].node)
+    ensures EvalFilterExpr(chain, FNot(FAnd(a, b))) ==
+      EvalFilterExpr(chain, FOr(FNot(a), FNot(b)))
+    ensures EvalFilterExpr(chain, FNot(FOr(a, b))) ==
+      EvalFilterExpr(chain, FAnd(FNot(a), FNot(b)))
+    ensures EvalFilterExpr(chain, FNot(FNot(a))) == EvalFilterExpr(chain, a)
+    ensures EvalFilterExpr(chain, FNot(FTrue)) == EvalFilterExpr(chain, FFalse)
+  {
+  }
+
+  // Scope frame push/pop and outer-chain invariance for FilterItemsByExpr.
+  lemma FilterExprPopsEachItem(
+    chain: ScopeChain,
+    other: ScopeChain,
+    items: XMLList,
+    expr: FilterExpr
+  )
+    requires WellFormedList(items)
+    ensures FilterItemsByExpr(chain, items, expr) == FilterItemsByExpr(other, items, expr)
+    ensures |items| >= 1 ==>
+      var pushed := PushWithFrame(chain, items[0]);
+      pushed[0] == WithXml(items[0]) &&
+      !pushed[0].CarriesDefault? &&
+      PopScopeFrame(pushed) == chain &&
+      GetDefaultNamespace(pushed) == GetDefaultNamespace(chain)
+    decreases |items|
+  {
+    if |items| >= 1 {
+      WellFormedListDrop(items);
+      FilterExprFrameOnly(PushWithFrame(chain, items[0]), PushWithFrame(other, items[0]), expr);
+      FilterExprPopsEachItem(chain, other, items[1..], expr);
+    }
+  }
+
+  lemma FilterExprFrameOnly(chain: ScopeChain, other: ScopeChain, expr: FilterExpr)
+    requires |chain| >= 1 && chain[0].WithXml?
+    requires |other| >= 1 && other[0] == chain[0]
+    requires WellFormed(chain[0].node)
+    ensures EvalFilterExpr(chain, expr) == EvalFilterExpr(other, expr)
+    decreases expr
+  {
+    match expr
+    case FNot(inner) => FilterExprFrameOnly(chain, other, inner);
+    case FAnd(l, r) =>
+      FilterExprFrameOnly(chain, other, l);
+      FilterExprFrameOnly(chain, other, r);
+    case FOr(l, r) =>
+      FilterExprFrameOnly(chain, other, l);
+      FilterExprFrameOnly(chain, other, r);
+    case _ =>
+  }
+
+  lemma FilterExprIntParseExamples()
+    ensures ParseSignedInt("") == IntSome(0)
+    ensures ParseSignedInt("  ") == IntSome(0)
+    ensures ParseSignedInt(" 42 ") == IntSome(42)
+    ensures ParseSignedInt("-7") == IntSome(-7)
+    ensures ParseSignedInt("+0") == IntSome(0)
+    ensures ParseSignedInt("abc") == IntNone
+    ensures IntToString(0) == "0"
+    ensures IntToString(42) == "42"
+    ensures IntToString(-7) == "-7"
+  {
+    assert TrimLeftSpace("  ") == "";
+    assert TrimLeftSpace(" 42 ") == "42 ";
+    assert TrimRightSpace("42 ") == "42";
+    assert "42"[..1] == "4" && ParseNat("42") == 42;
+    assert "-7"[1..] == "7" && ParseNat("7") == 7;
+    assert "+0"[1..] == "0" && ParseNat("0") == 0;
+    assert TrimXmlSpace("abc") == "abc" && !AllDecDigits("abc");
+    assert NatToDecString(42) == "42";
+    assert NatToDecString(7) == "7";
+  }
+
+  // -------------------------------------------------------------------------
   // §13.4.4.6 XML.prototype.child(propertyName) &
   // §13.5.4.4 XMLList.prototype.child(propertyName) — full numeric + named
   //
@@ -412,12 +755,11 @@ module E4XAccessors {
   // Rationale: Closes the §13.4.4.6 / §13.5.4.4 step 2 gap (plain names via
   //   GetDefaultNamespace, "*", "@attr", and QName) while keeping ChildIndex /
   //   ChildIndexList intact.
-  // Deviation: Numeric spellings like "1.0", "0x10", "1e2" stay ChildResidue.
+  // Deviation: None for string/QName/XML/XMLList NameInput values.
   // -------------------------------------------------------------------------
   datatype ChildOutcome =
     | ChildNodes(items: XMLList)
     | ChildTypeError
-    | ChildResidue
 
   function ChildByName(x: XMLNode, v: NameInput, chain: ScopeChain := []): ChildOutcome
     requires WellFormed(x)
@@ -433,7 +775,6 @@ module E4XAccessors {
     else
       match ToXMLName(v, chain)
       case XmlNameTypeError => ChildTypeError
-      case XmlNameResidue => ChildResidue
       case XmlNameQName(q) => ChildNodes(Get(x, ChildQuery(q.localName, q.uri)))
       case XmlNameAttribute(a) => ChildNodes(Get(x, AttrQuery(a.localName, a.uri)))
   }
@@ -452,7 +793,6 @@ module E4XAccessors {
     else
       match ToXMLName(v, chain)
       case XmlNameTypeError => ChildTypeError
-      case XmlNameResidue => ChildResidue
       case XmlNameQName(q) =>
         ChildNodes(E4XListPrototype.Get(list, ChildQuery(q.localName, q.uri)))
       case XmlNameAttribute(a) =>
@@ -543,7 +883,7 @@ module E4XAccessors {
   //   c.localName) && (uri == None || uri == c.uri).
   // Rationale: Closes QName and default-namespace matching for elements() while
   //   keeping Prototype.elements intact for legacy callers.
-  // Deviation: Numeric spellings like "1.0", "0x10", "1e2" stay ChildResidue.
+  // Deviation: None for string/QName/XML/XMLList NameInput values.
   // -------------------------------------------------------------------------
   function FilterElementsByQName(
     cs: seq<XMLNode>, localName: string, uri: Option<string>
@@ -577,7 +917,6 @@ module E4XAccessors {
   {
     match ToXMLName(v, chain)
     case XmlNameTypeError => ChildTypeError
-    case XmlNameResidue => ChildResidue
     case XmlNameAttribute(_) => ChildNodes([])
     case XmlNameQName(q) =>
       if x.kind != Element then ChildNodes([])
@@ -612,7 +951,6 @@ module E4XAccessors {
   {
     match ToXMLName(v, chain)
     case XmlNameTypeError => ChildTypeError
-    case XmlNameResidue => ChildResidue
     case XmlNameAttribute(_) => ChildNodes([])
     case XmlNameQName(q) => ChildNodes(ElementsListFromQName(list, q.localName, q.uri))
   }
@@ -627,7 +965,7 @@ module E4XAccessors {
   //   TypeError; AttributeName matches no PIs (returns []).
   // Step 4: Keep PI children where localName == "*" || localName == pi.localName.
   // Rationale: Closes QName and ToXMLName validation on processingInstructions().
-  // Deviation: Numeric spellings like "1.0", "0x10", "1e2" stay ChildResidue.
+  // Deviation: None for string/QName/XML/XMLList NameInput values.
   // -------------------------------------------------------------------------
   function PIsByName(x: XMLNode, v: NameInput, chain: ScopeChain := []): ChildOutcome
     requires WellFormed(x)
@@ -640,7 +978,6 @@ module E4XAccessors {
   {
     match ToXMLName(v, chain)
     case XmlNameTypeError => ChildTypeError
-    case XmlNameResidue => ChildResidue
     case XmlNameAttribute(_) => ChildNodes([])
     case XmlNameQName(q) =>
       ChildNodes(E4XPrototype.processingInstructions(x, q.localName))
@@ -657,7 +994,6 @@ module E4XAccessors {
   {
     match ToXMLName(v, chain)
     case XmlNameTypeError => ChildTypeError
-    case XmlNameResidue => ChildResidue
     case XmlNameAttribute(_) => ChildNodes([])
     case XmlNameQName(q) =>
       ChildNodes(E4XListPrototype.processingInstructions(list, q.localName))
@@ -737,13 +1073,11 @@ module E4XAccessors {
   //   queries AttrQuery; "*", plain strings (resolved through
   //   GetDefaultNamespace), and QNames query ChildQuery.
   // Step 2: Expando properties are outside the value model (false).
-  // Deviation: Non-canonical numeric spellings ("1.0", "0x10", "1e2") stay
-  //   HasOwnResidue.
+  // Deviation: None for string/QName/XML/XMLList NameInput values.
   // -------------------------------------------------------------------------
   datatype HasOwnOutcome =
     | HasOwnResult(ok: bool)
     | HasOwnTypeError
-    | HasOwnResidue
 
   function HasOwnPropertyByName(x: XMLNode, v: NameInput, chain: ScopeChain := []): HasOwnOutcome
     requires WellFormed(x)
@@ -757,7 +1091,6 @@ module E4XAccessors {
     else
       match ToXMLName(v, chain)
       case XmlNameTypeError => HasOwnTypeError
-      case XmlNameResidue => HasOwnResidue
       case XmlNameAttribute(q) =>
         HasOwnResult(HasProperty(x, AttrQuery(q.localName, q.uri)))
       case XmlNameQName(q) =>
@@ -776,7 +1109,6 @@ module E4XAccessors {
     else
       match ToXMLName(v, chain)
       case XmlNameTypeError => HasOwnTypeError
-      case XmlNameResidue => HasOwnResidue
       case XmlNameAttribute(q) =>
         HasOwnResult(E4XListPrototype.HasProperty(list, AttrQuery(q.localName, q.uri)))
       case XmlNameQName(q) =>
