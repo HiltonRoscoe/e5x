@@ -11,13 +11,17 @@ packages/
   babel-plugin/   @e5x/babel-plugin — JSX literals in ordinary .js
   runtime/        @e5x/runtime — DOM-backed XML, XMLList, QName, and Namespace
   syntax/         @e5x/syntax — *.e5x.js Node loader and Vite plugin
-dafny/            Formal specification (Dafny 4.x)
+fiddle/           E5X Fiddle — client-side Vite playground
+dafny/            Formal specification (26 Dafny 4.x modules)
 oracle/           Conformance sidecar. oracle/*.js is rebuilt by build:dafny and is gitignored
 scripts/          Dafny pipeline, browser bundle, and the traceability check
-examples/         Node programs (tea.mjs, tea.e5x.js, order.mjs, order.e5x.js) and the browser pages
+examples/         Node programs (tea, order, ubl-order-invoice) and the browser pages
+test/             TypeScript consumer contract checks (`npm run typecheck`)
 DESIGN.md         Normative reference policy and the XDM-over-DOM rationale
-IMPLEMENTATION.md Current status. Phase 6, the query annex, is deferred
-README.md         Install paths for the three packages
+IMPLEMENTATION.md Current status, Dafny checkpoint, and clause scoreboard
+SYNTAX.md         Supported E5X syntax and XPath 3.1 equivalents
+TRACEABILITY.md   Proof-first traceability policy and CI gates
+README.md         Install paths and supported syntax overview
 ```
 
 ## Prerequisites

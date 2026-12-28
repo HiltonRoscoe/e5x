@@ -204,7 +204,7 @@ function setDOMParser(Parser) { ... }
 ## 6. CI Enforcement
 
 `.github/workflows/ci.yml` runs the Dafny gate, then `oracle:conformance` and
-`traceability:check` in the `dafny` job, then lint, `npm test`, and `fiddle:test` in the
+`traceability:check` in the `dafny` job, then `lint`, `typecheck`, `npm test`, and `fiddle:test` in the
 `packages` job.
 
 ### 6.1 `dafny:verify` — Proof gate

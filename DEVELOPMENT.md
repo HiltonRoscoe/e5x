@@ -30,13 +30,14 @@ The recorded verify result is the Dafny checkpoint in `IMPLEMENTATION.md`. This 
 ## JavaScript checks
 ```sh
 npm test
+npm run typecheck
 npm run oracle:conformance
 npm run traceability:check
 npm run lint
 npm run fiddle:test
 ```
 
-All test suites (`@e5x/runtime`, `@e5x/babel-plugin`, `@e5x/syntax`, `oracle:conformance`, and `fiddle:test`) run on `node --test`. `npm run lint` runs ESLint (`eslint.config.mjs`) across packages, Fiddle, oracle tests, and scripts.
+All test suites (`@e5x/runtime`, `@e5x/babel-plugin`, `@e5x/syntax`, `oracle:conformance`, and `fiddle:test`) run on `node --test`. `npm run typecheck` checks the TypeScript consumer contracts (`tsconfig.typecheck.json`). `npm run lint` runs ESLint (`eslint.config.mjs`) across packages, Fiddle, oracle tests, and scripts.
 
 ## `*.e5x.js`
 The loader and the Vite plugin share `packages/syntax/src/transform.js`. From the repository root:
@@ -122,4 +123,4 @@ A successful runtime or syntax publish does not authorize the Babel plugin. If i
 The workflow skips exact package versions already present on npm, so a partially completed release can resume without republishing immutable versions. Registry errors other than `E404` stop the job rather than being treated as an unpublished version. To use a workflow fix after a failed release, create a new tag on a release commit on `main` containing the fix; rerunning the old Actions run still uses the old workflow.
 
 ## CI
-`.github/workflows/ci.yml` runs on push to `main`, `master`, and `phase*/**`, and on every pull request. The `dafny` job uses Node 24. It runs `npm ci`, `dafny:verify`, `dafny:build:js`, `dafny:smoke`, `oracle:conformance`, and `traceability:check`, then uploads `oracle/`. The `packages` job downloads that oracle and runs `npm run lint`, `npm test`, and `npm run fiddle:test` on Node 22 and Node 24.
+`.github/workflows/ci.yml` runs on push to `main`, `master`, and `phase*/**`, and on every pull request. The `dafny` job uses Node 24. It runs `npm ci`, `dafny:verify`, `dafny:build:js`, `dafny:smoke`, `oracle:conformance`, and `traceability:check`, then uploads `oracle/`. The `packages` job downloads that oracle and runs `npm run lint`, `npm run typecheck`, `npm test`, and `npm run fiddle:test` on Node 22 and Node 24.

@@ -168,6 +168,8 @@ These forms do not run:
 
 ## Further reading
 
-- [DEVELOPMENT.md](DEVELOPMENT.md) — commands, the Dafny gate, and CI
+- [SYNTAX.md](SYNTAX.md) — supported E5X forms and XPath 3.1 equivalents
+- [DEVELOPMENT.md](DEVELOPMENT.md) — commands, the Dafny gate, E5X Fiddle (`fiddle/`), and CI
 - [IMPLEMENTATION.md](IMPLEMENTATION.md) — clause record and scoreboard
+- [TRACEABILITY.md](TRACEABILITY.md) — proof-first traceability policy
 - [DESIGN.md](DESIGN.md) — which editions this tree targets, and why XML values are DOM nodes

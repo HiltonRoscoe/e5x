@@ -140,18 +140,19 @@ dafny/
   Prototype.dfy        — §13.4.4: XML.prototype methods (pure functions)
   E4XListPrototype.dfy — §13.5.4 and §9.2.1: XMLList aggregation
   ListLemmas.dfy       — XMLList lemmas
-  Serialise.dfy        — §10.1 subset ToXMLString, §10.2 ToXMLStringSpec / ToXMLStringList, §13.4.4.33 ToString
+  Serialise.dfy        — §10.1 subset ToXMLString, §10.2 ToXMLStringSpec / ToXMLStringList, §13.4.4.38 ToString
   Construct.dfy        — CreateElement / CreateList (Babel entry points)
   Internal.dfy         — §9.1.1.4–.10, §9.2.1.4/.6/.7/.8/.9, §10.1.2 ToStringList, §11.3.2, §11.4.1 step 5, §13.4.3.10, §13.4.4.6 numeric child, §13.4.4.10 contains, §13.5.4.2/.4/.8/.9/.12/.16/.19, and §13.4.4.26 normalize
-  Convert.dfy          — §9.4 anyname, §10.1 AttributeName ToString, in-scope rows of §10.3, §10.4, §10.5, and §10.6
+  Convert.dfy          — §9.4 anyname, §10.1 AttributeName ToString, in-scope rows of §10.3, §10.4, §10.5, and §10.6 (including canonical uint32 bijection)
   Lexical.dfy          — §8.1–§8.3: context keywords, punctuators, XML initialiser input elements
   Initialiser.dfy      — §11.1.4, §11.1.5: XML and XMLList initialisers
-  Identifiers.dfy      — §11.1.1–§11.1.3: attribute, qualified, and wildcard names
-  Accessors.dfy        — §11.2.3, §11.2.4: descendant accessor and filter
+  Identifiers.dfy      — §11.1.1–§11.1.3: attribute, qualified (including QualNull), and wildcard names
+  Accessors.dfy        — §11.2.3, §11.2.4: descendant accessor, compositional FilterExpr DSL, and ToXMLName/QName prototype accessors
   Statements.dfy       — §12.1, §12.2, §12.3: default xml namespace, for-in, for-each-in
   Heap.dfy             — id store, parent, childIndex, in-scope walks, [[Get]]
   HeapOps.dfy          — Attach, DetachAt, [[DeepCopy]]
   HeapMut.dfy          — [[Put]], [[Delete]], [[Insert]], [[Replace]], list [[Put]] and [[ResolveValue]]
+  HeapSetName.dfy      — §13.4.4.35–§13.4.4.36: parent-aware setName and setNamespace on the id store
   Lemmas.dfy           — single-node lemmas L1–L15
   README.md            — this file
 ```
@@ -181,8 +182,9 @@ compiled JS output uses plain JavaScript objects.
 
 ### `[[Parent]]` on the id store
 `XMLNode` has no parent pointer. Parent identity, child index, and the
-mutation methods live in `Heap.dfy`, `HeapOps.dfy`, and `HeapMut.dfy`, with
-acyclicity proved without axioms via a `depth: nat` witness on each slot.
+mutation methods live in `Heap.dfy`, `HeapOps.dfy`, `HeapMut.dfy`, and
+`HeapSetName.dfy`, with acyclicity proved without axioms via a `depth: nat`
+witness on each slot.
 
 ### `WellFormed` as a `requires` precondition
 Rather than encoding well-formedness in the type system (which would require
