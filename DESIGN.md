@@ -147,8 +147,8 @@ The E4X XML type is a **thin mutable wrapper** over a DOM node. The E4X XMLList 
 | `XML` `[[Class]] = "comment"` | comment node | `Comment` |
 | `XML` `[[Class]] = "processing-instruction"` | processing-instruction node | `ProcessingInstruction` |
 | `XMLList` | sequence of nodes (mutable wrapper) | `Array<Node>` + TargetObject/TargetProperty |
-| `QName` | `xs:QName` | `{namespaceURI, localName, prefix}` |
-| `Namespace` | namespace binding | `{prefix, namespaceURI}` |
+| `QName` | `xs:QName` | `{uri, localName}` (prefix not preserved) |
+| `Namespace` | namespace binding | `{prefix, uri}` |
 | `[[InScopeNamespaces]]` | E4X stored set, not `dm:namespace-bindings()` | Per-element `WeakMap` (`LocalNsBindings`) |
 | `ToXML(XQuery item)` | XDM node → E4X wrapper | DOM Node → XML wrapper |
 | Schema typed value (future) | `dm:typed-value()` / `dm:type-name()` | Side table: DOM node identity → `xs:type` |
@@ -162,14 +162,14 @@ DOM nodes do not carry typed values natively. Schema type information, when need
 ## Dafny Reference Specification
 
 ### Files
-- `dafny/Types.dfy`, `Core.dfy`, `Prototype.dfy`, `E4XListPrototype.dfy`, `Serialise.dfy`, `Names.dfy`, `Internal.dfy`, `Convert.dfy`, `ToXml.dfy`, `Lexical.dfy`, `Initialiser.dfy`, `Identifiers.dfy`, `Accessors.dfy`, `Statements.dfy`, `Scope.dfy` — immutable value-type E4X specification.
-- `dafny/Heap.dfy`, `dafny/HeapOps.dfy`, `dafny/HeapMut.dfy` — parent-aware id store with `depth: nat` acyclicity witness and all E4X mutations (`HeapAddInScope`, `XmlDeleteByIndex`, `Attach`, `XmlInsert`, `XmlReplace`, `XmlPut`, `XmlDelete`, `ListPut`, `ListDelete`, `ListResolve`, `HeapSetName`).
+- `dafny/Types.dfy`, `Settings.dfy`, `Infoset.dfy`, `XmlNames.dfy`, `XmlParse.dfy`, `ToXml.dfy`, `Scope.dfy`, `Names.dfy`, `Core.dfy`, `Prototype.dfy`, `E4XListPrototype.dfy`, `ListLemmas.dfy`, `Serialise.dfy`, `Construct.dfy`, `Internal.dfy`, `Convert.dfy`, `Lexical.dfy`, `Initialiser.dfy`, `Identifiers.dfy`, `Accessors.dfy`, `Statements.dfy`, `Lemmas.dfy` — immutable value-type E4X specification and lemmas (22 modules).
+- `dafny/Heap.dfy`, `dafny/HeapOps.dfy`, `dafny/HeapMut.dfy`, `dafny/HeapSetName.dfy` — parent-aware id store with `depth: nat` acyclicity witness and all E4X mutations (`HeapAddInScope`, `XmlDeleteByIndex`, `Attach`, `XmlInsert`, `XmlReplace`, `XmlPut`, `XmlDelete`, `ListPut`, `ListDelete`, `ListResolve`, `HeapSetName`, `HeapSetNamespace`) (4 modules).
 - `oracle/e4x-core.js` — single compiled JavaScript oracle for all verified modules (gitignored; rebuilt by `npm run dafny:build:js`). **Sidecar test oracle only — not the production runtime.**
 
 Verify counts are the Dafny checkpoint in `IMPLEMENTATION.md`.
 
 ### Proof status
-All verified Dafny modules pass with **zero `assume {:axiom}`**. The earlier Phase 1 `Xdm.dfy` / `E4xMutations.dfy` store (and its two `Acyclic` axioms) was retired after `Heap.dfy` / `HeapOps.dfy` / `HeapMut.dfy` proved every mutation axiom-free.
+All verified Dafny modules pass with **zero `assume {:axiom}`**. The earlier Phase 1 `Xdm.dfy` / `E4xMutations.dfy` store (and its two `Acyclic` axioms) was retired after `Heap.dfy` / `HeapOps.dfy` / `HeapMut.dfy` / `HeapSetName.dfy` proved every mutation axiom-free.
 
 ---
 ## Summary

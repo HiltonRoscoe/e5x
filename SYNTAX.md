@@ -23,6 +23,8 @@ Equivalence is approximate in three places:
 | E5X | XPath 3.1 |
 |---|---|
 | `order.item` | `$order/item` |
+| `order.ns::item` | `$order/ns:item` |
+| `order.*::item` | `$order/*:item` |
 | `order.*` or `order.children()` | `$order/node()` (elements and text; comments and PIs per settings) |
 | `order.elements()` | `$order/*` |
 | `order.elements("item")` | `$order/item` |
@@ -43,6 +45,8 @@ Equivalence is approximate in three places:
 |---|---|
 | `order.@id` or `order.attribute("id")` | `$order/@id` |
 | `order.@*` or `order.attributes()` | `$order/@*` |
+| `order.@ns::id` | `$order/@ns:id` |
+| `order.@*::id` | `$order/@*:id` |
 
 ## Descendants (`..`)
 
@@ -50,6 +54,8 @@ Equivalence is approximate in three places:
 |---|---|
 | `order..item` or `order.descendants("item")` | `$order//item` |
 | `order..*` or `order.descendants("*")` | `$order//*` (descendant elements and text: `$order/descendant::node()`) |
+| `order..ns::item` | `$order//ns:item` |
+| `order..*::item` | `$order//*:item` |
 
 Descendant walks match by namespace uri and local name. With no default namespace set, `order..item` matches items in no namespace (`uri === ""`).
 
@@ -59,10 +65,11 @@ Descendant walks match by namespace uri and local name. With no default namespac
 |---|---|
 | `ns::item` (with `Namespace` value `ns`) | `$order/ns:item`, with `ns` bound in the static context |
 | `"urn:x"::item` | `$order/Q{urn:x}item` |
-| `*::item` | `$order/*:item` |
+| `*::item` / `null::item` | `$order/*:item` (wildcard namespace; `uri === null`) |
 | `ns::*` | `$order/ns:*` |
 | `default xml namespace = "urn:x"` | `declare default element namespace "urn:x";` |
 | `new QName("urn:x", "item")` | `Q{urn:x}item` |
+| `new QName("item")::sku` / `new QName(qname, "sku")` | Derives a `QName` from another `QName`'s namespace URI |
 | `qname.localName`, `qname.uri` | `local-name-from-QName($q)`, `namespace-uri-from-QName($q)` |
 | `xml.name()` | `node-name($x)` |
 | `xml.localName()` | `local-name($x)` |
