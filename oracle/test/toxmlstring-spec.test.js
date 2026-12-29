@@ -421,5 +421,49 @@ describe('Refinement: ToXMLStringSpec, ToXMLStringList, escapes, and settings ag
       XML.setSettings(saved);
     }
   });
+
+  it('Refinement: child element and filtered XMLList toXMLString preserve inherited ancestor namespaces (#36)', () => {
+    const X = oracle.E4XToXml.__default;
+    const saved = XML.settings();
+    try {
+      XML.setSettings({ prettyPrinting: false, prettyIndent: 2 });
+      const dOpts = E4XSettings.XMLSettings.create_XMLSettings(true, true, true, false, bn(2));
+
+      for (const sample of [
+        '<catalog xmlns:m="urn:meta"><item id="1"><m:tag>t1</m:tag></item></catalog>',
+        '<a xmlns="urn:outer"><b xmlns=""/></a>',
+        '<a xmlns="urn:outer"><b xmlns=""><c/></b></a>',
+        '<a xmlns:p="urn:1"><b xmlns:p="urn:2"><p:c/></b></a>',
+        '<a xmlns="urn:d1" xmlns:m="urn:m1"><a xmlns="urn:d1"/></a>'
+      ]) {
+        const dRoot = X.ToXMLFromString(ds(sample), ds(''), dOpts).node;
+        const rRoot = new XML(sample);
+        assert.strictEqual(
+          rRoot.toXMLString(),
+          h.dafnyStr(S.ToXMLStringSpec(dRoot, _dafny.Seq.of(), bn(0), dOpts)),
+          `root toXMLString for ${sample}`
+        );
+        const rChild = rRoot.children().item(0);
+        assert.strictEqual(
+          rChild.toXMLString(),
+          h.dafnyStr(S.ToXMLStringSpec(dRoot.children[0], _dafny.Seq.of(), bn(0), dOpts)),
+          `child toXMLString for ${sample}`
+        );
+        assert.strictEqual(
+          rRoot.children().toXMLString(),
+          h.dafnyStr(S.ToXMLStringList(dRoot.children, _dafny.Seq.of(), dOpts)),
+          `children XMLList toXMLString for ${sample}`
+        );
+      }
+
+      const catalog = new XML('<catalog xmlns:m="urn:meta"><item id="1"><m:tag>t1</m:tag></item></catalog>');
+      assert.strictEqual(
+        catalog.child('item').toXMLString(),
+        '<item id="1" xmlns:m="urn:meta"><m:tag>t1</m:tag></item>'
+      );
+    } finally {
+      XML.setSettings(saved);
+    }
+  });
 });
 

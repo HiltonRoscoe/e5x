@@ -851,5 +851,39 @@ describe('Heap mutation refinement', () => {
       setDefaultNamespace('');
     }
   });
+
+  it('Refinement: [[Put]] of a new attribute on a namespaced element updates [[InScopeNamespaces]] (§9.1.1.2 step 7.d, #37)', () => {
+    const edit = require('../../packages/runtime/src/edit');
+    const document = domDocument();
+
+    // Namespaced parent element (uri = "urn:x"): adding @id (uri = "") adds { prefix: "", uri: "" }
+    const dNsRoot = addEl(Hd.EmptyStore(), 'root', 'urn:x');
+    const dNsPut = M.XmlPut(dNsRoot.store, dNsRoot.id, attrQuery('id', ''), vstring('1'), ds(''));
+    assert.ok(dNsPut.is_PutStore);
+
+    const rNsRoot = runtimeElement(document, 'root', 'urn:x');
+    edit.putXml(rNsRoot, '@id', '1');
+    assert.deepStrictEqual(
+      rNsRoot.inScopeNamespaces().map(x => ({ uri: x.uri, prefix: x.prefix })),
+      Array.from(Hd.InScopeNamespacesOf(dNsPut.store, dNsRoot.id), nsOf)
+    );
+    assert.deepStrictEqual(
+      rNsRoot.inScopeNamespaces().map(x => ({ uri: x.uri, prefix: x.prefix })),
+      [{ uri: '', prefix: '' }]
+    );
+
+    // Unnamespaced parent element (uri = ""): §9.1.1.13 step 2.a keeps [[InScopeNamespaces]] empty
+    const dBareRoot = addEl(Hd.EmptyStore(), 'root', '');
+    const dBarePut = M.XmlPut(dBareRoot.store, dBareRoot.id, attrQuery('id', ''), vstring('1'), ds(''));
+    assert.ok(dBarePut.is_PutStore);
+
+    const rBareRoot = runtimeElement(document, 'root', '');
+    edit.putXml(rBareRoot, '@id', '1');
+    assert.deepStrictEqual(
+      rBareRoot.inScopeNamespaces().map(x => ({ uri: x.uri, prefix: x.prefix })),
+      Array.from(Hd.InScopeNamespacesOf(dBarePut.store, dBareRoot.id), nsOf)
+    );
+    assert.deepStrictEqual(rBareRoot.inScopeNamespaces(), []);
+  });
 });
 

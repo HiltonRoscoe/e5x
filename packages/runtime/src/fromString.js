@@ -88,10 +88,11 @@ function renameElement(node, local) {
 
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 
-function stamp(node, inheritedUri, inheritedPrefixes) {
+function stamp(node, inheritedUri, inheritedPrefixes, depth = 0) {
   if (node.nodeType !== 1) return;
   let defaultUri = inheritedUri;
-  if (typeof node.hasAttribute === 'function' && node.hasAttribute('xmlns')) {
+  const hadXmlns = typeof node.hasAttribute === 'function' && node.hasAttribute('xmlns');
+  if (hadXmlns) {
     defaultUri = node.getAttribute('xmlns');
     node.removeAttribute('xmlns');
   }
@@ -156,17 +157,59 @@ function stamp(node, inheritedUri, inheritedPrefixes) {
   }
   // An empty prefix binding is the default namespace. Only a non-empty
   // default namespace is stored in [[InScopeNamespaces]] (§10.3.2.1 step 6.f
-  // + XmlParse.dfy ApplyDecl); a prefixed element keeps its prefix binding
-  // only so toXMLString can reuse an ancestor's xmlns:prefix.
-  if (!tag && nameUri !== '') addBinding(target, '', nameUri);
+  // + XmlParse.dfy ApplyDecl). Top-level parsed elements (depth === 1, direct
+  // children of the synthetic <parent> wrapper) carry the active default
+  // namespace so it survives detachment; deeper descendants record a local
+  // default binding only when they explicitly declare xmlns="...".
+  if ((depth <= 1 || hadXmlns) && defaultUri !== '') {
+    addBinding(target, '', defaultUri);
+  }
   for (const decl of prefixed) addBinding(target, decl.prefix, decl.uri);
   for (const child of Array.from(target.childNodes)) {
-    stamp(child, defaultUri, prefixes);
+    stamp(child, defaultUri, prefixes, depth + 1);
   }
 }
 
 function isXmlWhitespace(s) {
   return /^[ \t\n\r]*$/.test(s);
+}
+
+// ECMA-357 §10.3.2.1 steps 2 and 6.k.iii (Infoset.dfy#TextRun / XmlParse.dfy):
+// stitch maximal contiguous character runs into a single Text node before
+// whitespace pruning, because DOM parsers such as linkedom split text around
+// entity references (e.g. "Item &amp; #0" -> 3 sibling Text nodes).
+function coalesceText(node) {
+  if (node.nodeType !== 1) return;
+  const kids = Array.from(node.childNodes);
+  let i = 0;
+  while (i < kids.length) {
+    const child = kids[i];
+    if (child.nodeType === 1) {
+      coalesceText(child);
+      i += 1;
+    } else if (child.nodeType === 3 || child.nodeType === 4) {
+      let j = i + 1;
+      let merged = child.nodeValue ?? child.data ?? '';
+      while (j < kids.length && (kids[j].nodeType === 3 || kids[j].nodeType === 4)) {
+        merged += kids[j].nodeValue ?? kids[j].data ?? '';
+        j += 1;
+      }
+      if (j > i + 1 || child.nodeType === 4) {
+        if (child.nodeType === 3) {
+          child.nodeValue = merged;
+        } else {
+          const textNode = node.ownerDocument.createTextNode(merged);
+          node.replaceChild(textNode, child);
+        }
+        for (let k = i + 1; k < j; k += 1) {
+          node.removeChild(kids[k]);
+        }
+      }
+      i = j;
+    } else {
+      i += 1;
+    }
+  }
 }
 
 function prune(node) {
@@ -270,6 +313,7 @@ function parseParent(s) {
   // still starts from that uri; a real xmlns attribute replaces it.
   const fallback = getDefaultNamespace().uri;
   stamp(root, fallback, new Map([['xml', XML_NS]]));
+  coalesceText(root);
   prune(root);
   return root;
 }

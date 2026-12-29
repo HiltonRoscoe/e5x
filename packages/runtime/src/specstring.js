@@ -173,9 +173,38 @@ function qualName(ns, localName) {
   return localName;
 }
 
-function ownNamespaces(node) {
+// ECMA-357 §10.2.1 step 10 (Serialise.dfy#ToXMLStringSpec):
+// Resolve the element's effective [[InScopeNamespaces]], including bindings
+// inherited from DOM ancestors when a child element is serialised standalone.
+// Root/detached elements return their own bindings directly; parented elements
+// walk top-down from root to node so prefix overrides follow XmlParse.dfy
+// ApplyDecl order and an unprefixed child with uri "" clears an inherited
+// non-empty default namespace (Namespaces in XML 1.0 §6.2).
+function effectiveInScope(node) {
   if (node.nodeType !== 1) return [];
-  return getBindings(node).map(b => ({ uri: b.uri, prefix: b.prefix }));
+  const chain = [];
+  let cur = node;
+  while (cur && cur.nodeType === 1) {
+    chain.push(cur);
+    cur = cur.parentNode;
+  }
+  if (chain.length === 1) {
+    return getBindings(node).map(b => ({ uri: b.uri, prefix: b.prefix }));
+  }
+  chain.reverse();
+  const scope = new Map();
+  for (let i = 0; i < chain.length; i += 1) {
+    const el = chain[i];
+    const local = getBindings(el);
+    if (i > 0 && elementUri(el) === '' && !local.some(b => b.prefix === '')) {
+      scope.delete('');
+    }
+    for (const b of local) {
+      scope.delete(b.prefix);
+      scope.set(b.prefix, { uri: b.uri, prefix: b.prefix });
+    }
+  }
+  return [...scope.values()];
 }
 
 function newDeclarations(inScope, ancestors) {
@@ -319,7 +348,7 @@ function renderXMLNode(node, ancestors, indent, opts) {
       return lead + '<?' + node.target + ' ' + (node.data || '') + '?>';
     case 1: {
       const uri = elementUri(node);
-      const decls0 = newDeclarations(ownNamespaces(node), ancestors);
+      const decls0 = newDeclarations(effectiveInScope(node), ancestors);
       const named = ensureElementDeclared(uri, ancestors, decls0);
       const attrs = attrList(node);
       const decls1 = accumulateAttrDecls(attrs, ancestors, named.decls);

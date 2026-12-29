@@ -525,13 +525,17 @@ describe('Differential PBT: ToXMLStringSpec and ToXMLStringList (§10.2)', () =>
 describe('Differential PBT: ToXMLFromString and ToXMLListFromString (§10.3.1 / §10.4.1)', () => {
   const X = E4XToXml.__default;
 
-  // Generate well-formed XML strings without entity references in text (tracked in issue #35)
-  // and without PIs (linkedom's XML DOMParser drops processing instructions).
-  const arbPlainText = fc.string({
-    unit: fc.constantFrom(...'abc012 _-'.split('')),
-    minLength: 1,
-    maxLength: 8
-  });
+  // Generate well-formed XML strings including entity references (#35) and
+  // prefixed/default namespaces (#36) — omitting PIs because linkedom's XML
+  // DOMParser drops processing instructions.
+  const arbPlainText = fc.oneof(
+    fc.constantFrom('a &amp; b', '  &lt;x&gt;  ', 'x &amp; y &gt; z', '&quot;hi&quot;'),
+    fc.string({
+      unit: fc.constantFrom(...'abc012 _-'.split('')),
+      minLength: 1,
+      maxLength: 8
+    })
+  );
 
   const arbXmlFragment = fc.letrec(tie => ({
     leaf: fc.oneof(
@@ -541,26 +545,28 @@ describe('Differential PBT: ToXMLFromString and ToXMLListFromString (§10.3.1 / 
     ),
     elem: fc.record({
       tag: fc.constantFrom('a', 'b', 'item', 'box'),
-      defaultNs: fc.option(fc.constantFrom('urn:d1', 'urn:d2'), { nil: null }),
+      defaultNs: fc.option(fc.constantFrom('', 'urn:d1', 'urn:d2'), { nil: null }),
+      prefNs: fc.option(fc.constantFrom(['m', 'urn:m1'], ['m', 'urn:m2'], ['p', 'urn:p1']), { nil: null }),
       attrs: fc.uniqueArray(
         fc.record({
           name: fc.constantFrom('id', 'k', 'v'),
-          val: fc.constantFrom('', '1', 'ok', 'hi')
+          val: fc.constantFrom('', '1', 'ok', 'a &amp; b')
         }),
         { maxLength: 2, selector: a => a.name }
       ),
       kids: fc.array(fc.oneof(tie('leaf'), tie('elem')), { minLength: 0, maxLength: 3 })
-    }).map(({ tag, defaultNs, attrs, kids }) => {
-      const nsAttr = defaultNs ? ` xmlns="${defaultNs}"` : '';
+    }).map(({ tag, defaultNs, prefNs, attrs, kids }) => {
+      const nsAttr = (defaultNs !== null ? ` xmlns="${defaultNs}"` : '') +
+        (prefNs ? ` xmlns:${prefNs[0]}="${prefNs[1]}"` : '');
       const attrStr = attrs.map(a => ` ${a.name}="${a.val}"`).join('');
       if (kids.length === 0) return `<${tag}${nsAttr}${attrStr}/>`;
       return `<${tag}${nsAttr}${attrStr}>${kids.join('')}</${tag}>`;
     })
   }));
 
-  // Strip local-only inScopeNamespaces for recursive comparison against Dafny
-  // (inherited namespace propagation onto child slots is tracked in issue #36);
-  // compare live inScopeNamespaces() explicitly on root instead.
+  // Compare structural XML tree (kinds, QNames, text, attributes, children);
+  // namespace equivalence is verified via inScopeNamespaces() and full
+  // toXMLStringSpec() on both root and child elements below.
   function withoutLocalNs(node) {
     return {
       kind: node.kind,
@@ -571,11 +577,13 @@ describe('Differential PBT: ToXMLFromString and ToXMLListFromString (§10.3.1 / 
     };
   }
 
-  it('xmlNodeFromString matches ToXml.dfy#ToXMLFromString across generated XML and all ignore-* settings', async () => {
+  it('xmlNodeFromString matches ToXml.dfy#ToXMLFromString across generated XML, entity refs, and child toXMLString', async () => {
+    const S = E4XSerialise.__default;
     const arbParseOpts = fc.record({
       ignoreComments: fc.boolean(),
       ignoreProcessingInstructions: fc.boolean(),
       ignoreWhitespace: fc.boolean(),
+      prettyPrinting: fc.boolean(),
       defaultUri: fc.constantFrom('', 'urn:default')
     });
 
@@ -585,7 +593,9 @@ describe('Differential PBT: ToXMLFromString and ToXMLListFromString (§10.3.1 / 
         XML.setSettings({
           ignoreComments: opts.ignoreComments,
           ignoreProcessingInstructions: opts.ignoreProcessingInstructions,
-          ignoreWhitespace: opts.ignoreWhitespace
+          ignoreWhitespace: opts.ignoreWhitespace,
+          prettyPrinting: opts.prettyPrinting,
+          prettyIndent: 2
         });
         setDefaultNamespace(opts.defaultUri);
         try {
@@ -593,7 +603,7 @@ describe('Differential PBT: ToXMLFromString and ToXMLListFromString (§10.3.1 / 
             opts.ignoreComments,
             opts.ignoreProcessingInstructions,
             opts.ignoreWhitespace,
-            true,
+            opts.prettyPrinting,
             bn(2)
           );
           const dOut = X.ToXMLFromString(ds(xmlStr), ds(opts.defaultUri), dOpts);
@@ -609,12 +619,28 @@ describe('Differential PBT: ToXMLFromString and ToXMLListFromString (§10.3.1 / 
           const rNs = inScopeNamespaces(rDom).map(abs.abstractRuntimeNs);
           const dNs = Array.from(dOut.node.inScopeNamespaces, abs.abstractDafnyNs);
           assert.deepStrictEqual(rNs, dNs);
+
+          // Compare toXMLStringSpec on root AND on every direct element child (#35 & #36)
+          const rOpts = XML.settings();
+          assert.strictEqual(
+            toXMLStringSpec(rDom, [], 0, rOpts),
+            h.dafnyStr(S.ToXMLStringSpec(dOut.node, _dafny.Seq.of(), bn(0), dOpts))
+          );
+          const rKids = Array.from(rDom.childNodes);
+          for (let i = 0; i < rKids.length; i += 1) {
+            if (rKids[i].nodeType === 1) {
+              assert.strictEqual(
+                toXMLStringSpec(rKids[i], [], 0, rOpts),
+                h.dafnyStr(S.ToXMLStringSpec(dOut.node.children[i], _dafny.Seq.of(), bn(0), dOpts))
+              );
+            }
+          }
         } finally {
           XML.setSettings(saved);
           setDefaultNamespace('');
         }
       }),
-      { numRuns: pbtRuns(60) }
+      { numRuns: pbtRuns(80) }
     );
   });
 
