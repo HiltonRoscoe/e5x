@@ -272,6 +272,7 @@ oracle/
   e4x-core.js            — compiled oracle, gitignored, rebuilt by dafny:build:js
   test/
     helpers.js
+    abstraction.js       — canonical DOM↔Dafny abstraction (α) and fast-check arbitraries
     construct.test.js
     convert.test.js
     core.test.js
@@ -281,6 +282,8 @@ oracle/
     names.test.js
     nodeKind.test.js
     nsops.test.js
+    pbt-exhaustive-and-pure.test.js   — exhaustive BMP/ASCII & differential PBT
+    pbt-stateful-mutations.test.js    — stateful fc.commands model-based HeapMut suite
     phase2.test.js       — current suite file
     phase3.test.js       — current suite file
     prototype.test.js
@@ -290,6 +293,7 @@ oracle/
 ```
 
 `phase2.test.js` and `phase3.test.js` are part of this suite. They are not a roadmap.
+`pbt-exhaustive-and-pure.test.js` and `pbt-stateful-mutations.test.js` extend fixture-based checks with exhaustive domain sweeps, differential property-based tests, and stateful model-based mutation sequences over the canonical abstraction function in `abstraction.js` (`npm run oracle:pbt`; configurable via `PBT_RUNS`).
 The runtime-only proxy trap suite lives in `packages/runtime/test/get-trap.test.js`.
 
 ### 7.2 Test contract
