@@ -14,6 +14,7 @@ const { XML, parsePropertyKey } = require('./XML');
 const { XMLList, LIST_ITEMS, LIST_TARGET, LIST_PROP } = require('./XMLList');
 const { isNCName } = require('./xmlname');
 const { elementUri, attributeUri, setNameUri } = require('./nameuri');
+const { getBindings, addBinding, removeBinding } = require('./nsbind');
 const { getDefaultNamespace } = require('./settings');
 
 const FUEL = 128;
@@ -211,8 +212,18 @@ function putAttribute(parent, localName, uri, text) {
     const attr = docOf(parent).createAttribute(localName);
     attr.value = text;
     // AttributeNameOf: a null query uri stores Some("").
-    setNameUri(attr, uri == null ? '' : uri);
+    const resolvedUri = uri == null ? '' : uri;
+    setNameUri(attr, resolvedUri);
     parent.setAttributeNode(attr);
+    // ECMA-357 §9.1.1.2 step 7.d / HeapMut.dfy#CreateAttribute:
+    // ns = GetNamespace(QName(Some(resolvedUri), localName), []).
+    // Only resolvedUri === '' yields a defined prefix (''), which HeapAddInScope
+    // records when parent's elementUri !== '' (§9.1.1.13 step 2.a).
+    if (resolvedUri === '' && elementUri(parent) !== '') {
+      const existing = getBindings(parent).find(b => b.prefix === '');
+      if (existing && existing.uri !== '') removeBinding(parent, '');
+      if (!existing || existing.uri !== '') addBinding(parent, '', '');
+    }
     return;
   }
   const kept = attrs[keep];

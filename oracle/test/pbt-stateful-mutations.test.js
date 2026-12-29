@@ -390,9 +390,7 @@ class PutAttrCmd {
     this.val = val;
   }
   check(m) {
-    // Tracked in issue #37: edit.js#putAttribute omits [[AddInScopeNamespace]] on non-empty-URI parent (ECMA-357 §9.1.1.2 step 7.d)
-    const rootUri = h.dafnyStringOption(m.store[num(m.rootId)].name.value.uri);
-    return m.store.length < 40 && rootUri === '';
+    return m.store.length < 40;
   }
   run(m, r) {
     const key = E4XTypes.XMLPropertyKey.create_AttrQuery(ds(this.attrName), some(ds('')));

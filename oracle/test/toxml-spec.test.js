@@ -466,5 +466,41 @@ describe('Refinement: ToXMLFromString, ToXMLListFromString, templates, and XML n
       assert.strictEqual(isXMLName(s), N.IsXmlName(ds(s)), `isXMLName(${JSON.stringify(s)})`);
     }
   });
+
+  it('Refinement: xmlNodeFromString coalesces adjacent text nodes around entity references (#35)', () => {
+    const S = oracle.E4XSerialise.__default;
+    const saved = XML.settings();
+    setDefaultNamespace('');
+    try {
+      XML.setSettings({
+        ignoreComments: true,
+        ignoreProcessingInstructions: true,
+        ignoreWhitespace: true,
+        prettyPrinting: true,
+        prettyIndent: 2
+      });
+
+      const dOpts = E4XSettings.XMLSettings.create_XMLSettings(true, true, true, true, bn(2));
+      for (const sample of [
+        '<item><name>Item &amp; #0</name></item>',
+        '<a>   &amp;   </a>',
+        '<a>foo<!-- c -->bar</a>'
+      ]) {
+        const dNode = expectNode(toXml(sample, ''));
+        const rXml = new XML(xmlNodeFromString(sample));
+        assert.strictEqual(rXml.children().length(), dNode.children.length, `child count for ${sample}`);
+        assert.strictEqual(
+          rXml.toXMLString(),
+          h.dafnyStr(S.ToXMLStringSpec(dNode, seq(), bn(0), dOpts)),
+          `pretty toXMLString for ${sample}`
+        );
+      }
+      const rEntity = new XML(xmlNodeFromString('<item><name>Item &amp; #0</name></item>'));
+      assert.strictEqual(rEntity.child('name').item(0).children().length(), 1);
+      assert.strictEqual(rEntity.child('name').item(0).toString(), 'Item & #0');
+    } finally {
+      XML.setSettings(saved);
+    }
+  });
 });
 
