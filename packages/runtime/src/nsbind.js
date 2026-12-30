@@ -93,4 +93,37 @@ function dropFirstBinding(node, pred) {
   }
 }
 
-module.exports = { getBindings, addBinding, removeBinding, dropFirstBinding };
+/** @type {WeakSet<Node>} */
+const defaultUndeclared = new WeakSet();
+
+/**
+ * Record an explicit `xmlns=""` undeclaration on an element so standalone
+ * serialisation drops any inherited default namespace even on prefixed elements
+ * (Namespaces in XML 1.0 §6.2 / XmlParse.dfy#ApplyDecl).
+ *
+ * @proof dafny/XmlParse.dfy#ApplyDecl
+ * @proof-status proven
+ * @oracle-test oracle/test/pbt-parsing-and-initialiser.test.js
+ * @param {Node} node
+ */
+function markDefaultUndeclared(node) {
+  defaultUndeclared.add(node);
+}
+
+/**
+ * Check whether an element explicitly undeclared the default namespace (`xmlns=""`).
+ *
+ * @proof dafny/XmlParse.dfy#ApplyDecl
+ * @proof-status proven
+ * @oracle-test oracle/test/pbt-parsing-and-initialiser.test.js
+ * @param {Node} node
+ * @returns {boolean}
+ */
+function isDefaultUndeclared(node) {
+  return defaultUndeclared.has(node);
+}
+
+module.exports = {
+  getBindings, addBinding, removeBinding, dropFirstBinding,
+  markDefaultUndeclared, isDefaultUndeclared
+};

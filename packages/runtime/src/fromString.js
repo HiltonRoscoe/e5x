@@ -18,7 +18,8 @@
 const { assembleXmlList } = require('./assemble');
 const { getDefaultNamespace, settings } = require('./settings');
 const { setNameUri } = require('./nameuri');
-const { addBinding } = require('./nsbind');
+const { addBinding, markDefaultUndeclared } = require('./nsbind');
+const { isNCName } = require('./xmlname');
 
 /** @type {Function|null} */
 let DOMParserImpl = null;
@@ -163,6 +164,8 @@ function stamp(node, inheritedUri, inheritedPrefixes, depth = 0) {
   // default binding only when they explicitly declare xmlns="...".
   if ((depth <= 1 || hadXmlns) && defaultUri !== '') {
     addBinding(target, '', defaultUri);
+  } else if (depth > 1 && hadXmlns && defaultUri === '') {
+    markDefaultUndeclared(target);
   }
   for (const decl of prefixed) addBinding(target, decl.prefix, decl.uri);
   for (const child of Array.from(target.childNodes)) {
@@ -237,17 +240,96 @@ function parseFailed(doc, root) {
   return root.localName !== 'parent';
 }
 
-// XML 1.0 Fifth Edition §3.1 (WFC: Unique Att Spec) & Namespaces in XML 1.0
-// Third Edition §3: reject duplicate xmlns or xmlns:prefix declarations on the
-// same start-tag (matching XmlParse.dfy#ApplyDeclsSeen), because lenient DOM
-// parsers such as linkedom silently drop duplicate xmlns attributes.
-function hasDuplicateXmlnsDecl(xmlText) {
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+const PREDEFINED_ENTITIES = new Set(['lt', 'gt', 'amp', 'apos', 'quot']);
+
+function isXmlCharCode(n) {
+  return n === 0x9 || n === 0xA || n === 0xD ||
+    (n >= 0x20 && n <= 0xD7FF) ||
+    (n >= 0xE000 && n <= 0xFFFD) ||
+    (n >= 0x10000 && n <= 0x10FFFF);
+}
+
+function isValidQName(name) {
+  const first = name.indexOf(':');
+  if (first < 0) return isNCName(name);
+  if (name.indexOf(':', first + 1) >= 0) return false;
+  return isNCName(name.slice(0, first)) && isNCName(name.slice(first + 1));
+}
+
+// Validate entity/character references starting at '&' (XML 1.0 §4.1 / XmlParse.dfy).
+// Returns index immediately after ';', or -1 if ill-formed.
+function scanReference(s, i) {
+  const semi = s.indexOf(';', i + 1);
+  if (semi < 0) return -1;
+  const body = s.slice(i + 1, semi);
+  if (body.length === 0) return -1;
+  if (body[0] === '#') {
+    let code;
+    if (body[1] === 'x') {
+      const hex = body.slice(2);
+      if (!/^[0-9a-fA-F]+$/.test(hex)) return -1;
+      code = Number.parseInt(hex, 16);
+    } else {
+      const dec = body.slice(1);
+      if (!/^[0-9]+$/.test(dec)) return -1;
+      code = Number.parseInt(dec, 10);
+    }
+    return isXmlCharCode(code) ? semi + 1 : -1;
+  }
+  return PREDEFINED_ENTITIES.has(body) ? semi + 1 : -1;
+}
+
+function decodeAttrRefs(raw) {
+  let out = '';
+  let i = 0;
+  while (i < raw.length) {
+    if (raw[i] === '<') return null;
+    if (raw[i] === '&') {
+      const next = scanReference(raw, i);
+      if (next < 0) return null;
+      const body = raw.slice(i + 1, next - 1);
+      if (body === 'lt') out += '<';
+      else if (body === 'gt') out += '>';
+      else if (body === 'amp') out += '&';
+      else if (body === 'apos') out += "'";
+      else if (body === 'quot') out += '"';
+      else if (body[0] === '#') {
+        const cp = body[1] === 'x'
+          ? Number.parseInt(body.slice(2), 16)
+          : Number.parseInt(body.slice(1), 10);
+        out += String.fromCodePoint(cp);
+      }
+      i = next;
+    } else {
+      out += raw[i++];
+    }
+  }
+  return out;
+}
+
+function validNsDecl(attrName, value) {
+  if (attrName === 'xmlns') {
+    return value !== XML_NS && value !== XMLNS_NS;
+  }
+  const prefix = attrName.slice(6);
+  if (!isNCName(prefix) || prefix === 'xmlns') return false;
+  if (prefix === 'xml') return value === XML_NS;
+  return value !== '' && value !== XML_NS && value !== XMLNS_NS;
+}
+
+// XML 1.0 Fifth Edition & Namespaces in XML 1.0 Third Edition well-formedness
+// check matching XmlParse.dfy, guarding against lenient host DOMParsers such
+// as linkedom silently repairing mismatched tags, duplicate attributes, illegal
+// xmlns bindings, invalid QNames, or bare '&' / unknown entity references.
+function isWellFormedXmlFragment(xmlText) {
   let i = 0;
   const n = xmlText.length;
+  const stack = [];
   while (i < n) {
     if (xmlText.startsWith('<!--', i)) {
       const end = xmlText.indexOf('-->', i + 4);
-      if (end < 0) return false;
+      if (end < 0 || xmlText.slice(i + 4, end).includes('--')) return false;
       i = end + 3;
     } else if (xmlText.startsWith('<![CDATA[', i)) {
       const end = xmlText.indexOf(']]>', i + 9);
@@ -257,44 +339,75 @@ function hasDuplicateXmlnsDecl(xmlText) {
       const end = xmlText.indexOf('?>', i + 2);
       if (end < 0) return false;
       i = end + 2;
-    } else if (xmlText[i] === '<' && !xmlText.startsWith('</', i)) {
+    } else if (xmlText.startsWith('</', i)) {
+      i += 2;
+      const start = i;
+      while (i < n && !/[ \t\n\r>]/.test(xmlText[i])) i += 1;
+      const closeName = xmlText.slice(start, i);
+      if (!isValidQName(closeName)) return false;
+      while (i < n && /[ \t\n\r]/.test(xmlText[i])) i += 1;
+      if (i >= n || xmlText[i] !== '>') return false;
       i += 1;
-      // Skip tag name
+      if (stack.length === 0 || stack.pop() !== closeName) return false;
+    } else if (xmlText[i] === '<') {
+      i += 1;
+      const start = i;
       while (i < n && !/[ \t\n\r/>]/.test(xmlText[i])) i += 1;
-      const seenXmlns = new Set();
-      while (i < n) {
+      const tagName = xmlText.slice(start, i);
+      if (!isValidQName(tagName)) return false;
+      const seenAttrs = new Set();
+      let selfClosing = false;
+      while (true) {
+        const wsStart = i;
         while (i < n && /[ \t\n\r]/.test(xmlText[i])) i += 1;
-        if (i >= n || xmlText[i] === '>' || xmlText.startsWith('/>', i)) {
-          i += xmlText.startsWith('/>', i) ? 2 : 1;
+        if (i >= n) return false;
+        if (xmlText.startsWith('/>', i)) {
+          selfClosing = true;
+          i += 2;
           break;
         }
+        if (xmlText[i] === '>') {
+          i += 1;
+          break;
+        }
+        if (i === wsStart) return false;
         const nameStart = i;
         while (i < n && !/[ \t\n\r=/>]/.test(xmlText[i])) i += 1;
         const attrName = xmlText.slice(nameStart, i);
-        if (attrName === 'xmlns' || attrName.startsWith('xmlns:')) {
-          if (seenXmlns.has(attrName)) return true;
-          seenXmlns.add(attrName);
-        }
+        if (!isValidQName(attrName) || seenAttrs.has(attrName)) return false;
+        seenAttrs.add(attrName);
         while (i < n && /[ \t\n\r]/.test(xmlText[i])) i += 1;
-        if (i < n && xmlText[i] === '=') {
-          i += 1;
-          while (i < n && /[ \t\n\r]/.test(xmlText[i])) i += 1;
-          if (i < n && (xmlText[i] === '"' || xmlText[i] === "'")) {
-            const q = xmlText[i++];
-            while (i < n && xmlText[i] !== q) i += 1;
-            if (i < n) i += 1;
-          }
+        if (i >= n || xmlText[i] !== '=') return false;
+        i += 1;
+        while (i < n && /[ \t\n\r]/.test(xmlText[i])) i += 1;
+        if (i >= n || (xmlText[i] !== '"' && xmlText[i] !== "'")) return false;
+        const q = xmlText[i++];
+        const valStart = i;
+        while (i < n && xmlText[i] !== q) i += 1;
+        if (i >= n) return false;
+        const decoded = decodeAttrRefs(xmlText.slice(valStart, i));
+        if (decoded === null) return false;
+        i += 1;
+        if (attrName === 'xmlns' || attrName.startsWith('xmlns:')) {
+          if (!validNsDecl(attrName, decoded)) return false;
         }
       }
+      if (!selfClosing) stack.push(tagName);
+    } else if (xmlText[i] === '&') {
+      const next = scanReference(xmlText, i);
+      if (next < 0) return false;
+      i = next;
+    } else if (xmlText.startsWith(']]>', i)) {
+      return false;
     } else {
       i += 1;
     }
   }
-  return false;
+  return stack.length === 0;
 }
 
 function parseParent(s) {
-  if (assembleXmlList('<>' + s + '</>', []) === null || hasDuplicateXmlnsDecl(s)) {
+  if (assembleXmlList('<>' + s + '</>', []) === null || !isWellFormedXmlFragment(s)) {
     throw new TypeError('E5X: XML literal is not well-formed.');
   }
   const Parser = resolveDOMParser();
