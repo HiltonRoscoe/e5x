@@ -111,7 +111,7 @@ Confirm with `npm view @e5x/runtime version` (and the same for `@e5x/syntax` and
 
 ### GitHub Actions trusted publishing
 
-The tag-triggered workflow at `.github/workflows/publish.yml` uses npm trusted publishing, not an npm token. An npm package administrator must configure a GitHub Actions trusted publisher **on each package**, including `@e5x/babel-plugin`, with these values:
+The semver-tag workflow at `.github/workflows/publish.yml` (`v[0-9]*.[0-9]*.[0-9]*`) uses npm trusted publishing, not an npm token. An npm package administrator must configure a GitHub Actions trusted publisher **on each package**, including `@e5x/babel-plugin`, with these values:
 
 - Organization or user: `HiltonRoscoe`
 - Repository: `e5x`
@@ -120,7 +120,16 @@ The tag-triggered workflow at `.github/workflows/publish.yml` uses npm trusted p
 
 A successful runtime or syntax publish does not authorize the Babel plugin. If its publish fails with `E404` on the registry `PUT`, check that package's trusted-publisher settings and publishing access. Successful provenance signing alone does not establish npm publishing authorization.
 
-The workflow skips exact package versions already present on npm, so a partially completed release can resume without republishing immutable versions. Registry errors other than `E404` stop the job rather than being treated as an unpublished version. To use a workflow fix after a failed release, create a new tag on a release commit on `main` containing the fix; rerunning the old Actions run still uses the old workflow.
+Before running CI or publishing, the `preflight` job verifies that:
+1. The tagged commit is reachable from `origin/main`.
+2. The tag is valid semver (`vX.Y.Z` or `vX.Y.Z-prerelease`) and matches `version` in all three workspace manifests (`@e5x/runtime`, `@e5x/syntax`, `@e5x/babel-plugin`).
+3. Internal `@e5x/runtime` ranges in `@e5x/syntax` (`dependencies`) and `@e5x/babel-plugin` (`peerDependencies`) match `^<version>`, and `package-lock.json` is in sync.
+
+You can run the same checks locally before tagging with `npm run release:check` (or `node ./scripts/release-preflight.mjs --tag vX.Y.Z`) and `npm run pack:smoke`.
+
+In parallel with CI, the `verify-tarballs` job packs all three tarballs, verifies that `test/`, `dafny/`, and `oracle/` are excluded, installs the packed `.tgz` files into an isolated temporary directory, and runs CJS, ESM, Babel plugin, Vite plugin, register-loader, and `e5x` CLI smoke checks before the `publish` job requests OIDC credentials (`id-token: write`).
+
+The `publish` job publishes `@e5x/runtime`, waits until the new version is visible on npm, and then publishes `@e5x/syntax` and `@e5x/babel-plugin`. Stable tags publish to `--tag latest`; prerelease tags (e.g. `v0.6.0-rc.1`) publish to the prerelease identifier dist-tag (e.g. `--tag rc`, or `next` for numeric-only prereleases). Exact package versions already present on npm are skipped so a partially completed release can resume without republishing immutable versions. Registry errors other than `E404` stop the job rather than being treated as an unpublished version. To use a workflow fix after a failed release, create a new tag on a release commit on `main` containing the fix; rerunning the old Actions run still uses the old workflow.
 
 ## CI
 `.github/workflows/ci.yml` runs on push to `main`, `master`, and `phase*/**`, and on every pull request. The `dafny` job uses Node 24. It runs `npm ci`, `dafny:verify`, `dafny:build:js`, `dafny:smoke`, `oracle:conformance`, and `traceability:check`, then uploads `oracle/`. The `packages` job downloads that oracle and runs `npm run lint`, `npm run typecheck`, `npm test`, and `npm run fiddle:test` on Node 22 and Node 24.

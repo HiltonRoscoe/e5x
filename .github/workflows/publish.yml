@@ -3,7 +3,7 @@ name: Publish to npm
 on:
   push:
     tags:
-      - '**'
+      - 'v[0-9]*.[0-9]*.[0-9]*'
 
 permissions:
   contents: read
@@ -13,11 +13,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  check-main:
-    name: Verify tag belongs to main
+  preflight:
+    name: Verify tag and release metadata
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.release-check.outputs.version }}
+      dist_tag: ${{ steps.release-check.outputs.dist_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -28,39 +32,115 @@ jobs:
             echo "::error::The tagged commit must be reachable from the main branch."
             exit 1
           fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: release-check
+        name: Validate tag, package versions, and lockfile
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node ./scripts/release-preflight.mjs --tag "$RELEASE_TAG"
 
   ci:
-    needs: check-main
+    needs: preflight
     uses: ./.github/workflows/ci.yml
+
+  verify-tarballs:
+    name: Pack and smoke-test tarballs
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Pack tarballs and run isolated consumer smoke tests
+        shell: bash
+        run: node ./scripts/pack-smoke-test.mjs
 
   publish:
     name: Publish workspace packages
-    needs: ci
+    needs: [preflight, ci, verify-tarballs]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - name: Publish unpublished workspace versions
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          RELEASE_DIST_TAG: ${{ needs.preflight.outputs.dist_tag }}
         run: |
+          {
+            echo "## npm Publish Summary (\`v${RELEASE_VERSION}\`)"
+            echo ""
+            echo "| Package | Version | Dist-tag | Status |"
+            echo "| --- | --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          err_file=$(mktemp)
+          trap 'rm -f "$err_file"' EXIT
+
+          published_count=0
           for workspace in runtime syntax babel-plugin; do
             package="@e5x/$workspace"
             version=$(node -p "require('./packages/$workspace/package.json').version")
-            if published=$(npm view "$package@$version" version --json); then
+            if [[ "$version" != "$RELEASE_VERSION" ]]; then
+              echo "::error::$package version ($version) does not match release version ($RELEASE_VERSION)."
+              exit 1
+            fi
+
+            if published=$(npm view "$package@$version" version --json 2>"$err_file"); then
               jq -e --arg version "$version" '. == $version' <<< "$published" > /dev/null
               echo "Skipping $package@$version: already published."
+              echo "| \`$package\` | \`$version\` | \`$RELEASE_DIST_TAG\` | Skipped (already published) |" >> "$GITHUB_STEP_SUMMARY"
               continue
-            elif ! jq -e '.error.code == "E404"' <<< "$published" > /dev/null; then
+            elif ! jq -e '.error.code == "E404"' <<< "$published" > /dev/null 2>&1; then
+              cat "$err_file" >&2
               echo "::error::Failed to check $package@$version on npm."
               exit 1
             fi
-            npm publish --workspace "$package" --access public --provenance
+
+            if ! npm publish --workspace "$package" --access public --provenance --tag "$RELEASE_DIST_TAG"; then
+              echo "::error::Failed to publish $package@$version. If npm returned E404 on PUT, verify the GitHub Actions Trusted Publisher settings for $package on npmjs.com (workflow: publish.yml, empty environment)."
+              echo "| \`$package\` | \`$version\` | \`$RELEASE_DIST_TAG\` | Failed |" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+
+            published_count=$((published_count + 1))
+            echo "| \`$package\` | \`$version\` | \`$RELEASE_DIST_TAG\` | Published |" >> "$GITHUB_STEP_SUMMARY"
+
+            if [[ "$workspace" == "runtime" ]]; then
+              visible=false
+              for attempt in $(seq 1 12); do
+                if seen=$(npm view "$package@$version" version --json 2>/dev/null) && \
+                   jq -e --arg version "$version" '. == $version' <<< "$seen" > /dev/null 2>&1; then
+                  echo "Confirmed $package@$version is visible on npm (attempt $attempt)."
+                  visible=true
+                  break
+                fi
+                echo "Waiting for $package@$version to become visible on npm (attempt $attempt/12)..."
+                sleep 5
+              done
+              if [[ "$visible" != "true" ]]; then
+                echo "::warning::$package@$version was published but not yet visible via npm view after 60s; continuing."
+              fi
+            fi
           done
+
+          if [[ "$published_count" -eq 0 ]]; then
+            echo "::notice::All workspace packages at version $RELEASE_VERSION were already published on npm."
+          fi
