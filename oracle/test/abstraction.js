@@ -29,7 +29,7 @@ const fc = require('fast-check');
 
 const oracle = require('../e4x-core.js');
 const h = require('./helpers');
-const { XML, XMLList } = require('../../packages/runtime/src/node');
+const { XML, XMLList, QName } = require('../../packages/runtime/src/node');
 const { elementUri, attributeUri, setNameUri } = require('../../packages/runtime/src/nameuri');
 const { getBindings, addBinding } = require('../../packages/runtime/src/nsbind');
 
@@ -59,6 +59,20 @@ function pbtRuns(defaultRuns) {
   if (!raw) return defaultRuns;
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultRuns;
+}
+
+/**
+ * Build fast-check assert options honoring PBT_RUNS and optional PBT_SEED.
+ * @param {number} defaultRuns
+ * @returns {{ numRuns: number, seed?: number }}
+ */
+function pbtOptions(defaultRuns) {
+  const opts = { numRuns: pbtRuns(defaultRuns) };
+  if (process.env.PBT_SEED !== undefined && process.env.PBT_SEED !== '') {
+    const seed = Number.parseInt(process.env.PBT_SEED, 10);
+    if (Number.isFinite(seed)) opts.seed = seed;
+  }
+  return opts;
 }
 
 // ── Canonical Abstraction Functions (α) ──────────────────────────────────────
@@ -446,13 +460,20 @@ const arbCommentText = fc.string({
 
 const arbPiTarget = fc.constantFrom('target', 'style', 'app');
 
-const arbUniqueAttrs = (arbUri = arbConcreteUri, maxLen = 3) =>
+// Tricky integer-like and non-integer strings for ParseSignedInt (§7.1.4.1.1) testing
+const arbTrickyIntText = fc.constantFrom(
+  '', '   ', '\t\r\n', '0', '-0', '+0', '15', '-7', '+42', '\t -42 \r\n',
+  '2147483647', '2147483648', '-2147483648', '-2147483649',
+  '12px', '1.5', '0x10', '1e2', '--1', '++1', '-', '+', 'true', 'false', 'hi'
+);
+
+const arbUniqueAttrs = (arbUri = arbConcreteUri, maxLen = 3, arbValue = arbSafeText) =>
   fc.uniqueArray(
     fc.record({
       kind: fc.constant('attribute'),
       localName: arbAttrName,
       uri: arbUri,
-      value: arbSafeText
+      value: arbValue
     }),
     { maxLength: maxLen, selector: a => a.localName }
   );
@@ -478,11 +499,12 @@ function arbElementSpec({
   allowNullUri = false,
   allowNamespaces = true,
   allowComments = true,
-  allowPIs = false
+  allowPIs = false,
+  arbText = arbSafeText
 } = {}) {
   const arbUri = allowNullUri ? arbNullableUri : arbConcreteUri;
   const leafChildArbs = [
-    fc.record({ kind: fc.constant('text'), value: arbSafeText })
+    fc.record({ kind: fc.constant('text'), value: arbText })
   ];
   if (allowComments) {
     leafChildArbs.push(
@@ -511,7 +533,7 @@ function arbElementSpec({
       kind: fc.constant('element'),
       localName: arbLocalName,
       uri: arbUri,
-      attributes: arbUniqueAttrs(arbUri, maxAttrs),
+      attributes: arbUniqueAttrs(arbUri, maxAttrs, arbText),
       inScopeNamespaces: allowNamespaces ? arbUniqueBindings(2) : fc.constant([]),
       children: fc.array(childArb, { minLength: 0, maxLength: maxChildren })
     });
@@ -522,9 +544,10 @@ function arbElementSpec({
 
 /**
  * Generate a compositional FilterExpr usable by both runtime `.filter(spec)`
- * and Dafny `E4XAccessors.FilterAccessorExpr`.
+ * and Dafny `E4XAccessors.FilterAccessorExpr`, including qualified QName steps,
+ * wildcard steps, non-empty default namespace `hasOwn`, and int32 boundaries.
  */
-function arbFilterExprPair(maxDepth = 2) {
+function arbFilterExprPair(maxDepth = 2, defaultUri = '') {
   const FE = E4XAccessors.FilterExpr;
   const FS = E4XAccessors.FilterStep;
   const RO = E4XAccessors.RelOp;
@@ -539,31 +562,49 @@ function arbFilterExprPair(maxDepth = 2) {
   ];
 
   const arbStep = fc.oneof(
-    fc.record({
-      type: fc.constant('child'),
-      name: arbLocalName
+    // Plain child step (wildcard URI in FilterStep)
+    arbLocalName.map(name => ({
+      r: { child: name },
+      d: FS.create_StepChild(ds(name), none())
+    })),
+    // Wildcard child step '*'
+    fc.constant({
+      r: { child: '*' },
+      d: FS.create_StepChild(ds('*'), none())
     }),
-    fc.record({
-      type: fc.constant('attr'),
-      name: arbAttrName
-    })
+    // Qualified child step via QName (concrete URI or null wildcard URI, concrete or '*' localName)
+    fc.tuple(arbNullableUri, fc.oneof(fc.constant('*'), arbLocalName)).map(([u, ln]) => ({
+      r: { child: new QName(u, ln) },
+      d: FS.create_StepChild(ds(ln), uriOpt(u))
+    })),
+    // Plain attribute step (empty URI)
+    fc.oneof(fc.constant('*'), arbAttrName).map(name => ({
+      r: { attr: name },
+      d: FS.create_StepAttr(ds(name), some(ds('')))
+    })),
+    // Qualified attribute step via QName
+    fc.tuple(arbNullableUri, fc.oneof(fc.constant('*'), arbAttrName)).map(([u, ln]) => ({
+      r: { attr: new QName(u, ln) },
+      d: FS.create_StepAttr(ds(ln), uriOpt(u))
+    }))
   );
 
-  const arbPath = fc.array(arbStep, { minLength: 1, maxLength: 2 }).map(steps => {
-    const rSteps = steps.map(s => (s.type === 'child' ? { child: s.name } : { attr: s.name }));
-    const dSteps = _dafny.Seq.of(...steps.map(s =>
-      s.type === 'child'
-        ? FS.create_StepChild(ds(s.name), none())
-        : FS.create_StepAttr(ds(s.name), some(ds('')))
-    ));
-    return { rSteps, dSteps };
-  });
+  const arbPath = fc.array(arbStep, { minLength: 1, maxLength: 2 }).map(steps => ({
+    rSteps: steps.map(s => s.r),
+    dSteps: _dafny.Seq.of(...steps.map(s => s.d))
+  }));
+
+  const arbCmpInt = fc.oneof(
+    fc.constantFrom(-2147483649, -2147483648, -42, -7, -1, 0, 1, 15, 42, 2147483647, 2147483648),
+    fc.integer({ min: -50, max: 50 })
+  );
 
   const arbLeaf = fc.oneof(
     fc.constant({ r: { true: true }, d: FE.create_FTrue() }),
     fc.constant({ r: { false: true }, d: FE.create_FFalse() }),
     fc.constantFrom(
       ['element', E4XTypes.NodeKind.create_Element()],
+      ['attribute', E4XTypes.NodeKind.create_Attribute()],
       ['text', E4XTypes.NodeKind.create_Text()],
       ['comment', E4XTypes.NodeKind.create_Comment()],
       ['processing-instruction', E4XTypes.NodeKind.create_ProcessingInstruction()]
@@ -575,11 +616,13 @@ function arbFilterExprPair(maxDepth = 2) {
       r: { localName: ln },
       d: FE.create_FLocalName(ds(ln))
     })),
-    fc.tuple(arbPath, fc.constantFrom('0', '15', 'true', 'false', 'hi', '')).map(([p, val]) => ({
-      r: { path: p.rSteps, op: '==', value: val },
-      d: FE.create_FPathEqString(p.dSteps, ds(val))
+    fc.tuple(arbPath, fc.constantFrom('==', '!='), fc.constantFrom('0', '-0', '15', '-42', 'true', 'false', 'hi', '')).map(([p, op, val]) => ({
+      r: { path: p.rSteps, op, value: val },
+      d: op === '=='
+        ? FE.create_FPathEqString(p.dSteps, ds(val))
+        : FE.create_FNot(FE.create_FPathEqString(p.dSteps, ds(val)))
     })),
-    fc.tuple(arbPath, fc.constantFrom(...relOps), fc.integer({ min: -10, max: 50 })).map(([p, [op, dOp], n]) => ({
+    fc.tuple(arbPath, fc.constantFrom(...relOps), arbCmpInt).map(([p, [op, dOp], n]) => ({
       r: { path: p.rSteps, op, value: n },
       d: FE.create_FPathCmpInt(p.dSteps, dOp, bn(n))
     })),
@@ -590,9 +633,17 @@ function arbFilterExprPair(maxDepth = 2) {
     fc.oneof(
       arbLocalName.map(ln => ({
         r: { hasOwn: ln },
-        d: FE.create_FHasOwn(E4XTypes.XMLPropertyKey.create_ChildQuery(ds(ln), some(ds(''))))
+        d: FE.create_FHasOwn(E4XTypes.XMLPropertyKey.create_ChildQuery(ds(ln), some(ds(defaultUri))))
       })),
-      arbAttrName.map(a => ({
+      fc.constant({
+        r: { hasOwn: '*' },
+        d: FE.create_FHasOwn(E4XTypes.XMLPropertyKey.create_ChildQuery(ds('*'), none()))
+      }),
+      fc.tuple(arbNullableUri, fc.oneof(fc.constant('*'), arbLocalName)).map(([u, ln]) => ({
+        r: { hasOwn: new QName(u, ln) },
+        d: FE.create_FHasOwn(E4XTypes.XMLPropertyKey.create_ChildQuery(ds(ln), uriOpt(u)))
+      })),
+      fc.oneof(fc.constant('*'), arbAttrName).map(a => ({
         r: { hasOwn: '@' + a },
         d: FE.create_FHasOwn(E4XTypes.XMLPropertyKey.create_AttrQuery(ds(a), some(ds(''))))
       }))
@@ -621,6 +672,7 @@ module.exports = {
   some,
   uriOpt,
   pbtRuns,
+  pbtOptions,
   abstractDafnyNs,
   abstractRuntimeNs,
   abstractDafnyQName,
@@ -642,6 +694,7 @@ module.exports = {
   arbConcreteUri,
   arbNullableUri,
   arbSafeText,
+  arbTrickyIntText,
   arbCommentText,
   arbPiTarget,
   arbElementSpec,

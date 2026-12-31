@@ -35,10 +35,10 @@ const { inScopeNamespaces } = require('../../packages/runtime/src/nsops');
 const {
   _dafny, E4XTypes, E4XSettings, E4XXmlNames, E4XNames, E4XCore,
   E4XPrototype, E4XInternal, E4XConvert, E4XSerialise, E4XToXml,
-  E4XAccessors, E4XScope, E4XStatements
+  E4XAccessors, E4XScope, E4XStatements, E4XIdentifiers
 } = oracle;
 
-const { ds, bn, none, some, pbtRuns } = abs;
+const { ds, bn, none, some, uriOpt, pbtOptions } = abs;
 
 let document;
 
@@ -96,7 +96,7 @@ describe('Exhaustive domain refinement against Dafny oracle', () => {
           assert.strictEqual(escapeAttributeValue(s), h.dafnyStr(S.EscapeAttributeValue(ds(s))));
         }
       ),
-      { numRuns: pbtRuns(80) }
+      pbtOptions()
     );
   });
 
@@ -141,7 +141,7 @@ describe('Exhaustive domain refinement against Dafny oracle', () => {
           setDefaultNamespace('');
         }
       }),
-      { numRuns: pbtRuns(120) }
+      pbtOptions()
     );
   });
 });
@@ -180,7 +180,7 @@ describe('Differential PBT: Namespace, QName, and default xml namespace scope ch
           assert.strictEqual(r2.toString(), h.dafnyStr(N.NamespacePrototypeToString(d2)));
         }
       }),
-      { numRuns: pbtRuns(100) }
+      pbtOptions()
     );
   });
 
@@ -237,7 +237,7 @@ describe('Differential PBT: Namespace, QName, and default xml namespace scope ch
           }
         }
       ),
-      { numRuns: pbtRuns(60) }
+      pbtOptions()
     );
   });
 });
@@ -286,7 +286,7 @@ describe('Differential PBT: XML read path, prototype methods, descendants, and n
         assert.deepStrictEqual(abs.abstractRuntimeList(rXml._get(keyStr)), abs.abstractDafnyList(C.Get(dNode, dKey)));
         assert.strictEqual(rXml._hasProperty(keyStr), C.HasProperty(dNode, dKey));
       }),
-      { numRuns: pbtRuns(80) }
+      pbtOptions()
     );
   });
 
@@ -326,7 +326,7 @@ describe('Differential PBT: XML read path, prototype methods, descendants, and n
         });
         assert.strictEqual(rStr, h.dafnyStr(S.ToXMLStringSpec(dEl, _dafny.Seq.of(), bn(0), dOpts)));
       }),
-      { numRuns: pbtRuns(60) }
+      pbtOptions()
     );
   });
 
@@ -355,7 +355,7 @@ describe('Differential PBT: XML read path, prototype methods, descendants, and n
         const dOut = I.Descendants(dNode, query.d);
         assert.deepStrictEqual(abs.abstractRuntimeList(rOut), abs.abstractDafnyList(dOut));
       }),
-      { numRuns: pbtRuns(80) }
+      pbtOptions()
     );
   });
 
@@ -381,7 +381,7 @@ describe('Differential PBT: XML read path, prototype methods, descendants, and n
         const dNorm = I.Normalize(dNode);
         assert.deepStrictEqual(abs.abstractRuntimeNode(rCopy), abs.abstractDafnyNode(dNorm));
       }),
-      { numRuns: pbtRuns(80) }
+      pbtOptions()
     );
   });
 
@@ -401,7 +401,7 @@ describe('Differential PBT: XML read path, prototype methods, descendants, and n
         const dNorm = I.NormalizeList(dItems);
         assert.deepStrictEqual(abs.abstractRuntimeList(rList), abs.abstractDafnyList(dNorm));
       }),
-      { numRuns: pbtRuns(80) }
+      pbtOptions()
     );
   });
 });
@@ -413,34 +413,56 @@ describe('Differential PBT: FilterAccessorExpr (§11.2.4)', () => {
   const FB = E4XAccessors.FilterBase;
   const Frame = E4XScope.ScopeFrame;
 
-  it('XMLList.filter() matches Accessors.dfy#FilterAccessorExpr on generated trees & FilterExpr ASTs', async () => {
+  it('XML.filter() and XMLList.filter() match Accessors.dfy#FilterAccessorExpr on qualified, wildcard, and int-boundary FilterExpr ASTs', async () => {
     const arbItemSpec = abs.arbElementSpec({
       maxDepth: 2,
       maxChildren: 3,
       maxAttrs: 3,
       allowNullUri: false,
-      allowNamespaces: false
+      allowNamespaces: true,
+      arbText: fc.oneof(abs.arbTrickyIntText, abs.arbSafeText)
     });
-    const dChain = _dafny.Seq.of(
-      Frame.create_CarriesDefault(E4XTypes.Namespace.create_Namespace(ds(''), some(ds(''))))
-    );
 
     await fc.assert(
       fc.property(
-        fc.array(arbItemSpec, { minLength: 0, maxLength: 5 }),
-        abs.arbFilterExprPair(2),
-        (itemSpecs, exprPair) => {
-          const pairs = itemSpecs.map(s => abs.buildImmutablePair(s, document));
-          const rList = new XMLList(pairs.map(p => p.rXml));
-          const dBase = FB.create_FilterList(_dafny.Seq.of(...pairs.map(p => p.dNode)));
+        abs.arbConcreteUri.chain(defUri =>
+          fc.tuple(
+            fc.constant(defUri),
+            fc.array(arbItemSpec, { minLength: 0, maxLength: 5 }),
+            arbItemSpec,
+            abs.arbFilterExprPair(2, defUri)
+          )
+        ),
+        ([defUri, itemSpecs, singleSpec, exprPair]) => {
+          const dChain = _dafny.Seq.of(
+            Frame.create_CarriesDefault(E4XTypes.Namespace.create_Namespace(ds(defUri), some(ds(''))))
+          );
 
-          const rOut = rList.filter(exprPair.r);
-          const dOut = A.FilterAccessorExpr(dChain, dBase, exprPair.d);
-          assert.strictEqual(dOut.is_FilterNodes, true);
-          assert.deepStrictEqual(abs.abstractRuntimeList(rOut), abs.abstractDafnyList(dOut.items));
+          setDefaultNamespace(defUri);
+          try {
+            // XMLList.prototype.filter (FilterList base)
+            const pairs = itemSpecs.map(s => abs.buildImmutablePair(s, document));
+            const rList = new XMLList(pairs.map(p => p.rXml));
+            const dListBase = FB.create_FilterList(_dafny.Seq.of(...pairs.map(p => p.dNode)));
+
+            const rListOut = rList.filter(exprPair.r);
+            const dListOut = A.FilterAccessorExpr(dChain, dListBase, exprPair.d);
+            assert.strictEqual(dListOut.is_FilterNodes, true);
+            assert.deepStrictEqual(abs.abstractRuntimeList(rListOut), abs.abstractDafnyList(dListOut.items));
+
+            // XML.prototype.filter (FilterXml base)
+            const singlePair = abs.buildImmutablePair(singleSpec, document);
+            const dXmlBase = FB.create_FilterXml(singlePair.dNode);
+            const rXmlOut = singlePair.rXml.filter(exprPair.r);
+            const dXmlOut = A.FilterAccessorExpr(dChain, dXmlBase, exprPair.d);
+            assert.strictEqual(dXmlOut.is_FilterNodes, true);
+            assert.deepStrictEqual(abs.abstractRuntimeList(rXmlOut), abs.abstractDafnyList(dXmlOut.items));
+          } finally {
+            setDefaultNamespace('');
+          }
         }
       ),
-      { numRuns: pbtRuns(100) }
+      pbtOptions(120)
     );
   });
 });
@@ -479,7 +501,7 @@ describe('Differential PBT: ToXMLStringSpec and ToXMLStringList (§10.2)', () =>
         const dStr = h.dafnyStr(S.ToXMLStringSpec(dNode, _dafny.Seq.of(), bn(0), dOpts));
         assert.strictEqual(rStr, dStr);
       }),
-      { numRuns: pbtRuns(80) }
+      pbtOptions()
     );
   });
 
@@ -515,7 +537,7 @@ describe('Differential PBT: ToXMLStringSpec and ToXMLStringList (§10.2)', () =>
           assert.strictEqual(rStr, dStr);
         }
       ),
-      { numRuns: pbtRuns(60) }
+      pbtOptions()
     );
   });
 });
@@ -640,7 +662,7 @@ describe('Differential PBT: ToXMLFromString and ToXMLListFromString (§10.3.1 / 
           setDefaultNamespace('');
         }
       }),
-      { numRuns: pbtRuns(80) }
+      pbtOptions()
     );
   });
 
@@ -670,7 +692,172 @@ describe('Differential PBT: ToXMLFromString and ToXMLListFromString (§10.3.1 / 
           }
         }
       ),
-      { numRuns: pbtRuns(50) }
+      pbtOptions(50)
+    );
+  });
+});
+
+// ── 7. Differential PBT: Qualified Identifiers & Convert Dispatch ────────────
+
+describe('Differential PBT: QualifiedIdentifier (§11.1.2 / §13.3.2) and Convert Dispatch (§10.3–§10.5)', () => {
+  const Ident = E4XIdentifiers.__default;
+  const QN = E4XIdentifiers.QualNs;
+  const Cv = E4XConvert.__default;
+  const Tx = E4XConvert.ToXmlArg;
+  const Tl = E4XConvert.ToXmlListArg;
+  const NI = E4XConvert.NameInput;
+
+  it('2-arg new QName(ns, local) matches Identifiers.dfy#QualifiedIdentifier across null, Namespace, QName, string, and residue', async () => {
+    const arbQualNs = fc.oneof(
+      fc.constant({ r: null, d: QN.create_QualNull(), valid: true }),
+      abs.arbConcreteUri.map(u => ({
+        r: new Namespace(u),
+        d: QN.create_QualNamespace(E4XNames.__default.NamespaceFromUriString(ds(u))),
+        valid: true
+      })),
+      fc.tuple(abs.arbPrefix, fc.constantFrom('urn:a', 'urn:b', 'http://example.com/ns')).map(([p, u]) => ({
+        r: new Namespace(p, u),
+        d: QN.create_QualNamespace(E4XNames.__default.NamespaceTwo(some(ds(p)), ds(u))),
+        valid: true
+      })),
+      fc.tuple(abs.arbNullableUri, fc.oneof(fc.constant('*'), abs.arbLocalName)).map(([u, ln]) => ({
+        r: new QName(u, ln),
+        d: QN.create_QualQName(E4XTypes.QName.create_QName(uriOpt(u), ds(ln))),
+        valid: true
+      })),
+      abs.arbConcreteUri.map(u => ({
+        r: u,
+        d: QN.create_QualString(ds(u)),
+        valid: true
+      })),
+      fc.constantFrom(42, true, false, {}, []).map(bad => ({
+        r: bad,
+        d: QN.create_QualResidue(),
+        valid: false
+      }))
+    );
+
+    const arbLocalArg = fc.oneof(
+      fc.oneof(fc.constant('*'), abs.arbLocalName).map(s => ({ r: s, local: s })),
+      fc.tuple(abs.arbNullableUri, fc.oneof(fc.constant('*'), abs.arbLocalName)).map(([u, ln]) => ({
+        r: new QName(u, ln),
+        local: ln
+      }))
+    );
+
+    await fc.assert(
+      fc.property(arbQualNs, arbLocalArg, (nsArg, localArg) => {
+        const dRes = Ident.QualifiedIdentifier(nsArg.d, ds(localArg.local));
+        if (!nsArg.valid) {
+          assert.strictEqual(dRes.is_QualUnresolved, true);
+          assert.throws(() => new QName(nsArg.r, localArg.r), TypeError);
+        } else {
+          assert.strictEqual(dRes.is_QualValue, true);
+          const rQn = new QName(nsArg.r, localArg.r);
+          assert.deepStrictEqual(abs.abstractRuntimeQName(rQn), abs.abstractDafnyQName(dRes.q));
+          assert.strictEqual(rQn.toString(), h.dafnyStr(E4XTypes.__default.QNameToString(dRes.q)));
+        }
+      }),
+      pbtOptions(120)
+    );
+  });
+
+  it('ToXMLDispatch, ToXMLListDispatch, and ToAttributeNameDispatch match runtime XML/XMLList/attribute()', async () => {
+    const arbItem = fc.oneof(
+      abs.arbElementSpec({ maxDepth: 1, maxChildren: 2, maxAttrs: 2, allowNullUri: false }),
+      fc.record({ kind: fc.constant('text'), value: abs.arbSafeText })
+    );
+
+    const arbAttrArg = fc.oneof(
+      fc.constantFrom('*', 'id', 'code', 'active').map(s => ({
+        r: s,
+        d: NI.create_StringName(ds(s)),
+        valid: true
+      })),
+      fc.tuple(abs.arbNullableUri, fc.oneof(fc.constant('*'), abs.arbAttrName)).map(([u, ln]) => ({
+        r: new QName(u, ln),
+        d: NI.create_QNameName(E4XTypes.QName.create_QName(uriOpt(u), ds(ln))),
+        valid: true
+      })),
+      fc.constantFrom(
+        { r: undefined, d: NI.create_UndefinedName(), valid: false },
+        { r: null, d: NI.create_NullName(), valid: false },
+        { r: true, d: NI.create_BooleanName(true), valid: false },
+        { r: 7, d: NI.create_NumberName(), valid: false }
+      )
+    );
+
+    await fc.assert(
+      fc.property(
+        abs.arbElementSpec({ maxDepth: 1, maxChildren: 2, maxAttrs: 3, allowNullUri: false }),
+        fc.array(arbItem, { minLength: 0, maxLength: 3 }),
+        arbAttrArg,
+        fc.constantFrom({}, 123, true, false),
+        (hostSpec, listSpecs, attrArg, badObj) => {
+          const host = abs.buildImmutablePair(hostSpec, document);
+          const listPairs = listSpecs.map(s => abs.buildImmutablePair(s, document));
+          const rList = new XMLList(listPairs.map(p => p.rXml));
+          const dItems = _dafny.Seq.of(...listPairs.map(p => p.dNode));
+
+          // ToXMLDispatch on single XML, 0/1/2+ XMLList, and invalid objects
+          const dToXmlNode = Cv.ToXMLDispatch(Tx.create_ToXmlNode(host.dNode));
+          assert.strictEqual(dToXmlNode.is_ToXmlValue, true);
+          assert.deepStrictEqual(abs.abstractRuntimeNode(host.rXml), abs.abstractDafnyNode(dToXmlNode.node));
+
+          const dToXmlList = Cv.ToXMLDispatch(Tx.create_ToXmlItems(dItems));
+          if (listPairs.length === 1) {
+            assert.strictEqual(dToXmlList.is_ToXmlValue, true);
+            assert.deepStrictEqual(
+              abs.abstractRuntimeNode(rList.item(0)),
+              abs.abstractDafnyNode(dToXmlList.node)
+            );
+          } else {
+            assert.strictEqual(dToXmlList.is_ToXmlTypeError, true);
+            assert.throws(() => XMLList.prototype.nodeKind.call(rList), TypeError);
+          }
+
+          assert.strictEqual(Cv.ToXMLDispatch(Tx.create_ToXmlOtherObject()).is_ToXmlTypeError, true);
+          assert.throws(() => new XML(badObj), TypeError);
+
+          // ToXMLListDispatch on XML, XMLList, and invalid objects
+          const dToListXml = Cv.ToXMLListDispatch(Tl.create_ToXmlListXml(host.dNode));
+          assert.strictEqual(dToListXml.is_ToXmlListValue, true);
+          assert.deepStrictEqual(
+            abs.abstractRuntimeList(new XMLList([host.rXml])),
+            abs.abstractDafnyList(dToListXml.items)
+          );
+
+          const dToListItems = Cv.ToXMLListDispatch(Tl.create_ToXmlListItems(dItems));
+          assert.strictEqual(dToListItems.is_ToXmlListValue, true);
+          assert.deepStrictEqual(abs.abstractRuntimeList(rList), abs.abstractDafnyList(dToListItems.items));
+
+          assert.strictEqual(Cv.ToXMLListDispatch(Tl.create_ToXmlListOtherObject()).is_ToXmlListTypeError, true);
+          assert.throws(() => new XMLList(badObj), TypeError);
+
+          // ToAttributeNameDispatch against XML.attribute() and XMLList.attribute()
+          const dAttrName = Cv.ToAttributeNameDispatch(attrArg.d);
+          if (!attrArg.valid) {
+            assert.strictEqual(dAttrName.is_AttrTypeError, true);
+            assert.throws(() => host.rXml.attribute(attrArg.r), TypeError);
+            assert.throws(() => rList.attribute(attrArg.r), TypeError);
+          } else {
+            assert.strictEqual(dAttrName.is_AttrValue, true);
+            const dAttrKey = E4XTypes.XMLPropertyKey.create_AttrQuery(
+              dAttrName.name.localName,
+              dAttrName.name.uri
+            );
+            assert.deepStrictEqual(
+              abs.abstractRuntimeList(host.rXml.attribute(attrArg.r)),
+              abs.abstractDafnyList(E4XCore.__default.Get(host.dNode, dAttrKey))
+            );
+            assert.deepStrictEqual(
+              abs.abstractRuntimeList(rList.attribute(attrArg.r)),
+              abs.abstractDafnyList(E4XAccessors.__default.ListAttributeByName(dItems, attrArg.d).items)
+            );
+          }
+        }
+      ),
+      pbtOptions(100)
     );
   });
 });

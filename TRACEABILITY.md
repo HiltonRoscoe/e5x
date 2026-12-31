@@ -282,8 +282,10 @@ oracle/
     names.test.js
     nodeKind.test.js
     nsops.test.js
-    pbt-exhaustive-and-pure.test.js   — exhaustive BMP/ASCII & differential PBT
-    pbt-stateful-mutations.test.js    — stateful fc.commands model-based HeapMut suite
+    pbt-exhaustive-and-pure.test.js       — exhaustive BMP/ASCII & differential PBT
+    pbt-parsing-and-initialiser.test.js   — malformed XML fuzzer, rich XML & template initialiser PBT
+    pbt-stateful-mutations.test.js        — stateful fc.commands model-based HeapMut suite
+    pbt-xmllist-and-operators.test.js     — XMLList read-path, toString, contains, addXml, forwarding & nsops PBT
     phase2.test.js       — current suite file
     phase3.test.js       — current suite file
     prototype.test.js
@@ -293,7 +295,7 @@ oracle/
 ```
 
 `phase2.test.js` and `phase3.test.js` are part of this suite. They are not a roadmap.
-`pbt-exhaustive-and-pure.test.js` and `pbt-stateful-mutations.test.js` extend fixture-based checks with exhaustive domain sweeps, differential property-based tests, and stateful model-based mutation sequences over the canonical abstraction function in `abstraction.js` (`npm run oracle:pbt`; configurable via `PBT_RUNS`).
+The `pbt-*.test.js` suites extend fixture-based checks with exhaustive domain sweeps, differential property-based tests, malformed XML fuzzing, and stateful model-based mutation sequences over the canonical abstraction function in `abstraction.js` (`npm run oracle:pbt`; configurable via `PBT_RUNS` and replayable via `PBT_SEED`).
 The runtime-only proxy trap suite lives in `packages/runtime/test/get-trap.test.js`.
 
 ### 7.2 Test contract

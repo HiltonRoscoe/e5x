@@ -8,7 +8,7 @@
 // the declaration list from steps 10 and 11, before step 15.
 // Closing indent is level + 1 spaces when level >= 0 (§7.1.3).
 
-const { getBindings } = require('./nsbind');
+const { getBindings, isDefaultUndeclared } = require('./nsbind');
 const { elementUri, attributeUri } = require('./nameuri');
 
 /**
@@ -196,7 +196,7 @@ function effectiveInScope(node) {
   for (let i = 0; i < chain.length; i += 1) {
     const el = chain[i];
     const local = getBindings(el);
-    if (i > 0 && elementUri(el) === '' && !local.some(b => b.prefix === '')) {
+    if (i > 0 && (isDefaultUndeclared(el) || (elementUri(el) === '' && !local.some(b => b.prefix === '')))) {
       scope.delete('');
     }
     for (const b of local) {
