@@ -5,7 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { bumpVersions, resolveTargetVersion } from './bump-version.mjs';
-import { encodeNpmPurlName, validateSbom } from './generate-sbom.mjs';
+import {
+  encodeNpmPurlName,
+  normalizeSbomComponents,
+  parseNpmPurlName,
+  validateSbom
+} from './generate-sbom.mjs';
 
 function makeTempWorkspace(version = '0.5.0') {
   const root = mkdtempSync(path.join(os.tmpdir(), 'e5x-bump-test-'));
@@ -99,10 +104,48 @@ test('bumpVersions updates root, all workspace manifests, and internal @e5x/runt
   }
 });
 
-test('encodeNpmPurlName encodes scope @ while preserving the scope slash', () => {
+test('encodeNpmPurlName and parseNpmPurlName round-trip scoped and unscoped npm names', () => {
   assert.equal(encodeNpmPurlName('@e5x/runtime'), '%40e5x/runtime');
   assert.equal(encodeNpmPurlName('@e5x/babel-plugin'), '%40e5x/babel-plugin');
   assert.equal(encodeNpmPurlName('acorn'), 'acorn');
+
+  assert.equal(parseNpmPurlName('pkg:npm/%40e5x/runtime@0.6.2'), '@e5x/runtime');
+  assert.equal(parseNpmPurlName('pkg:npm/%40e5x/babel-plugin@0.6.2?vcs_url=git#sub'), '@e5x/babel-plugin');
+  assert.equal(parseNpmPurlName('pkg:npm/acorn@8.19.2'), 'acorn');
+  assert.equal(parseNpmPurlName('pkg:pypi/requests@2.0.0'), null);
+  assert.equal(parseNpmPurlName('pkg:npm/%ZZ/bad@1.0.0'), null);
+});
+
+test('normalizeSbomComponents restores scoped workspace names from npm 11 PURLs without masking unrelated mismatches', () => {
+  const npm11Bom = {
+    bomFormat: 'CycloneDX',
+    specVersion: '1.5',
+    metadata: {
+      component: { name: 'e5x', version: '0.6.2', purl: 'pkg:npm/e5x@0.6.2' }
+    },
+    components: [
+      { name: 'runtime', version: '0.6.2', purl: 'pkg:npm/%40e5x/runtime@0.6.2' },
+      { name: 'syntax', version: '0.6.2', purl: 'pkg:npm/%40e5x/syntax@0.6.2' },
+      { name: 'babel-plugin', version: '0.6.2', purl: 'pkg:npm/%40e5x/babel-plugin@0.6.2' },
+      { name: 'acorn', version: '8.19.2', purl: 'pkg:npm/acorn@8.19.2' },
+      // Unrelated name must NOT be silently overwritten to match purl
+      { name: 'unrelated', version: '1.0.0', purl: 'pkg:npm/%40scope/different@1.0.0' }
+    ]
+  };
+
+  // validateSbom accepts npm 11 output directly before normalization
+  assert.deepEqual(
+    validateSbom(npm11Bom, { expectedVersion: '0.6.2', expectedRuntimeDeps: ['@e5x/runtime', 'acorn'] }),
+    []
+  );
+
+  // normalizeSbomComponents fixes the emitted component names in place
+  normalizeSbomComponents(npm11Bom);
+  assert.equal(npm11Bom.components[0].name, '@e5x/runtime');
+  assert.equal(npm11Bom.components[1].name, '@e5x/syntax');
+  assert.equal(npm11Bom.components[2].name, '@e5x/babel-plugin');
+  assert.equal(npm11Bom.components[3].name, 'acorn');
+  assert.equal(npm11Bom.components[4].name, 'unrelated');
 });
 
 test('validateSbom accepts valid CycloneDX 1.5 BOM and rejects wrong specVersion, missing PURLs, or missing runtime deps', () => {

@@ -47,6 +47,57 @@ export function encodeNpmPurlName(pkgName) {
 }
 
 /**
+ * Decode the npm package name (including any `@scope/`) from an npm PURL
+ * such as `pkg:npm/%40e5x/runtime@0.6.2`. Returns `null` if not an npm PURL.
+ */
+export function parseNpmPurlName(purl) {
+  if (typeof purl !== 'string' || !purl.startsWith('pkg:npm/')) return null;
+  const withoutSubpath = purl.slice('pkg:npm/'.length).split('#')[0].split('?')[0];
+  const atIdx = withoutSubpath.lastIndexOf('@');
+  const rawName = atIdx >= 0 ? withoutSubpath.slice(0, atIdx) : withoutSubpath;
+  if (!rawName) return null;
+  try {
+    return rawName.split('/').map(decodeURIComponent).join('/');
+  } catch {
+    return null;
+  }
+}
+
+function canonicalComponentName(comp) {
+  const declaredName = comp.group ? `${comp.group}/${comp.name}` : comp.name;
+  if (!comp.group && typeof comp.name === 'string' && !comp.name.startsWith('@')) {
+    const purlName = parseNpmPurlName(comp.purl);
+    if (purlName && purlName.startsWith('@')) {
+      const slash = purlName.indexOf('/');
+      if (slash > 0 && purlName.slice(slash + 1) === comp.name) {
+        return purlName;
+      }
+    }
+  }
+  return declaredName;
+}
+
+/**
+ * Normalize CycloneDX workspace component names across npm versions.
+ *
+ * npm 11 emits workspace components with the directory basename in `name`
+ * (e.g. `runtime`) and no `group`, while `purl` contains the full scoped name
+ * (`pkg:npm/%40e5x/runtime@0.6.2`). Restore the scoped `name` from `purl` so
+ * emitted SBOMs always carry full `@scope/name` identifiers.
+ */
+export function normalizeSbomComponents(bom) {
+  if (!bom || !Array.isArray(bom.components)) return bom;
+  for (const comp of bom.components) {
+    if (!comp || typeof comp !== 'object' || comp.group) continue;
+    const canonical = canonicalComponentName(comp);
+    if (canonical && canonical !== comp.name) {
+      comp.name = canonical;
+    }
+  }
+  return bom;
+}
+
+/**
  * Validate a parsed CycloneDX SBOM object against expected metadata, workspace
  * PURLs, and direct runtime dependencies.
  */
@@ -84,11 +135,11 @@ export function validateSbom(bom, { expectedVersion, expectedRuntimeDeps = [] } 
     errors.push('SBOM contains no components.');
   }
 
-  // Note: npm CycloneDX puts scoped packages in `group` + `name` OR full scoped `name`
-  // depending on npm version, so normalize via both purl and (group ? `${group}/${name}` : name).
+  // Note: CycloneDX components across npm 11/12 may represent scoped packages via
+  // `group` + `name`, full scoped `name`, or directory basename `name` with scoped `purl`.
   const byFullName = new Map();
   for (const comp of components) {
-    const fullName = comp.group ? `${comp.group}/${comp.name}` : comp.name;
+    const fullName = canonicalComponentName(comp);
     if (!byFullName.has(fullName)) byFullName.set(fullName, []);
     byFullName.get(fullName).push(comp);
 
@@ -153,7 +204,7 @@ export function generateSbom({ rootDir = repoRoot, outputPath = null } = {}) {
     throw new Error(`npm sbom exited with ${res.status}:\n${details}`);
   }
 
-  const bom = JSON.parse(res.stdout);
+  const bom = normalizeSbomComponents(JSON.parse(res.stdout));
   const expectedRuntimeDeps = collectExpectedRuntimeDeps(rootDir);
   const errors = validateSbom(bom, { expectedVersion, expectedRuntimeDeps });
   if (errors.length > 0) {
