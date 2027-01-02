@@ -113,7 +113,10 @@ jobs:
               echo "Skipping $package@$version: already published."
               echo "| \`$package\` | \`$version\` | \`$RELEASE_DIST_TAG\` | Skipped (already published) |" >> "$GITHUB_STEP_SUMMARY"
               continue
-            elif ! jq -e '.error.code == "E404"' <<< "$published" > /dev/null 2>&1; then
+            elif jq -e '.error.code == "E404"' <<< "$published" > /dev/null 2>&1 || \
+                 grep -qE '^npm (ERR!|error) code E404$' "$err_file"; then
+              : # Expected 404 for unpublished package or version; proceed to publish.
+            else
               cat "$err_file" >&2
               echo "::error::Failed to check $package@$version on npm."
               exit 1
@@ -126,7 +129,6 @@ jobs:
             fi
 
             published_count=$((published_count + 1))
-            echo "| \`$package\` | \`$version\` | \`$RELEASE_DIST_TAG\` | Published |" >> "$GITHUB_STEP_SUMMARY"
 
             if [[ "$workspace" == "runtime" ]]; then
               visible=false
@@ -141,9 +143,13 @@ jobs:
                 sleep 5
               done
               if [[ "$visible" != "true" ]]; then
-                echo "::warning::$package@$version was published but not yet visible via npm view after 60s; continuing."
+                echo "::error::$package@$version was published but not yet visible via npm view after 60s; aborting before publishing dependent packages. Re-run this workflow once $package@$version is visible on npm to resume."
+                echo "| \`$package\` | \`$version\` | \`$RELEASE_DIST_TAG\` | Published (visibility timeout — aborted) |" >> "$GITHUB_STEP_SUMMARY"
+                exit 1
               fi
             fi
+
+            echo "| \`$package\` | \`$version\` | \`$RELEASE_DIST_TAG\` | Published |" >> "$GITHUB_STEP_SUMMARY"
           done
 
           if [[ "$published_count" -eq 0 ]]; then

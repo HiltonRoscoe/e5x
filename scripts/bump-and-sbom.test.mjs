@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { bumpVersions, resolveTargetVersion } from './bump-version.mjs';
-import { validateSbom } from './generate-sbom.mjs';
+import { encodeNpmPurlName, validateSbom } from './generate-sbom.mjs';
 
 function makeTempWorkspace(version = '0.5.0') {
   const root = mkdtempSync(path.join(os.tmpdir(), 'e5x-bump-test-'));
@@ -99,7 +99,13 @@ test('bumpVersions updates root, all workspace manifests, and internal @e5x/runt
   }
 });
 
-test('validateSbom accepts valid CycloneDX BOM and rejects missing workspace PURLs or runtime deps', () => {
+test('encodeNpmPurlName encodes scope @ while preserving the scope slash', () => {
+  assert.equal(encodeNpmPurlName('@e5x/runtime'), '%40e5x/runtime');
+  assert.equal(encodeNpmPurlName('@e5x/babel-plugin'), '%40e5x/babel-plugin');
+  assert.equal(encodeNpmPurlName('acorn'), 'acorn');
+});
+
+test('validateSbom accepts valid CycloneDX 1.5 BOM and rejects wrong specVersion, missing PURLs, or missing runtime deps', () => {
   const validBom = {
     bomFormat: 'CycloneDX',
     specVersion: '1.5',
@@ -136,6 +142,12 @@ test('validateSbom accepts valid CycloneDX BOM and rejects missing workspace PUR
     validateSbom(groupedBom, { expectedVersion: '0.6.0', expectedRuntimeDeps: ['acorn'] }),
     []
   );
+
+  const wrongSpecErrors = validateSbom(
+    { ...validBom, specVersion: '1.6' },
+    { expectedVersion: '0.6.0', expectedRuntimeDeps: ['acorn'] }
+  );
+  assert.ok(wrongSpecErrors.some((e) => e.includes('Expected CycloneDX specVersion "1.5", got "1.6"')));
 
   const brokenBom = {
     bomFormat: 'CycloneDX',

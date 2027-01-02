@@ -36,6 +36,16 @@ export function collectExpectedRuntimeDeps(rootDir = repoRoot) {
   return [...deps].sort();
 }
 
+export const EXPECTED_CYCLONEDX_SPEC_VERSION = '1.5';
+
+/**
+ * Encode an npm package name for a PURL (`pkg:npm/<namespace>/<name>@<version>`),
+ * encoding each segment without escaping the scope separator `/`.
+ */
+export function encodeNpmPurlName(pkgName) {
+  return pkgName.split('/').map(encodeURIComponent).join('/');
+}
+
 /**
  * Validate a parsed CycloneDX SBOM object against expected metadata, workspace
  * PURLs, and direct runtime dependencies.
@@ -48,8 +58,10 @@ export function validateSbom(bom, { expectedVersion, expectedRuntimeDeps = [] } 
   if (bom.bomFormat !== 'CycloneDX') {
     errors.push(`Expected bomFormat "CycloneDX", got "${bom.bomFormat ?? '<missing>'}".`);
   }
-  if (!bom.specVersion) {
-    errors.push('SBOM is missing specVersion.');
+  if (bom.specVersion !== EXPECTED_CYCLONEDX_SPEC_VERSION) {
+    errors.push(
+      `Expected CycloneDX specVersion "${EXPECTED_CYCLONEDX_SPEC_VERSION}", got "${bom.specVersion ?? '<missing>'}".`
+    );
   }
 
   const rootComp = bom.metadata?.component;
@@ -95,7 +107,7 @@ export function validateSbom(bom, { expectedVersion, expectedRuntimeDeps = [] } 
       continue;
     }
     if (expectedVersion) {
-      const encodedName = encodeURIComponent(ws.name);
+      const encodedName = encodeNpmPurlName(ws.name);
       const expectedPurl = `pkg:npm/${encodedName}@${expectedVersion}`;
       const exact = matches.find((c) => c.version === expectedVersion && c.purl === expectedPurl);
       if (!exact) {
