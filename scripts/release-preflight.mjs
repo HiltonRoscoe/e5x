@@ -112,6 +112,20 @@ export function validateRelease({ rootDir = repoRoot, tag = null } = {}) {
   if (expectedVersion !== null) {
     const expectedRange = `^${expectedVersion}`;
 
+    const rootPkgPath = path.join(rootDir, 'package.json');
+    if (existsSync(rootPkgPath)) {
+      try {
+        const rootPkg = readJson(rootPkgPath);
+        if (rootPkg.version !== expectedVersion) {
+          errors.push(
+            `Root package.json version is "${rootPkg.version ?? '<missing>'}", expected "${expectedVersion}" (required for accurate npm sbom PURLs).`
+          );
+        }
+      } catch (err) {
+        errors.push(`Failed to parse package.json: ${err.message}`);
+      }
+    }
+
     for (const ws of PUBLISH_WORKSPACES) {
       const pkg = manifests.get(ws.dir);
       if (!pkg) continue;
@@ -148,6 +162,16 @@ export function validateRelease({ rootDir = repoRoot, tag = null } = {}) {
       try {
         const lock = readJson(lockPath);
         const lockPkgs = lock.packages ?? {};
+        if (lock.version !== undefined && lock.version !== expectedVersion) {
+          errors.push(
+            `package-lock.json top-level version is "${lock.version}", expected "${expectedVersion}". Run "npm install --package-lock-only".`
+          );
+        }
+        if (lockPkgs[''] && lockPkgs[''].version !== expectedVersion) {
+          errors.push(
+            `package-lock.json root entry "" has version "${lockPkgs[''].version ?? '<missing>'}", expected "${expectedVersion}". Run "npm install --package-lock-only".`
+          );
+        }
         for (const ws of PUBLISH_WORKSPACES) {
           const entry = lockPkgs[ws.dir];
           if (!entry) {

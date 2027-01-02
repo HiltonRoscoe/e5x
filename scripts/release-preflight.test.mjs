@@ -8,11 +8,13 @@ import { parseReleaseTag, validateRelease } from './release-preflight.mjs';
 import { PACKAGE_SPECS, normalizePackEntries, validateTarballEntry } from './pack-smoke-test.mjs';
 
 function makeTempRepo({
+  rootVersion = '0.6.0',
   runtimeVersion = '0.6.0',
   syntaxVersion = '0.6.0',
   babelVersion = '0.6.0',
   syntaxRuntimeDep = '^0.6.0',
   babelRuntimePeer = '^0.6.0',
+  lockRootVersion = rootVersion,
   lockRuntimeVersion = runtimeVersion,
   lockSyntaxVersion = syntaxVersion,
   lockBabelVersion = babelVersion,
@@ -23,6 +25,10 @@ function makeTempRepo({
   for (const dir of ['packages/runtime', 'packages/syntax', 'packages/babel-plugin']) {
     mkdirSync(path.join(root, dir), { recursive: true });
   }
+  writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ name: 'e5x', version: rootVersion, private: true }, null, 2)
+  );
   writeFileSync(
     path.join(root, 'packages/runtime/package.json'),
     JSON.stringify({ name: '@e5x/runtime', version: runtimeVersion }, null, 2)
@@ -55,8 +61,11 @@ function makeTempRepo({
     path.join(root, 'package-lock.json'),
     JSON.stringify(
       {
+        name: 'e5x',
+        version: lockRootVersion,
         lockfileVersion: 3,
         packages: {
+          '': { name: 'e5x', version: lockRootVersion },
           'packages/runtime': { name: '@e5x/runtime', version: lockRuntimeVersion },
           'packages/syntax': {
             name: '@e5x/syntax',
@@ -121,6 +130,7 @@ test('validateRelease passes for aligned workspaces, tag, and lockfile', () => {
 
 test('validateRelease catches tag/version mismatch (the v0.6.0 vs 0.5.0 failure mode)', () => {
   const root = makeTempRepo({
+    rootVersion: '0.5.0',
     runtimeVersion: '0.5.0',
     syntaxVersion: '0.5.0',
     babelVersion: '0.5.0',
@@ -130,6 +140,7 @@ test('validateRelease catches tag/version mismatch (the v0.6.0 vs 0.5.0 failure 
   try {
     const res = validateRelease({ rootDir: root, tag: 'v0.6.0' });
     assert.equal(res.ok, false);
+    assert.ok(res.errors.some((e) => e.includes('Root package.json version')));
     assert.ok(res.errors.some((e) => e.includes('@e5x/runtime') && e.includes('0.5.0') && e.includes('0.6.0')));
     assert.ok(res.errors.some((e) => e.includes('@e5x/syntax dependencies["@e5x/runtime"]')));
     assert.ok(res.errors.some((e) => e.includes('@e5x/babel-plugin peerDependencies["@e5x/runtime"]')));
@@ -140,17 +151,21 @@ test('validateRelease catches tag/version mismatch (the v0.6.0 vs 0.5.0 failure 
 
 test('validateRelease catches stale internal ranges and stale package-lock.json', () => {
   const root = makeTempRepo({
+    rootVersion: '0.5.0',
     runtimeVersion: '0.6.0',
     syntaxVersion: '0.6.0',
     babelVersion: '0.6.0',
     syntaxRuntimeDep: '^0.5.0',
     babelRuntimePeer: '^0.6.0',
+    lockRootVersion: '0.5.0',
     lockRuntimeVersion: '0.5.0'
   });
   try {
     const res = validateRelease({ rootDir: root, tag: 'v0.6.0' });
     assert.equal(res.ok, false);
+    assert.ok(res.errors.some((e) => e.includes('Root package.json version')));
     assert.ok(res.errors.some((e) => e.includes('@e5x/syntax dependencies["@e5x/runtime"]')));
+    assert.ok(res.errors.some((e) => e.includes('package-lock.json top-level version')));
     assert.ok(res.errors.some((e) => e.includes('package-lock.json entry "packages/runtime"')));
   } finally {
     rmSync(root, { recursive: true, force: true });

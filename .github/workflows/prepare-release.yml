@@ -1,0 +1,145 @@
+name: Prepare Release PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'SemVer bump level (or choose custom and specify version below)'
+        type: choice
+        required: true
+        default: minor
+        options:
+          - patch
+          - minor
+          - major
+          - custom
+      version:
+        description: 'Explicit SemVer version (required only when bump is custom, e.g. 0.6.1 or 0.7.0-rc.1)'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Open release version-bump PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require dispatch from main branch
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Prepare Release PR must be run from the main branch (got $GITHUB_REF)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - id: bump
+        name: Bump workspace versions and package-lock.json
+        shell: bash
+        env:
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$INPUT_BUMP" == "custom" ]]; then
+            if [[ -z "${INPUT_VERSION// /}" ]]; then
+              echo "::error::An explicit version input is required when bump is set to custom."
+              exit 1
+            fi
+            target="$INPUT_VERSION"
+          else
+            target="$INPUT_BUMP"
+          fi
+          node ./scripts/bump-version.mjs "$target"
+
+      - name: Ensure release tag does not already exist
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
+            echo "::error::Tag ${RELEASE_TAG} already exists on this repository. Pick a newer version or remove the unshipped tag first."
+            exit 1
+          fi
+
+      - name: Validate CycloneDX SBOM generation on bumped lockfile
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.bump.outputs.tag }}
+        run: node ./scripts/generate-sbom.mjs --output "${RUNNER_TEMP}/e5x-${RELEASE_TAG}.cdx.json"
+
+      - id: pr
+        name: Push release branch and open pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREV_VERSION: ${{ steps.bump.outputs.previous_version }}
+          RELEASE_VERSION: ${{ steps.bump.outputs.version }}
+          RELEASE_TAG: ${{ steps.bump.outputs.tag }}
+          RELEASE_DIST_TAG: ${{ steps.bump.outputs.dist_tag }}
+        run: |
+          branch="release/${RELEASE_TAG}"
+
+          existing_pr=$(gh pr list --state open --head "$branch" --json url --jq '.[0].url // ""')
+          if [[ -n "$existing_pr" ]]; then
+            echo "::error::An open release PR for ${branch} already exists: ${existing_pr}"
+            exit 1
+          fi
+
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "::error::Remote branch ${branch} already exists. Delete it or close/reopen the release before retrying."
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -b "$branch"
+          git add package.json package-lock.json packages/runtime/package.json packages/syntax/package.json packages/babel-plugin/package.json
+          git commit -m "chore(release): ${RELEASE_TAG}"
+          git push -u origin "$branch"
+
+          pr_body=$(cat <<EOF
+          ## Release ${RELEASE_TAG}
+
+          Lockstep version bump from \`${PREV_VERSION}\` to \`${RELEASE_VERSION}\` (npm dist-tag: \`${RELEASE_DIST_TAG}\`).
+
+          ### Updated manifests
+          - \`package.json\` → \`${RELEASE_VERSION}\`
+          - \`packages/runtime/package.json\` → \`${RELEASE_VERSION}\`
+          - \`packages/syntax/package.json\` → \`${RELEASE_VERSION}\` (\`@e5x/runtime\`: \`^${RELEASE_VERSION}\`)
+          - \`packages/babel-plugin/package.json\` → \`${RELEASE_VERSION}\` (\`@e5x/runtime\` peer: \`^${RELEASE_VERSION}\`)
+          - \`package-lock.json\` synced via \`npm install --package-lock-only\`
+
+          ### Next steps
+          1. Wait for CI and CodeQL checks on this PR to pass, then merge into \`main\`.
+          2. Draft a GitHub Release on \`main\` with tag \`${RELEASE_TAG}\` (or push tag \`${RELEASE_TAG}\`).
+          3. \`.github/workflows/publish.yml\` will run preflight, full CI, tarball smoke tests, npm trusted publishing, and CycloneDX SBOM attestation/upload automatically.
+          EOF
+          )
+
+          pr_url=$(gh pr create --base main --head "$branch" --title "chore(release): ${RELEASE_TAG}" --body "$pr_body")
+          echo "url=${pr_url}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Release PR Created (\`${RELEASE_TAG}\`)"
+            echo ""
+            echo "- **Pull request:** ${pr_url}"
+            echo "- **Version bump:** \`${PREV_VERSION}\` → \`${RELEASE_VERSION}\` (dist-tag: \`${RELEASE_DIST_TAG}\`)"
+            echo "- **Next step:** Merge the PR once CI passes, then create GitHub Release / tag \`${RELEASE_TAG}\` on \`main\`."
+          } >> "$GITHUB_STEP_SUMMARY"
