@@ -95,7 +95,7 @@ export function validateSbom(bom, { expectedVersion, expectedRuntimeDeps = [] } 
       continue;
     }
     if (expectedVersion) {
-      const encodedName = ws.name.replace('@', '%40');
+      const encodedName = encodeURIComponent(ws.name);
       const expectedPurl = `pkg:npm/${encodedName}@${expectedVersion}`;
       const exact = matches.find((c) => c.version === expectedVersion && c.purl === expectedPurl);
       if (!exact) {
